@@ -1,5 +1,7 @@
 .pio/
 .vscode/
-*.bin
 *.zip
 __pycache__/
+# firmware images are ignored everywhere except dist/
+*.bin
+!dist/*.bin
