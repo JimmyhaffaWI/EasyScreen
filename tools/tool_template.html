@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jimmy's Simple Uniden Screen 1.01 Edition</title>
+<link rel="icon" href="data:image/svg+xml;base64,__LOGO_B64__">
+<style>
+:root{--bg:#0e1116;--card:#171c24;--line:#2a3340;--tx:#e6e9ee;--mu:#8b95a5;--am:#ffb000;--ok:#38d27a;--bad:#ff5d5d;--bl:#3b82f6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,Segoe UI,sans-serif}
+.head{display:flex;gap:14px;align-items:center}.logo{width:84px;height:84px;flex:none}.logo svg{width:100%;height:100%}
+.wrap{max-width:900px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 2px;color:var(--am);letter-spacing:.5px}.sub{color:var(--mu);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--am);text-transform:uppercase;letter-spacing:.8px}
+button,select,input{font:inherit;color:var(--tx);background:#202734;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--am)}button:disabled{opacity:.4;cursor:default}
+button.pri{background:var(--am);color:#000;border-color:var(--am);font-weight:600}
+button.sel{background:var(--am);color:#000;border-color:var(--am)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}.grow{flex:1}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;background:#202734;border:1px solid var(--line)}
+.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}
+.mu{color:var(--mu);font-size:13px}.bar{height:14px;background:#202734;border-radius:7px;overflow:hidden;margin:8px 0}
+.bar>div{height:100%;width:0;background:var(--am);transition:width .15s}
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px 18px}
+.cr{display:flex;align-items:center;gap:8px;justify-content:space-between}.sw{width:18px;height:18px;border-radius:4px;border:1px solid #fff4;display:inline-block}
+textarea{width:100%;height:260px;background:#0a0d12;color:#cfd6e0;border:1px solid var(--line);border-radius:8px;padding:8px;font:12px/1.4 Consolas,monospace;resize:vertical}
+.off{opacity:.45;pointer-events:none}
+label.radio{display:flex;gap:6px;align-items:center;margin:4px 0}
+</style></head><body><div class="wrap">
+<div class="head"><div class="logo">__LOGO_SVG__</div><div><h1>Jimmy's Simple Uniden Screen 1.01 Edition</h1><p class="sub">Flash the firmware, change every setting and read the diagnostics over the USB cable. Use Chrome or Edge.</p></div></div>
+
+<div class="card"><h2>1 · Connect</h2>
+ <div class="row"><button id="bConn" class="pri">Connect to display (USB)</button><button id="bDisc" disabled>Disconnect</button>
+  <span id="pConn" class="pill bad">not connected</span><span id="pVer" class="pill" style="display:none"></span></div>
+ <div class="mu" id="connMsg">Plug the display in with its USB cable, click Connect, and choose the "USB-SERIAL CH340" port (COM number).</div>
+ <div id="noSerial" class="mu" style="color:var(--bad);display:none">This browser can't talk to USB serial ports. Open this file in Chrome or Edge on a computer.</div>
+</div>
+
+<div class="card"><h2>2 · Flash firmware</h2>
+ <div class="row"><b style="width:120px">Board</b>
+  <label class="radio"><input type="radio" name="bd" value="cyd" checked> CYD 2.8" (ESP32-2432S028R)</label>
+  <label class="radio"><input type="radio" name="bd" value="t4s3"> LilyGO T4-S3 (2.41" AMOLED)</label></div>
+ <label class="radio"><input type="radio" name="fw" value="real" checked> Real build (talks to the R8W) — built __REAL_TIME__</label>
+ <label class="radio"><input type="radio" name="fw" value="demo"> Demo build (fake alerts, no detector needed) — built __DEMO_TIME__</label>
+ <label class="radio"><input type="radio" name="fw" value="file"> A .bin file I choose: <input type="file" id="fFile" accept=".bin"></label>
+ <div class="row"><button id="bFlash" class="pri">Flash to display</button><span class="mu" id="flashMsg">Writes the whole image at address 0x0. Saved settings may reset. Needs an internet connection the first time (downloads the flashing library).</span></div>
+ <div class="bar"><div id="pbar"></div></div><div class="mu" id="pTxt"></div>
+</div>
+
+<div class="card" id="setCard"><h2>3 · Settings</h2>
+ <div class="mu" id="setMsg">Connect to the display (with the firmware from step 2 on it) to read and change settings. Changes apply immediately and are saved on the display.</div>
+ <div id="setBody" class="off">
+  <div class="row"><b style="width:120px">Brightness</b><span id="gBright"></span></div>
+  <div class="row"><b style="width:120px">Screen Layout</b><span id="gLayout"></span></div>
+  <div class="row"><b style="width:120px">Info Box</b><select id="sInfo" class="grow"></select></div>
+  <div class="row"><b style="width:120px">Radar Link</b><span id="gLink"></span><span class="mu">Off frees the detector for another app</span></div>
+  <div class="row" style="margin-top:12px"><b>Color Settings</b></div><div class="cols" id="gCols"></div>
+  <div class="row" style="margin-top:12px"><button id="bReload">Read settings from display</button><button id="bCal" class="pri">Calibrate touch on the display</button><span class="mu" id="calMsg">Sends the display into calibration mode: tap the 4 crosses, then tap Done.</span></div>
+ </div>
+</div>
+
+<div class="card"><h2>4 · Diagnostics</h2>
+ <div class="row"><button id="bLog" disabled>Get full log</button><button id="bStat" disabled>Status line</button><button id="bClear" disabled>Clear log</button>
+  <button id="bReboot" disabled>Reboot display</button><span class="grow"></span><button id="bCopy">Copy</button><button id="bSave">Save to file</button></div>
+ <div class="mu" id="stLine"></div>
+ <textarea id="tLog" readonly placeholder="Click “Get full log” to read the event log and the last raw packets. Everything the display prints over USB also appears below."></textarea>
+ <div class="row"><input id="iCmd" class="grow" placeholder="Advanced: type a command, e.g. !get  or  !set bright 3  or  l"><button id="bSend" disabled>Send</button></div>
+</div>
+<div class="mu">Tip: after a connection problem with another app (for example HighwayRadar), click “Get full log” and send me the saved file.</div>
+</div>
+<script>
+"use strict";
+// firmware images, raw-deflate compressed then base64
+const FW = { cyd: { real: "__CYD_REAL__", demo: "__CYD_DEMO__" }, t4s3: { real: "__T4_REAL__", demo: "__T4_DEMO__" } };
+const $ = id => document.getElementById(id);
+const CDNS = ["https://cdn.jsdelivr.net/npm/esptool-js@0.6.0/bundle.js","https://unpkg.com/esptool-js@0.6.0/bundle.js",
+              "https://cdn.jsdelivr.net/npm/esptool-js@0.5.4/bundle.js","https://unpkg.com/esptool-js@0.5.4/bundle.js"];
+const COLORS = ["#ff1e14","#286eff","#00dc3c","#ff8200","#ffe600","#ffffff","#b43cff"];
+let port = null, reader = null, writer = null, reading = false, dumpBuf = "", dumpTimer = null, capture = false, fullLog = "";
+let lists = {B:[],L:[],C:[],A:[],I:[]}, cfg = null, flashing = false;
+
+if (!("serial" in navigator)) { $("noSerial").style.display = "block"; $("bConn").disabled = true; $("bFlash").disabled = true; }
+
+// ---------- console / serial
+function logLine(t) { const a = $("tLog"); fullLog += t + "\n"; if (fullLog.length > 60000) fullLog = fullLog.slice(-50000);
+  if (!capture) { a.value = fullLog; a.scrollTop = a.scrollHeight; } }
+function setConn(on, msg) {
+  $("pConn").textContent = on ? "connected" : "not connected"; $("pConn").className = "pill " + (on ? "ok" : "bad");
+  for (const id of ["bDisc","bLog","bStat","bClear","bReboot","bSend"]) $(id).disabled = !on;
+  $("bConn").disabled = on; if (msg) $("connMsg").textContent = msg;
+  if (!on) { $("setBody").classList.add("off"); $("pVer").style.display = "none"; }
+}
+async function send(text) { if (!writer) throw new Error("not connected"); await writer.write(new TextEncoder().encode(text)); }
+const cmd = c => send("!" + c + "\n");
+
+function onLine(line) {
+  line = line.replace(/\r/g, "");
+  if (!line.length) return;
+  if (capture) { dumpBuf += line + "\n"; clearTimeout(dumpTimer); dumpTimer = setTimeout(endCapture, 700); return; }
+  if (line[0] === "@") { onReply(line); return; }
+  logLine(line);
+}
+function endCapture() { capture = false; fullLog += dumpBuf; $("tLog").value = dumpBuf; dumpBuf = ""; }
+function onReply(l) {
+  const p = l.split(" ");
+  switch (p[0]) {
+    case "@VER": { const m = {}; l.slice(5).split(" ").forEach(kv => { const i = kv.indexOf("="); if (i > 0) m[kv.slice(0, i)] = kv.slice(i + 1); });
+      const el = $("pVer"); el.style.display = ""; el.textContent = (m.board === "t4s3" ? "T4-S3 " : "CYD ") + (m.mode || "?") + " firmware";
+      const bd = document.querySelector("input[name=bd][value=" + (m.board === "t4s3" ? "t4s3" : "cyd") + "]"); if (bd) bd.checked = true; el.className = "pill ok"; el.title = l; verOk = true; setCalAvail(m.board !== "t4s3"); break; }
+    case "@B": lists.B[+p[1]] = p[2]; break;
+    case "@L": lists.L[+p[1]] = p.slice(2).join(" "); break;
+    case "@C": lists.C[+p[1]] = p.slice(2).join(" "); break;
+    case "@A": lists.A[+p[1]] = p.slice(2).join(" "); break;
+    case "@I": lists.I.push({v: +p[1], n: p.slice(2).join(" ")}); break;
+    case "@END": buildSettings(); break;
+    case "@CFG": { const m = {}; p.slice(1).forEach(kv => { const i = kv.indexOf("="); m[kv.slice(0, i)] = kv.slice(i + 1); });
+      cfg = {bright: +m.bright, info: +m.info, layout: +m.layout, link: +m.link, acol: m.acol.split(",").map(Number)}; showCfg(); break; }
+    case "@OK": if (l.indexOf("finished") > 0) { $("calMsg").textContent = "Calibration finished and saved."; cmd("get"); } break;
+    case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 2 and try again."; break;
+    default: logLine(l);
+  }
+}
+let verOk = false;
+async function readLoop() {
+  const dec = new TextDecoder(); let buf = "";
+  try {
+    while (reading) {
+      const {value, done} = await reader.read(); if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let i; while ((i = buf.indexOf("\n")) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); }
+      if (buf.length > 4000) buf = "";
+    }
+  } catch (e) { if (reading) logLine("[tool] serial read stopped: " + e.message); }
+  try { reader.releaseLock(); } catch (e) {}
+  reader = null;
+}
+async function openConsole() {
+  await port.open({baudRate: 115200});
+  try { await port.setSignals({dataTerminalReady: false, requestToSend: false}); } catch (e) {}
+  writer = port.writable.getWriter(); reader = port.readable.getReader(); reading = true; readLoop();
+}
+async function closeConsole() {
+  reading = false;
+  try { if (reader) await reader.cancel(); } catch (e) {}
+  try { if (writer) { writer.releaseLock(); } } catch (e) {} writer = null;
+  await new Promise(r => setTimeout(r, 100));
+  try { await port.close(); } catch (e) {}
+}
+async function connect() {
+  try {
+    if (!port) port = await navigator.serial.requestPort();
+    await openConsole(); setConn(true, "Connected. Waiting for the display to answer…");
+    verOk = false; lists = {B:[],L:[],C:[],A:[],I:[]};
+    for (let t = 0; t < 12 && !verOk && writer; t++) { await cmd("ver").catch(() => {}); await new Promise(r => setTimeout(r, 700)); }
+    if (!verOk) { $("connMsg").textContent = "Connected to the port, but the display did not answer. It may be running older firmware: flash the new build in step 2."; return; }
+    $("connMsg").textContent = "Display found.";
+    await cmd("list"); await new Promise(r => setTimeout(r, 400)); await cmd("get");
+  } catch (e) { setConn(false, "Could not open the port: " + e.message); port = null; }
+}
+async function disconnect() { await closeConsole(); setConn(false, "Disconnected."); }
+navigator.serial && navigator.serial.addEventListener("disconnect", () => { if (!flashing) { reading = false; writer = null; setConn(false, "The USB cable was unplugged."); port = null; } });
+
+// ---------- settings UI
+function seg(el, labels, getCur, onPick) {
+  el.innerHTML = "";
+  labels.forEach((t, i) => { const b = document.createElement("button"); b.textContent = t; b.dataset.i = i; if (getCur() === i) b.className = "sel";
+    b.onclick = () => onPick(i); el.appendChild(b); });
+}
+function buildSettings() {
+  seg($("gBright"), lists.B, () => cfg ? cfg.bright : -1, i => cmd(`set bright ${i}`));
+  seg($("gLayout"), lists.L, () => cfg ? cfg.layout : -1, i => cmd(`set layout ${i}`));
+  seg($("gLink"), ["On","Off"], () => cfg ? (cfg.link ? 0 : 1) : -1, i => cmd(`set link ${i === 0 ? 1 : 0}`));
+  const s = $("sInfo"); s.innerHTML = "";
+  lists.I.forEach(o => { const op = document.createElement("option"); op.value = o.v; op.textContent = o.n; s.appendChild(op); });
+  s.onchange = () => cmd(`set info ${s.value}`);
+  const g = $("gCols"); g.innerHTML = "";
+  lists.A.forEach((name, i) => { const d = document.createElement("div"); d.className = "cr";
+    const sw = document.createElement("span"); sw.className = "sw"; sw.id = "sw" + i;
+    const sel = document.createElement("select"); sel.id = "ac" + i;
+    const n = lists.C.length + (name === "Clear text" ? 1 : 0);
+    for (let k = 0; k < n; k++) { const op = document.createElement("option"); op.value = k; op.textContent = k < lists.C.length ? lists.C[k] : "Off (hidden)"; sel.appendChild(op); }
+    sel.onchange = () => cmd(`set acol ${i} ${sel.value}`);
+    const l = document.createElement("span"); l.textContent = name;
+    const r = document.createElement("span"); r.append(sw, " ", sel);
+    d.append(l, r); g.appendChild(d); });
+  showCfg();
+}
+function showCfg() {
+  if (!cfg || !lists.L.length) return;
+  $("setBody").classList.remove("off"); $("setMsg").textContent = "Settings read from the display. Changes apply immediately.";
+  for (const [id, cur] of [["gBright", cfg.bright], ["gLayout", cfg.layout], ["gLink", cfg.link ? 0 : 1]])
+    [...$(id).children].forEach(b => b.className = (+b.dataset.i === cur) ? "sel" : "");
+  $("sInfo").value = cfg.info;
+  cfg.acol.forEach((v, i) => { const s = $("ac" + i); if (s) s.value = v; const w = $("sw" + i); if (w) w.style.background = COLORS[v] || "transparent"; });
+}
+$("bReload").onclick = () => cmd("get");
+function setCalAvail(yes) {                      // the T4-S3's touch screen is factory calibrated
+  $("bCal").disabled = !yes; $("bCal").style.opacity = yes ? "" : ".35";
+  $("calMsg").textContent = yes ? "Sends the display into calibration mode: tap the 4 crosses, then tap Done."
+                                : "Not needed on the T4-S3: its touch screen is factory calibrated.";
+}
+$("bCal").onclick = async () => { $("calMsg").textContent = "Look at the display: tap the 4 crosses with a fingertip, then tap Done in the middle."; await cmd("calib"); };
+$("fFile").onchange = () => { document.querySelector("input[name=fw][value=file]").checked = true; };
+
+// ---------- diagnostics buttons
+$("bLog").onclick = async () => { capture = true; dumpBuf = ""; $("tLog").value = "reading…"; clearTimeout(dumpTimer); dumpTimer = setTimeout(endCapture, 2500); await send("l"); };
+$("bStat").onclick = () => send("s");
+$("bClear").onclick = () => cmd("clearlog");
+$("bReboot").onclick = async () => { await cmd("reboot"); await closeConsole(); setConn(false, "Display is rebooting. Click Connect again in a few seconds."); };
+$("bSend").onclick = async () => { const v = $("iCmd").value.trim(); if (!v) return; if (v[0] === "!") await cmd(v.slice(1)); else await send(v + "\n"); $("iCmd").value = ""; };
+$("iCmd").onkeydown = e => { if (e.key === "Enter" && !$("bSend").disabled) $("bSend").click(); };
+$("bCopy").onclick = async () => { const t = $("tLog"); try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand("copy"); } };
+$("bSave").onclick = () => { const b = new Blob([$("tLog").value], {type: "text/plain"}), a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = "r8cyd-log-" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt"; a.click(); };
+$("bConn").onclick = connect; $("bDisc").onclick = disconnect;
+
+// ---------- flashing
+async function fwBytes(b64) {
+  const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+  const ds = new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream("deflate-raw")));
+  return new Uint8Array(await ds.arrayBuffer());
+}
+async function loadLib() {
+  let err;
+  for (const u of CDNS) { try { const m = await import(u); if (m.ESPLoader && m.Transport) return m; } catch (e) { err = e; } }
+  throw new Error("could not download the flashing library (are you online?) " + (err ? err.message : ""));
+}
+$("bFlash").onclick = async () => {
+  const which = document.querySelector("input[name=fw]:checked").value;
+  let data;
+  try {
+    if (which === "file") { const f = $("fFile").files[0]; if (!f) { $("flashMsg").textContent = "Choose a .bin file first."; return; } data = new Uint8Array(await f.arrayBuffer()); }
+    else data = await fwBytes(FW[document.querySelector("input[name=bd]:checked").value][which]);
+    if (!port) port = await navigator.serial.requestPort();
+  } catch (e) { $("flashMsg").textContent = "Cancelled: " + e.message; return; }
+  flashing = true; $("bFlash").disabled = true; $("bConn").disabled = true;
+  const say = t => { $("pTxt").textContent = t; };
+  try {
+    if (writer || reader) { await closeConsole(); setConn(false); }
+    say("Downloading the flashing library…"); const lib = await loadLib();
+    const term = {clean() {}, writeLine(d) { say(String(d).slice(0, 90)); }, write(d) {}};
+    const transport = new lib.Transport(port, true);
+    const loader = new lib.ESPLoader({transport, baudrate: 460800, romBaudrate: 115200, terminal: term});
+    say("Connecting to the chip… (if this hangs, hold the BOOT button on the display and try again)");
+    const chip = await loader.main(); say("Found " + chip + ". Writing " + (data.length / 1024 | 0) + " KB…");
+    await loader.writeFlash({fileArray: [{data, address: 0}], flashSize: "keep", flashMode: "keep", flashFreq: "keep",
+      eraseAll: false, compress: true,
+      reportProgress: (i, w, t) => { const p = w / t * 100; $("pbar").style.width = p.toFixed(1) + "%"; say("Writing… " + p.toFixed(0) + "%"); }});
+    $("pbar").style.width = "100%"; say("Done. Restarting the display…");
+    try { await loader.after("hard_reset"); } catch (e) {}
+    try { await transport.disconnect(); } catch (e) {}
+    await new Promise(r => setTimeout(r, 1500));
+    say("Flashed OK. Reconnecting…"); flashing = false;
+    port = null;                                       // the board restarts; the USB port may re-appear as a new one
+    $("connMsg").textContent = "Flashed. Click Connect (and pick the port again if asked) to read the display.";
+    setConn(false);
+    say("Flashed OK.");
+  } catch (e) {
+    say("Flashing failed: " + e.message); try { await port.close(); } catch (x) {}
+    $("flashMsg").textContent = "Failed. Check the cable/port, close other programs using COM6, and try again.";
+  }
+  flashing = false; $("bFlash").disabled = false; if (!writer) $("bConn").disabled = false;
+};
+</script></body></html>
