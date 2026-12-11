@@ -34,7 +34,7 @@ label.radio{display:flex;gap:7px;align-items:center;margin:4px 0}
 .top .in{position:relative}
 .theme{position:absolute;top:12px;right:18px;padding:5px 11px;font-size:13px;border-radius:99px}
 .logo text{fill:var(--tx)}
-/* ---------- step 3: choose your detector ---------- */
+/* ---------- step 1: supported detectors ---------- */
 .models{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:10px 0 4px}
 .models:empty{display:none}
 .models button{text-align:left;display:flex;flex-direction:column;gap:2px}
@@ -103,14 +103,21 @@ button.pri{color:#1a1100}
  <div class="tag"><h1 class="sr">EasyScreen</h1><b>Flash, set up and troubleshoot your display</b>Plug it in with a USB cable, then work down the steps below. Use Chrome or Edge on a computer.<br><span class="ver">VERSION 1.02</span></div><button id="bTheme" class="theme" type="button" title="Switch between light and dark mode"></button></div></header>
 <div class="wrap">
 
-<div class="card"><h2><i>1</i> Connect</h2>
+<div class="card" id="detCard"><h2><i>1</i> Supported Detectors</h2>
+ <div class="mu">Pick the brand, then your model. Only Bluetooth detectors are listed.</div>
+ <div class="row" id="gBrand"></div>
+ <div id="gModels" class="models"></div>
+ <div class="row"><span id="pDet" class="pill">no detector chosen</span><span class="mu" id="detMsg"></span></div>
+</div>
+
+<div class="card"><h2><i>2</i> Connect</h2>
  <div class="row"><button id="bConn" class="pri">Connect to display (USB)</button><button id="bDisc" disabled>Disconnect</button>
   <span id="pConn" class="pill bad">not connected</span><span id="pVer" class="pill" style="display:none"></span></div>
  <div class="mu" id="connMsg">Plug the display in with its USB cable, click Connect, and choose the "USB-SERIAL CH340" port (COM number).</div>
  <div id="noSerial" class="mu" style="color:var(--bad);display:none">This browser can't talk to USB serial ports. Open this file in Chrome or Edge on a computer.</div>
 </div>
 
-<div class="card" id="flashCard"><h2><i>2</i> Flash firmware</h2>
+<div class="card" id="flashCard"><h2><i>3</i> Flash firmware</h2>
  <div class="row"><b style="width:120px">Board</b>__BOARD_BUTTONS__<span class="mu" id="bdHint">Pick your display to see its build options.</span></div>
  __BOARD_INFO__
  <div id="bdOpts" hidden>
@@ -122,21 +129,22 @@ button.pri{color:#1a1100}
  </div>
 </div>
 
-<div class="card" id="detCard"><h2><i>3</i> Choose your Detector</h2>
- <div class="mu">Pick the brand, then your model. Only Bluetooth detectors are listed.</div>
- <div class="row" id="gBrand"></div>
- <div id="gModels" class="models"></div>
- <div class="row"><span id="pDet" class="pill">no detector chosen</span><span class="mu" id="detMsg"></span></div>
-</div>
-
 <div class="card" id="setCard"><h2><i>4</i> Settings</h2>
- <div class="mu" id="setMsg">Connect to the display (with the firmware from step 2 on it) to read and change settings. Changes apply immediately and are saved on the display.</div>
+ <div class="mu" id="setMsg">Connect to the display (with the firmware from step 3 on it) to read and change settings. Changes apply immediately and are saved on the display.</div>
  <div id="setBody" class="off">
   <div class="row"><b style="width:120px">Brightness</b><span id="gBright"></span></div>
-  <div class="row"><b style="width:120px">Screen Layout</b><span id="gLayout"></span></div>
-  <div class="row"><b style="width:120px">Info Box</b><select id="sInfo" class="grow"></select></div>
+  <div class="row" data-bd="cyd"><b style="width:120px">Screen Layout</b><span id="gLayout"></span></div>
+  <div class="row" data-bd="t4s3"><b style="width:120px">Orientation</b><span id="gOrient"></span></div>
+  <div class="row" data-bd="t4s3"><b style="width:120px">HUD mirror</b><span id="gHud"></span><span class="mu">Mirrors the picture for a windshield reflection</span></div>
+  <div class="row" data-bd="cyd"><b style="width:120px">Info Box</b><select id="sInfo" class="grow"></select></div>
+  <div class="row" data-bd="cyd"><b style="width:120px">Left box from</b><span id="gIbm"></span><span class="mu">Detector = follows the detector's own display setting</span></div>
+  <div class="row"><b style="width:120px">Colors from</b><span id="gColsrc"></span></div>
+  <div class="row"><b style="width:120px">Display color</b><select id="sFrame"></select><span class="mu">Frame and accent color (used when colors come from the display)</span></div>
+  <div class="row" data-bd="cyd"><b style="width:120px">Alert buttons</b><span id="gBtns"></span><span class="mu">MUTE and LOCK OUT on the alert screen</span></div>
   <div class="row"><b style="width:120px">Radar Link</b><span id="gLink"></span><span class="mu">Off frees the detector for another app</span></div>
   <div class="row" style="margin-top:12px"><b>Color Settings</b></div><div class="cols" id="gCols"></div>
+  <div class="row" style="margin-top:12px"><b>Phones and detector</b></div>
+  <div class="row"><button id="bPair">Pair phone (2 min)</button><button id="bForget">Forget all phones</button><button id="bFind">Find a new detector</button><span class="mu" id="pairMsg">Pairing mode lets your phone connect through the display. Forgetting phones keeps the detector paired.</span></div>
   <div class="row" style="margin-top:12px"><button id="bReload">Read settings from display</button><button id="bCal" class="pri">Calibrate touch on the display</button><span class="mu" id="calMsg">Sends the display into calibration mode: tap the 4 crosses, then tap Done.</span></div>
  </div>
 </div>
@@ -163,6 +171,7 @@ function selectBoard(b) {
   $("bdOpts").hidden = false; $("bdHint").textContent = "";
   $("tReal").textContent = BOARDS[b].realTime; $("tDemo").textContent = BOARDS[b].demoTime;
   if (typeof showModels === "function") showModels();
+  document.querySelectorAll("#setBody [data-bd]").forEach(x => { x.hidden = x.dataset.bd !== b; });
 }
 document.querySelectorAll(".bdb").forEach(x => { x.onclick = () => selectBoard(x.dataset.bd); });
 const $ = id => document.getElementById(id);
@@ -207,9 +216,10 @@ function onReply(l) {
     case "@I": lists.I.push({v: +p[1], n: p.slice(2).join(" ")}); break;
     case "@END": buildSettings(); break;
     case "@CFG": { const m = {}; p.slice(1).forEach(kv => { const i = kv.indexOf("="); m[kv.slice(0, i)] = kv.slice(i + 1); });
-      cfg = {bright: +m.bright, info: +m.info, layout: +m.layout, link: +m.link, acol: m.acol.split(",").map(Number)}; showCfg(); break; }
+      cfg = {bright: +m.bright, info: +m.info, layout: +m.layout, link: +m.link, acol: m.acol.split(",").map(Number),
+        orient: +(m.orient || 0), hud: +(m.hud || 0), colsrc: +(m.colsrc || 0), frame: +(m.frame || 0), ibmatch: +(m.ibmatch || 0), btns: +(m.btns || 0)}; showCfg(); break; }
     case "@OK": if (l.indexOf("finished") > 0) { $("calMsg").textContent = "Calibration finished and saved."; cmd("get"); } break;
-    case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 2 and try again."; break;
+    case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 3 and try again."; break;
     default: logLine(l);
   }
 }
@@ -245,7 +255,7 @@ async function connect() {
     await openConsole(); setConn(true, "Connected. Waiting for the display to answer…");
     verOk = false; lists = {B:[],L:[],C:[],A:[],I:[]};
     for (let t = 0; t < 12 && !verOk && writer; t++) { await cmd("ver").catch(() => {}); await new Promise(r => setTimeout(r, 700)); }
-    if (!verOk) { $("connMsg").textContent = "Connected to the port, but the display did not answer. It may be running older firmware: flash the new build in step 2."; return; }
+    if (!verOk) { $("connMsg").textContent = "Connected to the port, but the display did not answer. It may be running older firmware: flash the new build in step 3."; return; }
     $("connMsg").textContent = "Display found.";
     await cmd("list"); await new Promise(r => setTimeout(r, 400)); await cmd("get");
   } catch (e) { setConn(false, "Could not open the port: " + e.message); port = null; }
@@ -263,6 +273,14 @@ function buildSettings() {
   seg($("gBright"), lists.B, () => cfg ? cfg.bright : -1, i => cmd(`set bright ${i}`));
   seg($("gLayout"), lists.L, () => cfg ? cfg.layout : -1, i => cmd(`set layout ${i}`));
   seg($("gLink"), ["On","Off"], () => cfg ? (cfg.link ? 0 : 1) : -1, i => cmd(`set link ${i === 0 ? 1 : 0}`));
+  seg($("gOrient"), ["Landscape","Landscape flip","Portrait","Portrait flip"], () => cfg ? cfg.orient : -1, i => cmd(`set orient ${i}`));
+  seg($("gHud"), ["Off","On"], () => cfg ? cfg.hud : -1, i => cmd(`set hud ${i}`));
+  seg($("gIbm"), ["Detector","Own choice"], () => cfg ? (cfg.ibmatch ? 0 : 1) : -1, i => cmd(`set ibmatch ${i === 0 ? 1 : 0}`));
+  seg($("gColsrc"), ["Match detector","Display only"], () => cfg ? cfg.colsrc : -1, i => cmd(`set colsrc ${i}`));
+  seg($("gBtns"), ["On","Off"], () => cfg ? (cfg.btns ? 0 : 1) : -1, i => cmd(`set btns ${i === 0 ? 1 : 0}`));
+  const fr = $("sFrame"); fr.innerHTML = "";
+  ["Blue","Amber","Green","Pink","Gray","Red","White","Violet"].forEach((n, i) => { const op = document.createElement("option"); op.value = i; op.textContent = n; fr.appendChild(op); });
+  fr.onchange = () => cmd(`set frame ${fr.value}`);
   const s = $("sInfo"); s.innerHTML = "";
   lists.I.forEach(o => { const op = document.createElement("option"); op.value = o.v; op.textContent = o.n; s.appendChild(op); });
   s.onchange = () => cmd(`set info ${s.value}`);
@@ -281,12 +299,17 @@ function buildSettings() {
 function showCfg() {
   if (!cfg || !lists.L.length) return;
   $("setBody").classList.remove("off"); $("setMsg").textContent = "Settings read from the display. Changes apply immediately.";
-  for (const [id, cur] of [["gBright", cfg.bright], ["gLayout", cfg.layout], ["gLink", cfg.link ? 0 : 1]])
+  for (const [id, cur] of [["gBright", cfg.bright], ["gLayout", cfg.layout], ["gLink", cfg.link ? 0 : 1], ["gOrient", cfg.orient], ["gHud", cfg.hud],
+                           ["gIbm", cfg.ibmatch ? 0 : 1], ["gColsrc", cfg.colsrc], ["gBtns", cfg.btns ? 0 : 1]])
     [...$(id).children].forEach(b => b.className = (+b.dataset.i === cur) ? "sel" : "");
-  $("sInfo").value = cfg.info;
+  $("sInfo").value = cfg.info; $("sFrame").value = cfg.frame;
+  document.querySelectorAll("#setBody [data-bd]").forEach(x => { x.hidden = !!board && x.dataset.bd !== board; });
   cfg.acol.forEach((v, i) => { const s = $("ac" + i); if (s) s.value = v; const w = $("sw" + i); if (w) w.style.background = COLORS[v] || "transparent"; });
 }
 $("bReload").onclick = () => cmd("get");
+$("bPair").onclick = async () => { await cmd("pair"); $("pairMsg").textContent = "Pairing mode is on for 2 minutes: connect your phone to the display now."; };
+$("bForget").onclick = async () => { if (!confirm("Forget every paired phone? The detector stays paired.")) return; await cmd("forgetphones"); $("pairMsg").textContent = "Phones forgotten. Use Pair phone to connect one again."; };
+$("bFind").onclick = async () => { if (!confirm("Forget the saved detector and restart the display to search for a new one?")) return; await cmd("finddet"); $("pairMsg").textContent = "The display is restarting to look for a detector. Reconnect in a few seconds."; };
 function setCalAvail(yes) {                      // the T4-S3's touch screen is factory calibrated
   $("bCal").disabled = !yes; $("bCal").style.opacity = yes ? "" : ".35";
   $("calMsg").textContent = yes ? "Sends the display into calibration mode: tap the 4 crosses, then tap Done."
@@ -307,7 +330,7 @@ $("bSave").onclick = () => { const b = new Blob([$("tLog").value], {type: "text/
   a.href = URL.createObjectURL(b); a.download = "r8cyd-log-" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt"; a.click(); };
 $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 
-// ---------- step 3: choose your detector (the choice is remembered in this browser)
+// ---------- step 1: supported detectors (the choice is remembered in this browser)
 // ready: true = works with the current firmware (Uniden's R4/R8/R9 Bluetooth protocol). The rest are coming.
 const isReady = (brand, m, r) => r || (brand === "Radenso" && m === "DS1" && board && BOARDS[board].ds1);
 const DETECTORS = {
@@ -344,7 +367,7 @@ function showDetector() {
   const p = $("pDet");
   if (!hit) { p.textContent = "no detector chosen"; p.className = "pill"; $("detMsg").textContent = ""; return; }
   p.textContent = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + detModel; const rdy = isReady(detBrand, detModel, hit[1]); p.className = "pill " + (rdy ? "ok" : "");
-  $("detMsg").textContent = rdy ? "Works with the firmware in step 2." : "Support for this detector is on the way; the current firmware talks to Uniden R4/R8/R9 detectors.";
+  $("detMsg").textContent = rdy ? "Works with the firmware in step 3." : "Support for this detector is on the way; the current firmware talks to Uniden R4/R8/R9 detectors.";
 }
 showBrands();
 
