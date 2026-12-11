@@ -14,6 +14,7 @@
 
 #include "r8_protocol.h"
 #include "ds1_protocol.h"
+#include "v1_protocol.h"
 #include "uniden_settings.h"
 #include "diag.h"
 #if __has_include("custom_logo1.h")
@@ -33,6 +34,19 @@
 
 #ifndef DEMO_MODE
 #define DEMO_MODE 0
+#endif
+
+// Valentine One Gen2 (V1connection LE) support (-DDETECTOR_V1=1): display only, own binary protocol (v1_protocol.h).
+// The phone relay is Uniden-only, so with a V1 linked it is not advertised. Mute works; lock-out and settings do not.
+#ifndef DETECTOR_V1
+#define DETECTOR_V1 0
+#endif
+static volatile bool gV1Active = false;     // linked detector is a Valentine One
+static volatile int gV1MuteReq = -1;        // -1 none, 0 unmute, 1 mute (UI -> BLE task)
+#if DETECTOR_V1
+static bool v1Name(const std::string& n) { return v1::nameIsV1(n); }
+#else
+static bool v1Name(const std::string&) { return false; }
 #endif
 // Real build: the menu closes itself when an alert/camera warning arrives, so it can't hide one.
 // Demo build: fake alerts never stop, so the menu is allowed to stay open.
@@ -210,6 +224,9 @@ static bool nameMatches(const std::string& n) {
   std::string l;
   for (size_t i = 0; i < n.size(); i++) l.push_back((char)tolower((unsigned char)n[i]));
   if (l.find("display") != std::string::npos) return false;   // another display's relay (or our own), not a detector
+#if DETECTOR_V1
+  if (v1::nameIsV1(n)) return true;                            // Valentine One Gen2 / V1connection LE
+#endif
 #if DETECTOR_DS1
   if (ds1::nameIsDs1(n)) return true;                          // Radenso DS1
 #endif
@@ -221,6 +238,9 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
   void onResult(NimBLEAdvertisedDevice* d) override {
     std::string addr = d->getAddress().toString();
     std::string name = d->getName();
+#if DETECTOR_V1
+    if (!v1::nameIsV1(name) && d->isAdvertisingService(NimBLEUUID(v1::UUID_SERVICE))) name = name.empty() ? "V1connection" : "V1 " + name;
+#endif
     Serial.printf("[scan] %s  \"%s\"  rssi %d\n", addr.c_str(), name.c_str(), d->getRSSI());
     if (nameMatches(name)) {     // raw advertisement of every Uniden-looking device, to find a "pairing mode" marker
       const uint8_t* pl = d->getPayload(); size_t pn = d->getPayloadLength();
@@ -231,7 +251,7 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
                     d->isConnectable(), (unsigned)pn, hx);
     }
     if (nameMatches(name)) {
-      bool pm = d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1);
+      bool pm = v1Name(name) || (d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1));
       uint8_t atype = d->getAddress().getType();
       if (addr == "00:00:00:00:00:00") {
         // A bonded R8 shows up here with an all-zero address (resolved privately by the stack). Its name ends with
@@ -264,7 +284,7 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
     // None saved (first setup, or Menu > Detector > Find): only a detector in BT pairing mode. Its advertisement carries
     // manufacturer data 0x01 in pairing mode and 0x00 otherwise (seen on R8, R8W, R4W), so a detector already paired
     // and switched on nearby (e.g. the R8W) is not picked by mistake.
-    else match = nameMatches(name) && d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1);
+    else match = nameMatches(name) && (v1Name(name) || (d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1)));   // a V1 has no pairing mode
     if (match && !gFoundAddr) {
       gFoundAddr = new NimBLEAddress(d->getAddress());
       gDetName = name;
@@ -1000,6 +1020,101 @@ static void relayPrintBonds() {
 }
 #endif  // RELAY
 
+
+// ------------------------------------------------------------------ Valentine One Gen2 session
+#if DETECTOR_V1
+static v1::State gV1;                              // frames in, alert table out (touched by the notification callbacks only)
+static v1::Decoder gV1DecS, gV1DecL;               // one reassembly buffer per notify characteristic
+static volatile uint32_t gV1LastMs = 0;
+
+static void v1Publish() {
+  r8::AlertSnapshot snap = gV1.snapshot();
+  Guard gd;
+  g.alerts = snap;
+  g.telMs = millis();
+  g.pktOk++;
+  snprintf(g.lastRaw, sizeof g.lastRaw, "V1 %s fr%u al%u", gV1.version.c_str(), (unsigned)gV1.frames, (unsigned)gV1.alertRows);
+}
+static void v1Feed(v1::Decoder& dec, const uint8_t* d, size_t n) {
+  std::vector<v1::Frame> fr = dec.feed(d, n);
+  bool ch = false;
+  for (size_t i = 0; i < fr.size(); i++) {
+    static uint32_t logged = 0;
+    if (logged < 12 || fr[i].id == v1::PK_ALERT) { logged++; char h[80]; size_t k = 0;
+      for (size_t j = 0; j < fr[i].payload.size() && k + 3 < sizeof h; j++) k += snprintf(h + k, sizeof h - k, "%02x", fr[i].payload[j]);
+      Serial.printf("[v1] id %02x %s\n", fr[i].id, h); }
+    ch |= gV1.onFrame(fr[i]);
+  }
+  gV1LastMs = millis();
+  if (!fr.empty()) { if (ch) v1Publish(); else { Guard gd; g.telMs = millis(); } }
+}
+static void onV1Short(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { v1Feed(gV1DecS, d, n); }
+static void onV1Long(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { v1Feed(gV1DecL, d, n); }
+
+static NimBLERemoteCharacteristic* v1Char(NimBLEClient* cl, NimBLERemoteService* svc, const char* uuid) {
+  NimBLERemoteCharacteristic* c = svc ? svc->getCharacteristic(NimBLEUUID(uuid)) : nullptr;
+  if (c) return c;
+  std::vector<NimBLERemoteService*>* all = cl->getServices(true);     // the V1 may group its characteristics differently
+  if (all) for (NimBLERemoteService* x : *all) { c = x->getCharacteristic(NimBLEUUID(uuid)); if (c) return c; }
+  return nullptr;
+}
+static bool v1Send(NimBLERemoteCharacteristic* w, uint8_t id) {
+  if (!w) return false;
+  std::vector<uint8_t> f = v1::buildFrame(id);
+  return w->writeValue(f.data(), f.size(), !w->canWriteNoResponse());
+}
+
+// Runs while a Valentine One is linked. Returns when the link drops, the radar link is switched off or another detector is
+// picked. No pairing: the V1connection LE does not need a bond.
+static void v1Session(NimBLEClient* cl) {
+  NimBLERemoteService* svc = cl->getService(NimBLEUUID(v1::UUID_SERVICE));
+  NimBLERemoteCharacteristic* ns = v1Char(cl, svc, v1::UUID_NOTIFY_SHORT);
+  NimBLERemoteCharacteristic* nl = v1Char(cl, svc, v1::UUID_NOTIFY_LONG);
+  NimBLERemoteCharacteristic* w = v1Char(cl, svc, v1::UUID_WRITE_SHORT);
+  if (!w) w = v1Char(cl, svc, v1::UUID_WRITE_LONG);
+  dlog("[v1] svc=%d notify short=%d long=%d write=%d", svc != nullptr, ns != nullptr, nl != nullptr, w != nullptr);
+  bool sub = false;
+  if (ns && ns->canNotify()) sub |= ns->subscribe(true, onV1Short);
+  if (nl && nl->canNotify()) sub |= nl->subscribe(true, onV1Long);
+  if (!sub || !w) { dlog("[v1] cannot use this device (subscribe=%d write=%d)", sub, w != nullptr); return; }
+  gV1.clear(); gV1DecS.reset(); gV1DecL.reset();
+  v1Send(w, v1::PK_REQ_VERSION);
+  vTaskDelay(pdMS_TO_TICKS(150));
+  v1Send(w, v1::PK_START_ALERTS);
+  gDetName = "V1";
+  strlcpy(gModelTxt, "V1", sizeof gModelTxt);
+  identSave(cl->getPeerAddress().toString(), cl->getPeerAddress().getType());
+  gV1Active = true; gV1MuteReq = -1; gCmdReq = false;
+  { Guard gd; g.telMs = millis(); }
+  setLink(true);
+  dg::C.detConnects++; dg::linkUpMs = millis();
+  dlog("[v1] Valentine One linked");
+  if (gPickState == 1 || gPickState == 3) gPickState = 2;
+  uint32_t tStart = millis(), tKick = millis();
+  gBleBeat = millis(); gDetCl = cl; gDetPolling = false;
+  while (cl->isConnected() && gLinkEnabled && !gPickGo) {
+    vTaskDelay(pdMS_TO_TICKS(50));
+    gBleBeat = millis(); gStage = 'L';
+    if (gV1MuteReq >= 0) {
+      int on = gV1MuteReq; gV1MuteReq = -1;
+      gStage = 'C'; v1Send(w, on ? v1::PK_MUTE_ON : v1::PK_MUTE_OFF);
+      dlog("[v1] mute %s", on ? "on" : "off");
+    }
+    gCmdReq = false;                               // Uniden-style commands do not apply
+    gSetReq = false; gScanReq = false;
+    if (gPickOpen) { static uint32_t tPick = 0;
+      if (millis() - tPick > 6000) { tPick = millis(); NimBLEScan* sc = NimBLEDevice::getScan(); sc->setWindow(97); sc->start(2, false); sc->setWindow(37); sc->clearResults(); gBleBeat = millis(); } }
+    // Silent for 3 s: ask for alert data again (the V1 stops sending after a reset or when another app took over).
+    if (millis() - gV1LastMs > 3000 && millis() - tKick > 3000 && millis() - tStart > 1500) { tKick = millis(); gStage = 'C'; v1Send(w, v1::PK_START_ALERTS); }
+  }
+  gV1Active = false;
+  gDetCl = nullptr;
+  setLink(false);
+  { uint32_t sec = (millis() - dg::linkUpMs) / 1000; dg::C.lastLinkSec = sec; if (sec > dg::C.longestLinkSec) dg::C.longestLinkSec = sec;
+    if (gLinkEnabled && !gPickGo) { dg::C.detDrops++; dlog("[v1] link was up %us, then dropped", (unsigned)sec); } }
+}
+#endif  // DETECTOR_V1
+
 static void bleTask(void*) {
   static ScanCb scanCb;
   static ClientCb clientCb;
@@ -1101,6 +1216,15 @@ static void bleTask(void*) {
       continue;
     }
 
+#if DETECTOR_V1
+    if (v1Name(gDetName)) {              // Valentine One: no pairing, own protocol
+      v1Session(cl);
+      if (cl->isConnected()) cl->disconnect();
+      NimBLEDevice::deleteClient(cl);
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      continue;
+    }
+#endif
     // Pair/bond first: the detector appears to drop unauthenticated clients and return empty reads.
     dlog("[ble] pairing...");
     bool paired = cl->secureConnection();
@@ -1717,6 +1841,13 @@ void setup() {
 #define UI_DETECTOR_WRITES 0
 #endif
 static void queueDetectorCommand(const char* c) {
+#if DETECTOR_V1 && !DEMO_MODE
+  if (gV1Active) {          // Valentine One: only mute exists; lock-out and the Uniden commands do not apply
+    if (!strncmp(c, "BTreqMUTE:1", 11)) gV1MuteReq = 1;
+    else if (!strncmp(c, "BTreqMUTE:0", 11)) gV1MuteReq = 0;
+    return;
+  }
+#endif
 #if UI_DETECTOR_WRITES && !DEMO_MODE
   // DS1: mute and lock-out use the Uniden commands (same module; its alerts carry the same mute field). Settings
   // writes stay off (different setting numbers) unless -DDS1_WRITES=1.
@@ -1735,6 +1866,7 @@ static void queueDetectorCommand(const char* c) {
 // change is visible on the detector itself. MUTE / LOCK OUT stay behind UI_DETECTOR_WRITES until tested.
 static void queueDetectorSetting(int idx, int val) {
 #if !DEMO_MODE
+  if (gV1Active) return;                      // no settings writes on a Valentine One
   if (ds1Now() && !DS1_WRITES) { dlog("[ui] DS1: setting %d not sent (DS1_WRITES=0)", idx); return; }
   if (gCmdReq) { dlog("[ui] busy, dropped setting %d", idx); return; }
   snprintf((char*)gCmdTxt, sizeof gCmdTxt, "BTreqSETC:%d=%d", idx, val);

@@ -271,3 +271,19 @@ Items marked *(other docs)* come from the projects linked above and haven't been
   the detector, so the display, the detector and R/Tach always agree.
 
 This is a convenience display; the detector itself is the safety device.
+
+## Valentine One Gen2 (CYD, `src/v1_protocol.h`)
+
+The CYD (build flag `-DDETECTOR_V1=1`) can link to a Valentine One Gen2 through the V1connection LE adapter. It is found by name
+(V1connection, V1C, Valentine, V1G2, "V1 ...") or by the advertised service `92A0AFF4-9E05-11E2-AA59-F23C91AEC05E`. No pairing.
+The display subscribes to the two notify characteristics (`92A0B2D4...` short, `92A0B4E0...` long), writes to `92A0B6D4...`, and sends
+`reqVersion` (0x01) and `reqStartAlertData` (0x41). Frames are `AA dest orig id len payload checksum AB`; `len` includes the checksum, which
+is the byte sum from `AA` through the payload. A frame is only accepted when length, checksum and end byte agree (payloads can contain `AA`).
+
+- `0x31 infDisplayData`: soft-mute bit (aux0 bit 0) and the laser band bit in the band/arrow images.
+- `0x43 infAlertData`: one row per packet, `(row<<4)|count`, frequency in MHz, front and rear signal (0..255, mapped to 1..8 bars), band and
+  arrow bits, aux (priority, junked). A table replaces the previous one only when row == count arrives; count 0 means all clear.
+- Mute sends `reqMuteOn` (0x34) / `reqMuteOff` (0x35). Lock-out, settings and the phone relay are not implemented.
+
+The layout was taken from the open-source Radar-Auto project's description of the protocol; the code here was written separately.
+Parser tests: `g++ -std=c++17 -I cyd/src cyd/test/v1_test.cpp -o /tmp/v1_test && /tmp/v1_test` (37 checks). Not yet tested on a real V1.

@@ -565,7 +565,7 @@ static void alertScreen(const View& v, const Snap& s) {
   }
   strcpy(muteCmd, isMuted ? "BTreqMUTE:0" : "BTreqMUTE:1");
   const bool locked = a.muteVal == 3 || a.muteVal == 4;
-  const bool lockable = locked || r8::canLockOut(d, a.band);
+  const bool lockable = !gV1Active && (locked || r8::canLockOut(d, a.band));   // a Valentine One has no lock-out
   std::string code = lockable ? r8::lockoutCode(a.band, a.freqStr) : std::string();
   if (!code.empty()) snprintf(lockCmd, sizeof lockCmd, "BTreqMMEM:%d,%s", locked ? 0 : 1, code.c_str()); else lockCmd[0] = 0;
   const char* mt = isMuted ? "UNMUTE" : "MUTE";
@@ -878,6 +878,7 @@ static void findDetScreen(const View& v, const r8::DetSettings& d) {
     if (cur[k] && linked) strcpy(rowV[k], "connected");
     else if (cur[k]) strcpy(rowV[k], "selected, connecting");
     else if (millis() - e.seen > 45000) strcpy(rowV[k], "not seen lately");
+    else if (v1Name(e.name)) strcpy(rowV[k], "Valentine One, tap to connect");
     else if (e.pairing) strcpy(rowV[k], "in pairing mode");
     else if (known) strcpy(rowV[k], "paired before");
     else strcpy(rowV[k], "needs BT pairing mode");
