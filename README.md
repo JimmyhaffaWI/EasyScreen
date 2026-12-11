@@ -24,7 +24,11 @@ That's it. Nothing to download.
 Tip: the **demo** builds show fake alerts, so you can try the screen without a detector.
 
 ## Updating the CYD over Wi-Fi (no USB cable)
-Do the USB install above once with this version; it sets up the two firmware slots that Wi-Fi updates need. After that:
+Do the USB install above once with this version; it sets up the two firmware slots that Wi-Fi updates need. After that you have two ways:
+
+**On the display itself (no phone or computer):** Menu > **Software Update** > Wi-Fi network: pick your home Wi-Fi and type the password on the touch keyboard (saved on the display). Then tap **Install latest update**. The display pauses Bluetooth, downloads the newest version from this repository, checks it and restarts into it. The repository has to be public for this. Tap BOOT to cancel.
+
+**From a phone or computer (backup):**
 1. Open the installer page, pick **Cheap Yellow Display** in step 3 and click **Download update file** (it matches the Real or Demo choice).
 2. On the display open Menu > Diagnostics > **Wi-Fi** (or click **Start Wi-Fi update mode** in the installer while connected).
 3. On your phone or computer join the Wi-Fi network **R8CYD-LOG** (password `r8cyd-diag`) and open **http://192.168.4.1/update**.
