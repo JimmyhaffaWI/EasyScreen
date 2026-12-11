@@ -1,5 +1,7 @@
-# Downloads
+# Firmware images
 
-Most people only need `EasyScreen-1.02.html`. Download it, open it in Chrome or Edge and follow the steps in the main README.
+Most people should use the **[web installer](https://vortexopenclaw.github.io/EasyScreen/)** instead (Chrome or Edge, nothing to download).
 
-The `.bin` files are the same firmware for anyone who prefers their own flasher (flash at address 0x0).
+The `.bin` files are for anyone who prefers their own flasher (flash at address 0x0). The `t4s3` images are the 1.1
+Preview, the `cyd` images are 1.01. `Jimmys-Simple-Uniden-Screen-1.01-Edition.html` is the previous release's
+offline tool.
