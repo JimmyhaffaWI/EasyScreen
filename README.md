@@ -21,6 +21,8 @@ More screens (menu, portrait) in [docs/THEMES.md](docs/THEMES.md).
 
 That's it. Nothing to download.
 
+Later updates need no USB cable: the installer page can download an update file, and the display accepts it over Wi-Fi (see `cyd/dist/README.md`).
+
 Tip: the **demo** builds show fake alerts, so you can try the screen without a detector.
 
 ## First time using it

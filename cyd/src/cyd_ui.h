@@ -791,7 +791,7 @@ static void diagScreen(const View& v, const r8::DetSettings& d) {
   drawT(b, 6, y, TL_DATUM, K_WHITE, F2); y += 16;
   snprintf(b, sizeof b, "Boot #%u  up %lus  heap %uk (min %uk)", dg::rBoot, (unsigned long)(millis() / 1000), (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
   drawT(b, 6, y, TL_DATUM, K_WHITE, F2); y += 16;
-  if (dg::wifiOn) { snprintf(b, sizeof b, "Wi-Fi R8CYD-LOG pw r8cyd-diag  http://192.168.4.1 %s", dg::staIp); drawT(b, 6, y, TL_DATUM, K_PHONE, F1); y += 12; }
+  if (dg::wifiOn) { snprintf(b, sizeof b, "Wi-Fi R8CYD-LOG pw r8cyd-diag  http://192.168.4.1 (update: /update) %s", dg::staIp); drawT(b, 6, y, TL_DATUM, K_PHONE, F1); y += 12; }
   y += 2;
   const int maxLines = (238 - y) / 9;
   for (int i = dg::lineCount() - 1, shown = 0; i >= 0 && shown < maxLines; i--) {
@@ -1017,6 +1017,14 @@ static void begin() {
   { int f = prefs.getUChar("frame", 5); gFrameCol = (f >= 0 && f < 8) ? f : 5; }
   gInfoMatch = prefs.getBool("ibmatch", true);
   gAlertBtns = prefs.getBool("btns", true);
+  dg::updDraw = [](int pct) {                                          // progress screen while a Wi-Fi update is written
+    if (pct < 0) { needRepaint = true; resetKeys(); return; }
+    static int shown = -2;
+    if (pct == 0 || shown == -2) { tft.setRotation(TFT_ROT); tft.fillScreen(K_BLACK); drawT("UPDATING", 160, 80, MC_DATUM, K_AMBER, FB18);
+                                   drawT("Do not unplug the display", 160, 120, MC_DATUM, K_WHITE, F2); shown = 0; }
+    if (pct >= 101) { tft.fillRect(0, 140, 320, 60, K_BLACK); drawT("Done: restarting", 160, 160, MC_DATUM, RGB(60, 230, 90), FB12); return; }
+    tft.drawRoundRect(30, 150, 260, 22, 6, K_WHITE); tft.fillRoundRect(32, 152, 256 * pct / 100, 18, 4, K_AMBER);
+  };
   tft.init();
   ledcSetup(BL_CH, 5000, 8);
   ledcAttachPin(BL_PIN, BL_CH);

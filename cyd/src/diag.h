@@ -6,6 +6,7 @@
 #include <string>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <Update.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <esp_system.h>
@@ -211,12 +212,63 @@ static void pageRoot() {
   String h = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>R8 CYD log</title>"
              "<style>body{font:14px sans-serif;margin:12px}pre{background:#111;color:#ddd;padding:8px;overflow:auto;font-size:12px}"
              "input,button{font-size:16px;margin:4px 0;padding:6px}</style></head><body><h3>R8 CYD diagnostics</h3>"
-             "<p><a href='/'>Refresh</a> &nbsp; <a href='/log.txt'>Plain text (copy/download)</a></p><pre>";
+             "<p><a href='/'>Refresh</a> &nbsp; <a href='/log.txt'>Plain text (copy/download)</a> &nbsp; <a href='/update'>Update firmware</a></p><pre>";
   h += esc(sp.s);
   h += "</pre><h4>Home Wi-Fi (optional)</h4><p>Lets the display also join your home network (shows its address on the screen). "
        "Leave blank and Save to forget.</p><form method=post action=/wifi>SSID<br><input name=s><br>Password<br><input name=p type=password><br>"
        "<button>Save</button></form></body></html>";
   web.send(200, "text/html", h);
+}
+// ---- Wi-Fi firmware update: upload the cyd-update .bin (the app image, NOT the full 0x0 image) at /update
+static void (*updDraw)(int pct) = nullptr;     // set by the screen code: -1 = failed (repaint), 0..100 = progress, 101 = done
+static String updErr; static bool updOk = false, updFirst = true; static size_t updGot = 0, updTotal = 0; static int updLast = -1;
+static void pageUpdate() {
+  String h = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>R8 CYD update</title>"
+             "<style>body{font:15px sans-serif;margin:14px;max-width:560px}input,button{font-size:16px;margin:6px 0;padding:8px}"
+             "#b{height:14px;background:#ddd;border-radius:7px;overflow:hidden}#p{height:100%;width:0;background:#2a7fff}</style></head><body>"
+             "<h3>Update the display firmware</h3><p>Choose the <b>cyd-update.bin</b> (or cyd_demo-update.bin) file. "
+             "Do not use the full <i>-full-0x0.bin</i> image here. The display restarts by itself when it is done; your settings are kept.</p>"
+             "<input type=file id=f accept='.bin'><br><button id=g>Upload and update</button><div id=b><div id=p></div></div><p id=m></p>"
+             "<script>g.onclick=function(){var x=f.files[0];if(!x){m.textContent='Choose the file first.';return}"
+             "var r=new XMLHttpRequest(),d=new FormData();d.append('fw',x,x.name);r.open('POST','/update');"
+             "r.upload.onprogress=function(e){if(e.lengthComputable)p.style.width=(100*e.loaded/e.total)+'%'};"
+             "r.onload=function(){m.textContent=r.status==200?'Done. The display is restarting.':'Failed: '+r.responseText};"
+             "r.onerror=function(){m.textContent='The connection dropped. If the display restarted, it worked.'};"
+             "g.disabled=true;m.textContent='Uploading. Do not unplug the display.';r.send(d)}</script>"
+             "<p><a href='/'>Back to the log</a></p></body></html>";
+  web.send(200, "text/html", h);
+}
+static void updDone() {
+  if (updErr.length() || !updOk) { web.send(500, "text/plain", updErr.length() ? updErr : String("update did not finish")); if (updDraw) updDraw(-1); return; }
+  web.send(200, "text/plain", "OK");
+  if (updDraw) updDraw(101);
+  delay(600); ESP.restart();
+}
+static void updUpload() {
+  HTTPUpload& u = web.upload();
+  if (u.status == UPLOAD_FILE_START) {
+    updErr = ""; updOk = false; updFirst = true; updGot = 0; updLast = -1; wifiMs = millis();
+    updTotal = (size_t)web.clientContentLength();
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) updErr = String("this display's flash layout has no update slot: flash the new full image with the PC tool once (") + Update.errorString() + ")";
+    log("[upd] start %s (%u bytes)", u.filename.c_str(), (unsigned)updTotal);
+    if (updDraw && !updErr.length()) updDraw(0);
+  } else if (u.status == UPLOAD_FILE_WRITE) {
+    if (updErr.length()) return;
+    if (updFirst) {
+      updFirst = false;
+      // an app image starts with 0xE9 and has the app descriptor magic 0xABCD5432 at offset 32; the full 0x0 image does not
+      if (u.currentSize < 40 || u.buf[0] != 0xE9 || u.buf[32] != 0x32 || u.buf[33] != 0x54 || u.buf[34] != 0xCD || u.buf[35] != 0xAB) {
+        updErr = "this is not an app update file: use cyd-update.bin, not the full 0x0 image"; Update.abort(); return;
+      }
+    }
+    if (Update.write(u.buf, u.currentSize) != u.currentSize) { updErr = Update.errorString(); Update.abort(); return; }
+    updGot += u.currentSize; wifiMs = millis();
+    int pct = updTotal ? (int)(updGot * 100 / updTotal) : 0; if (pct > 99) pct = 99;
+    if (pct != updLast && updDraw) { updLast = pct; updDraw(pct); }
+  } else if (u.status == UPLOAD_FILE_END) {
+    if (!updErr.length()) { if (Update.end(true)) updOk = true; else updErr = Update.errorString(); }
+    log("[upd] %s", updOk ? "written, restarting" : updErr.c_str());
+  } else if (u.status == UPLOAD_FILE_ABORTED) { Update.abort(); updErr = "upload interrupted"; }
 }
 static void pageText() { StrPrint sp; dump(sp); web.send(200, "text/plain", sp.s); }
 static void pageWifi() {
@@ -233,6 +285,7 @@ static void wifiStart(Preferences& prefs) {
   String ss = prefs.getString("ssid", ""), pw = prefs.getString("pass", "");
   if (ss.length()) WiFi.begin(ss.c_str(), pw.c_str());
   web.on("/", pageRoot); web.on("/log.txt", pageText); web.on("/wifi", HTTP_POST, pageWifi);
+  web.on("/update", HTTP_GET, pageUpdate); web.on("/update", HTTP_POST, updDone, updUpload);
   web.begin();
   MDNS.begin("r8cyd");
   wifiOn = true; staIp[0] = 0; wifiMs = millis();

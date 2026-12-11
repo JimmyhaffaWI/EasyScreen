@@ -1556,6 +1556,11 @@ static bool serialCommand(const char* c) {
     return true;
   }
   if (!strcmp(c, "get")) { cfgReply(); return true; }
+  if (sscanf(c, "wifi %d", &x) == 1) {                               // Wi-Fi page + firmware update: "!wifi 1" on, "!wifi 0" off
+    if (x) { dg::wifiStart(prefs); Serial.println("@OK wifi on: join R8CYD-LOG (password r8cyd-diag), open http://192.168.4.1/update"); }
+    else { dg::wifiStop(); Serial.println("@OK wifi off"); }
+    return true;
+  }
   if (!strcmp(c, "list")) {                                       // names for the pickers
     for (int i = 0; i < BR_N; i++) Serial.printf("@B %d %d%%\n", i, BR_PCT[i]);
     for (int i = 0; i < LY_N; i++) Serial.printf("@L %d %s\n", i, LY_NAME[i]);
