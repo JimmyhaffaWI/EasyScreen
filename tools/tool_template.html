@@ -59,6 +59,10 @@ button.pri{color:#1a1100}
 :root[data-theme=dark] .card{box-shadow:none}
 :root[data-theme=dark] textarea{border-color:var(--line)}
 :root[data-theme=dark] .sw{border-color:#fff4}
+.thmset{margin:10px 0}.thm{margin:8px 0}.shots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
+.shots figure{margin:0}.shots img{width:100%;border-radius:8px;border:1px solid var(--line,#ddd);background:#000}
+.shots figcaption{font-size:12px;text-align:center;opacity:.75;margin-top:2px}
+@media (max-width:640px){.shots{grid-template-columns:repeat(2,1fr)}}
 </style>
 <script>
 // Pick the theme before the page draws: the saved choice, otherwise the computer's own light/dark setting.
@@ -151,7 +155,6 @@ button.pri{color:#1a1100}
   <div class="row" data-bd="cyd"><b style="width:120px">Left box from</b><span id="gIbm"></span><span class="mu">Detector = follows the detector's own display setting</span></div>
   <div class="row"><b style="width:120px">Colors from</b><span id="gColsrc"></span></div>
   <div class="row"><b style="width:120px">Display color</b><select id="sFrame"></select><span class="mu">Frame and accent color (used when colors come from the display)</span></div>
-  <div class="row" data-bd="cyd"><b style="width:120px">Display theme</b><span id="gTheme"></span><span class="mu">Auto: Valentine One gets its own look, the others the Uniden look</span></div>
   <div class="row" data-bd="cyd"><b style="width:120px">Alert buttons</b><span id="gBtns"></span><span class="mu">MUTE and LOCK OUT on the alert screen</span></div>
   <div class="row"><b style="width:120px">Radar Link</b><span id="gLink"></span><span class="mu">Off frees the detector for another app</span></div>
   <div class="row" style="margin-top:12px"><b>Color Settings</b></div><div class="cols" id="gCols"></div>
@@ -176,10 +179,11 @@ button.pri{color:#1a1100}
 const FW = __FW__;            // firmware images per board (raw-deflate + base64)
 const BOARDS = __BOARDS__;    // per-board settings, built from <board>/tools/board.json
 let board = null;
+function fwFor(which) { return FW[board][which]; }
 function selectBoard(b) {
   if (!BOARDS[b]) return; board = b;
   document.querySelectorAll(".bdb").forEach(x => x.classList.toggle("sel", x.dataset.bd === b));
-  document.querySelectorAll(".bdinfo").forEach(x => { x.hidden = x.dataset.bd !== b; });
+  document.querySelectorAll(".bdinfo, .thmset").forEach(x => { x.hidden = x.dataset.bd !== b; });
   $("bdOpts").hidden = false; $("bdHint").textContent = "";
   $("tReal").textContent = BOARDS[b].realTime; $("tDemo").textContent = BOARDS[b].demoTime;
   if (typeof showModels === "function") showModels();
@@ -229,7 +233,7 @@ function onReply(l) {
     case "@END": buildSettings(); break;
     case "@CFG": { const m = {}; p.slice(1).forEach(kv => { const i = kv.indexOf("="); m[kv.slice(0, i)] = kv.slice(i + 1); });
       cfg = {bright: +m.bright, info: +m.info, layout: +m.layout, link: +m.link, acol: m.acol.split(",").map(Number),
-        orient: +(m.orient || 0), hud: +(m.hud || 0), colsrc: +(m.colsrc || 0), frame: +(m.frame || 0), ibmatch: +(m.ibmatch || 0), btns: +(m.btns || 0), theme: +(m.theme || 0)}; showCfg(); break; }
+        orient: +(m.orient || 0), hud: +(m.hud || 0), colsrc: +(m.colsrc || 0), frame: +(m.frame || 0), ibmatch: +(m.ibmatch || 0), btns: +(m.btns || 0)}; showCfg(); break; }
     case "@OK": if (l.indexOf("finished") > 0) { $("calMsg").textContent = "Calibration finished and saved."; cmd("get"); } break;
     case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 3 and try again."; break;
     default: logLine(l);
@@ -289,7 +293,6 @@ function buildSettings() {
   seg($("gHud"), ["Off","On"], () => cfg ? cfg.hud : -1, i => cmd(`set hud ${i}`));
   seg($("gIbm"), ["Detector","Own choice"], () => cfg ? (cfg.ibmatch ? 0 : 1) : -1, i => cmd(`set ibmatch ${i === 0 ? 1 : 0}`));
   seg($("gColsrc"), ["Match detector","Display only"], () => cfg ? cfg.colsrc : -1, i => cmd(`set colsrc ${i}`));
-  seg($("gTheme"), ["Auto","Uniden","Valentine One"], () => cfg ? cfg.theme : -1, i => cmd(`set theme ${i}`));
   seg($("gBtns"), ["On","Off"], () => cfg ? (cfg.btns ? 0 : 1) : -1, i => cmd(`set btns ${i === 0 ? 1 : 0}`));
   const fr = $("sFrame"); fr.innerHTML = "";
   ["Blue","Amber","Green","Pink","Gray","Red","White","Violet"].forEach((n, i) => { const op = document.createElement("option"); op.value = i; op.textContent = n; fr.appendChild(op); });
@@ -313,7 +316,7 @@ function showCfg() {
   if (!cfg || !lists.L.length) return;
   $("setBody").classList.remove("off"); $("setMsg").textContent = "Settings read from the display. Changes apply immediately.";
   for (const [id, cur] of [["gBright", cfg.bright], ["gLayout", cfg.layout], ["gLink", cfg.link ? 0 : 1], ["gOrient", cfg.orient], ["gHud", cfg.hud],
-                           ["gIbm", cfg.ibmatch ? 0 : 1], ["gColsrc", cfg.colsrc], ["gBtns", cfg.btns ? 0 : 1], ["gTheme", cfg.theme]])
+                           ["gIbm", cfg.ibmatch ? 0 : 1], ["gColsrc", cfg.colsrc], ["gBtns", cfg.btns ? 0 : 1]])
     [...$(id).children].forEach(b => b.className = (+b.dataset.i === cur) ? "sel" : "");
   $("sInfo").value = cfg.info; $("sFrame").value = cfg.frame;
   document.querySelectorAll("#setBody [data-bd]").forEach(x => { x.hidden = !!board && x.dataset.bd !== board; });
@@ -345,13 +348,13 @@ $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 
 // ---------- step 1: supported detectors (the choice is remembered in this browser)
 // ready: true = works with the current firmware (Uniden's R4/R8/R9 Bluetooth protocol). The rest are coming.
-const isReady = (brand, m, r) => r && !(brand === "Valentine One" && board === "t4s3");   // Valentine One: CYD only
+const isReady = (brand, m, r) => r;
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],
-  "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
-  "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["RAD 390"], ["DualPro 360"]],
-  "Valentine One": [["V1 Gen2", true, "CYD only (early support) · alerts, mute and phone relay (early) · Gen2 built-in Bluetooth, no adapter needed", true]],
-  "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"], ["XP"]],
+  "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline Ci 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
+  "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["DualPro 360"]],
+  "Valentine One": [["V1 Gen2", false, "Bluetooth 5.0, V1Connection"]],
+  "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"]],
 };
 let detBrand = null, detModel = null;
 try { const d = JSON.parse(localStorage.getItem("easyscreen-detector") || "null"); if (d && DETECTORS[d.brand]) { detBrand = d.brand; detModel = d.model; } } catch (e) {}
@@ -364,14 +367,13 @@ function showBrands() {
 function showModels() {
   const g = $("gModels"); g.innerHTML = "";
   if (!detBrand) return;
-  for (const [m, ready, note, untested] of DETECTORS[detBrand]) {
+  for (const [m, ready, note] of DETECTORS[detBrand]) {
     const x = document.createElement("button"); x.type = "button";
     const full = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + m;
-    x.append(full); const s = document.createElement("small"); s.textContent = (isReady(detBrand, m, ready) ? (untested ? "Currently untested" : "✓ Works now") : "Coming soon") + (note ? " · " + note : ""); x.append(s);
+    x.append(full); const s = document.createElement("small"); s.textContent = (isReady(detBrand, m, ready) ? "✓ Works now" : "Coming soon") + (note ? " · " + note : ""); x.append(s);
     if (!isReady(detBrand, m, ready)) x.classList.add("soon");
     if (detBrand && m === detModel) x.classList.add("sel");
-    x.onclick = () => { detModel = m; if (verOk && board === "cyd" && writer) cmd("set theme " + (detBrand === "Valentine One" ? 2 : 0)).catch(() => {});   // the display look follows the detector
-      try { localStorage.setItem("easyscreen-detector", JSON.stringify({brand: detBrand, model: m})); } catch (e) {} showModels(); };
+    x.onclick = () => { detModel = m; try { localStorage.setItem("easyscreen-detector", JSON.stringify({brand: detBrand, model: m})); } catch (e) {} showModels(); };
     g.appendChild(x);
   }
   showDetector();
@@ -380,8 +382,8 @@ function showDetector() {
   const list = detModel && DETECTORS[detBrand] ? DETECTORS[detBrand] : [], hit = list.find(x => x[0] === detModel);
   const p = $("pDet");
   if (!hit) { p.textContent = "no detector chosen"; p.className = "pill"; $("detMsg").textContent = ""; return; }
-  p.textContent = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + detModel; const rdy = isReady(detBrand, detModel, hit[1]), unt = rdy && hit[3]; p.className = "pill " + (rdy && !unt ? "ok" : "");
-  $("detMsg").textContent = unt ? "Early support, currently untested. It is in the firmware in step 3 (CYD board only); please report what you see." : rdy ? "Works with the firmware in step 3." : (detBrand === "Valentine One" ? "The Valentine One works on the CYD board for now. Choose the CYD in step 3." : "Support for this detector is on the way. See the ones marked “Works now”.");
+  p.textContent = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + detModel; const rdy = isReady(detBrand, detModel, hit[1]); p.className = "pill " + (rdy ? "ok" : "");
+  $("detMsg").textContent = rdy ? "Works with the firmware in step 3." : "Support for this detector is on the way. See the ones marked “Works now”.";
 }
 showBrands();
 
@@ -403,7 +405,7 @@ async function fwBytes(b64) {
 $("bUpd").onclick = async () => {
   const which = document.querySelector("input[name=fw]:checked").value;
   if (!board || which === "file") { $("updMsg").textContent = "Choose the Real or Demo build above first."; return; }
-  const all = await fwBytes(FW[board][which]);
+  const all = await fwBytes(fwFor(which));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([all.slice(0x10000)], {type: "application/octet-stream"}));
   a.download = board + (which === "demo" ? "_demo" : "") + "-update.bin"; a.click();
   $("updMsg").textContent = "Saved " + a.download + ".";
@@ -422,7 +424,7 @@ $("bFlash").onclick = async () => {
   let data;
   try {
     if (which === "file") { const f = $("fFile").files[0]; if (!f) { $("flashMsg").textContent = "Choose a .bin file first."; return; } data = new Uint8Array(await f.arrayBuffer()); }
-    else { if (!board) throw new Error("choose your board first"); data = await fwBytes(FW[board][which]); }
+    else { if (!board) throw new Error("choose your board first"); data = await fwBytes(fwFor(which)); }
     if (!port) port = await navigator.serial.requestPort();
   } catch (e) { $("flashMsg").textContent = "Cancelled: " + e.message; return; }
   flashing = true; $("bFlash").disabled = true; $("bConn").disabled = true;
@@ -434,7 +436,24 @@ $("bFlash").onclick = async () => {
     const transport = new lib.Transport(port, true);
     const loader = new lib.ESPLoader({transport, baudrate: 460800, romBaudrate: 115200, terminal: term});
     say("Connecting to the chip… (if this hangs, hold the BOOT button on the display and try again)");
-    const chip = await loader.main(); say("Found " + chip + ". Writing " + (data.length / 1024 | 0) + " KB…");
+    const chip = await loader.main();
+    // Wrong-board guard: the T4-S3 is an ESP32-S3, the CYD a classic ESP32. Writing one board's image to the other
+    // leaves a display that won't start, so stop here and say which board this is.
+    if (which !== "file" && board) {
+      const got = String(chip).toUpperCase();
+      const isS3 = got.includes("ESP32-S3");
+      const isClassic = got.includes("ESP32") && !/ESP32-(S\d|C\d|H\d|P\d)/.test(got);
+      const ok = board === "t4s3" ? isS3 : isClassic;
+      if (!ok) {
+        try { await loader.after("hard_reset"); } catch (e) {}
+        try { await transport.disconnect(); } catch (e) {}
+        port = null;                                     // reconnect cleanly on the next try
+        throw Object.assign(new Error(isS3 || isClassic
+          ? "wrong display picked. This looks like a " + (isS3 ? "LilyGO T4-S3" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display."
+          : "this display isn't one EasyScreen supports yet. Nothing was changed on it."), {wrongBoard: true});
+      }
+    }
+    say("Found " + chip + ". Writing " + (data.length / 1024 | 0) + " KB…");
     await loader.writeFlash({fileArray: [{data, address: 0}], flashSize: "keep", flashMode: "keep", flashFreq: "keep",
       eraseAll: false, compress: true,
       reportProgress: (i, w, t) => { const p = w / t * 100; $("pbar").style.width = p.toFixed(1) + "%"; say("Writing… " + p.toFixed(0) + "%"); }});
@@ -448,8 +467,9 @@ $("bFlash").onclick = async () => {
     setConn(false);
     say("Flashed OK.");
   } catch (e) {
-    say("Flashing failed: " + e.message); try { await port.close(); } catch (x) {}
-    $("flashMsg").textContent = "Failed. Check the cable/port, close other programs using COM6, and try again.";
+    say("Flashing failed: " + e.message); try { if (port) await port.close(); } catch (x) {}
+    $("flashMsg").textContent = e.wrongBoard ? "Not flashed: " + e.message
+      : "Failed. Check the cable and port, close other programs using the display's port, and try again.";
   }
   flashing = false; $("bFlash").disabled = false; if (!writer) $("bConn").disabled = false;
 };

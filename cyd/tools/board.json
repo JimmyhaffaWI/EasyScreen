@@ -1,7 +1,57 @@
 {
  "id": "cyd",
- "button": "Cheap Yellow Display 2.8\" LCD",
+ "button": "2.8\" ESP32 Touch Display (CYD)",
  "ds1": true,
  "real": "cyd/dist/cyd-full-0x0.bin",
- "demo": "cyd/dist/cyd_demo-full-0x0.bin"
+ "demo": "cyd/dist/cyd_demo-full-0x0.bin",
+ "themes": [
+  {
+   "name": "Classic",
+   "by": "Jimmyhaffa",
+   "shots": [
+    [
+     "docs/images/classic-theme/idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/classic-theme/ka-multi-alert.png",
+     "Ka with more alerts"
+    ],
+    [
+     "docs/images/classic-theme/laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/classic-theme/locked-out.png",
+     "Locked out"
+    ]
+   ],
+   "real": "cyd_classic/dist/cyd_classic-full-0x0.bin",
+   "demo": "cyd_classic/dist/cyd_classic_demo-full-0x0.bin"
+  },
+  {
+   "name": "Vortex",
+   "by": "Vortex Radar",
+   "shots": [
+    [
+     "docs/images/cyd-vortex-theme/idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/cyd-vortex-theme/ka-multi-alert.png",
+     "Ka with more alerts"
+    ],
+    [
+     "docs/images/cyd-vortex-theme/laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/cyd-vortex-theme/locked-out.png",
+     "Locked out"
+    ]
+   ],
+   "real": "cyd/dist/cyd-full-0x0.bin",
+   "demo": "cyd/dist/cyd_demo-full-0x0.bin"
+  }
+ ]
 }

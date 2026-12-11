@@ -1,0 +1,25 @@
+// mute_service.h - manual mute memory for every board's UI (the logic is in mute_hold.h). A MUTE tapped on the display
+// survives Quiet Ride: while an alert is shown, the detector may report Quiet Ride (value 6) or unmute it a moment
+// later; the display then keeps showing MUTED and sends MUTE again. Part of the core translation unit (see core.h).
+//
+// The UI calls muteObserve() once per frame for the alert on screen, and muteUser() when the user taps MUTE / UNMUTE.
+#pragma once
+
+static r8::MuteHold gMuteHold;
+static std::string gCurBand; static bool gCurHasF = false; static float gCurF = 0;   // the alert on screen
+
+// Returns whether the alert counts as muted (value 2, or Quiet Ride while a manual mute is held). jam = a jammer
+// alert, which is never re-muted.
+static bool muteObserve(const r8::Alert& a, bool jam) {
+  gCurBand = a.band; gCurHasF = a.hasFreq; gCurF = a.freqGhz;
+  if (gPhoneUnmuteMs) { gPhoneUnmuteMs = 0; gMuteHold.clear(); }      // a phone app unmuted it through the relay
+  if (gMuteHold.observe(a.band, a.hasFreq, a.freqGhz, a.muteVal, millis()) && !jam) {
+    dlog("[mute] %s %s unmuted by the detector after a manual mute: muting again", a.band.c_str(), a.freqStr.c_str());
+    queueDetectorCommand("BTreqMUTE:1");
+  }
+  return a.muteVal == 2 || (a.muteVal == 6 && gMuteHold.held(a.band, a.hasFreq, a.freqGhz, millis()));
+}
+static void muteUser(bool mute) {                                       // the user tapped MUTE (true) or UNMUTE (false)
+  if (mute) gMuteHold.userMute(gCurBand, gCurHasF, gCurF, millis());
+  else gMuteHold.userUnmute(gCurBand, gCurHasF, gCurF, millis());
+}
