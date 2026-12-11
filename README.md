@@ -1,4 +1,11 @@
-# Jimmy's Simple Uniden Screen
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/easyscreen-logo-dark.svg">
+    <img alt="EasyScreen" src="docs/images/easyscreen-logo.svg" width="380">
+  </picture>
+</p>
+
+<h1 align="center">A Simple Display for your Radar Detector</h1>
 
 A small touch-screen display for your Uniden radar detector. It connects to the detector over Bluetooth and shows alerts on a bigger screen.
 
