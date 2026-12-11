@@ -1108,10 +1108,12 @@ static void scanNets() {
   needScan = false; resetKeys();
 }
 static void wifiScreen(const r8::DetSettings& d) {
-  const uint16_t acc = u565(accentRGB(d));
   if (needScan) scanNets();
-  char key[300]; int kl = snprintf(key, sizeof key, "wifi|%u|", (unsigned)acc);
-  for (int i = 0; i < nNets; i++) kl += snprintf(key + kl, sizeof key - kl, "%s,%d;", nets[i].ssid, nets[i].rssi);
+  // accent is captured once when the page opens: it follows the detector's settings, which are re-read every ~2 s
+  static uint16_t accW; if (!ck[0][0]) accW = u565(accentRGB(d));
+  const uint16_t acc = accW;
+  char key[300]; int kl = snprintf(key, sizeof key, "wifi|%u|%d|", (unsigned)acc, nNets);
+  for (int i = 0; i < nNets; i++) kl += snprintf(key + kl, sizeof key - kl, "%s;", nets[i].ssid);
   if (!chg(0, key)) return;
   tft.fillScreen(K_BLACK); pageTitle("CHOOSE YOUR WI-FI", acc); hitClear();
   if (!nNets) drawT("No networks found. Try Rescan.", 160, 100, MC_DATUM, K_GREY, FB9);
