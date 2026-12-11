@@ -1008,13 +1008,17 @@ static void findDetScreen(const View& v, const r8::DetSettings& d) {
 
 
 // ------------------------------------------------------------------ software update over Wi-Fi (no phone needed)
+static char gUpLast[64] = "";        // last step of the previous update try, read from flash at start-up (shown on the Software Update page)
+static char gResetWhy[20] = "";
+static void upNote(const char* what) { prefs.putString("updstep", what); }   // survives a crash or restart, so the next start can show where it stopped
 static void upSay(const char* m) {                                    // status line on the update progress screen
   Serial.printf("[update] %s\n", m);
+  { char t[60]; snprintf(t, sizeof t, "%s [%uK free]", m, (unsigned)(ESP.getFreeHeap() / 1024)); upNote(t); }
   tft.fillRect(0, 70, 320, 50, K_BLACK); char t[100]; strlcpy(t, m, sizeof t);
   const Fnt& f = pick(t, 312, L_SM, 3); cut(t, f, 312); drawT(t, 160, 95, MC_DATUM, K_WHITE, f);
 }
 static void upProgress(int pct) { if (dg::updDraw) dg::updDraw(pct); }
-static void runUpdate() {                                             // blocking; always ends with a restart
+static void runUpdateBody() {                                         // always ends with a restart
   tft.setRotation(TFT_ROT); tft.fillScreen(K_BLACK);
   drawT("SOFTWARE UPDATE", 160, 28, MC_DATUM, K_AMBER, FB12);
   drawT("BOOT button = cancel", 160, 222, MC_DATUM, K_GREY, F2);
@@ -1048,21 +1052,33 @@ static void runUpdate() {                                             // blockin
          const Fnt& f = pick(t, 312, L_TINY, 3); cut(t, f, 312); drawT(t, 160, 130, MC_DATUM, K_WHITE, f); }
   drawT("The display restarts in a moment", 160, 190, MC_DATUM, K_GREY, F2);
   Serial.printf("[update] %s\n", ok ? "installed" : (err.length() ? err.c_str() : "up to date"));
+  upNote(ok ? "installed OK" : err.length() ? (String("failed: ") + err).c_str() : "already up to date");
   delay(ok ? 1500 : 4500);
   ESP.restart();
+}
+// The whole update runs in its own task with a big stack: the TLS handshake needs far more stack than the Arduino loop task has,
+// and an overflow there restarts the display with no message. The UI loop just waits.
+static volatile bool gUpDone = false;
+static void upTask(void*) { runUpdateBody(); gUpDone = true; vTaskDelete(nullptr); }
+static void runUpdate() {
+  upNote("starting");
+  gUpDone = false;
+  if (xTaskCreatePinnedToCore(upTask, "upd", 24576, nullptr, 2, nullptr, 1) != pdPASS) { upNote("no memory for the update task"); runUpdateBody(); return; }
+  while (!gUpDone) delay(50);
 }
 
 static void updateScreen(const r8::DetSettings& d) {
   const uint16_t acc = u565(accentRGB(d));
-  char key[200]; snprintf(key, sizeof key, "upd|%s|%s|%u", wifiSsid, updMsg, (unsigned)acc);
+  char key[240]; snprintf(key, sizeof key, "upd|%s|%s|%u|%s", wifiSsid, updMsg, (unsigned)acc, gUpLast);
   if (!chg(0, key)) return;
   tft.fillScreen(K_BLACK); pageTitle("SOFTWARE UPDATE", acc); hitClear();
   char b[100];
   snprintf(b, sizeof b, "Installed: %s (%s)", FW_BUILD, DEMO_MODE ? "demo" : "real"); drawT(b, 8, 36, TL_DATUM, K_WHITE, F2);
   snprintf(b, sizeof b, "Wi-Fi: %s", wifiSsid[0] ? wifiSsid : "not set up yet"); drawT(b, 8, 56, TL_DATUM, wifiSsid[0] ? K_WHITE : K_AMBER, F2);
-  drawT("Downloads the newest version from GitHub.", 8, 80, TL_DATUM, K_GREY, F2);
-  drawT("Bluetooth pauses, then the display restarts.", 8, 98, TL_DATUM, K_GREY, F2);
-  if (updMsg[0]) drawT(updMsg, 8, 120, TL_DATUM, acc, F2);
+  drawT("Downloads the newest version from GitHub.", 8, 76, TL_DATUM, K_GREY, F2);
+  drawT("Bluetooth pauses, then the display restarts.", 8, 92, TL_DATUM, K_GREY, F2);
+  if (updMsg[0]) drawT(updMsg, 8, 108, TL_DATUM, acc, F2);
+  else if (gUpLast[0]) { char t[100]; snprintf(t, sizeof t, "Last try: %s", gUpLast); drawT(t, 8, 108, TL_DATUM, K_AMBER, F1); snprintf(t, sizeof t, "Last restart: %s", gResetWhy); drawT(t, 8, 124, TL_DATUM, K_GREY, F1); }
   drawTile(4, 146, 312, 42, "Install latest update", "", acc, false, wifiSsid[0] != 0); if (wifiSsid[0]) hitAdd(4, 146, 312, 42, A_UPDGO);
   drawTile(4, 194, 154, 42, "Wi-Fi network", "", acc); hitAdd(4, 194, 154, 42, A_NETS);
   drawTile(162, 194, 154, 42, "BACK", "", acc); hitAdd(162, 194, 154, 42, A_BACK);
@@ -1307,6 +1323,10 @@ static void begin() {
   gInfoMatch = prefs.getBool("ibmatch", true);
   gAlertBtns = prefs.getBool("btns", true);
   gTheme = prefs.getUChar("theme", 0); if (gTheme > 2) gTheme = 0;
+  strlcpy(gUpLast, prefs.getString("updstep", "").c_str(), sizeof gUpLast);
+  { const char* r = "power on"; switch (esp_reset_reason()) { case ESP_RST_SW: r = "software"; break; case ESP_RST_PANIC: r = "CRASH"; break; case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: r = "watchdog"; break;
+      case ESP_RST_BROWNOUT: r = "LOW POWER"; break; case ESP_RST_DEEPSLEEP: r = "sleep"; break; default: break; } strlcpy(gResetWhy, r, sizeof gResetWhy); }
+  Serial.printf("[boot] reset reason: %s, last update step: %s\n", gResetWhy, gUpLast);
   strlcpy(wifiSsid, prefs.getString("ssid", "").c_str(), sizeof wifiSsid);
   strlcpy(wifiPass, prefs.getString("pass", "").c_str(), sizeof wifiPass);
   dg::updDraw = [](int pct) {                                          // progress screen while a Wi-Fi update is written
