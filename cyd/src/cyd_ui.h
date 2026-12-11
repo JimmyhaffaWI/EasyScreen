@@ -335,11 +335,13 @@ static void idleScreen(const View& v, const Snap& s) {
   if (!v.linkOn) { strcpy(m, "LINK OFF"); mc = K_GREY; strcpy(sub, "Radar Link is off (menu)"); }
   else if (!v.connected) { strcpy(m, "SEARCHING"); mc = K_GREY; strcpy(sub, "looking for the detector"); }
   else if (v.mode == M_NODATA) { strcpy(m, "NO DATA"); mc = K_GREY; snprintf(sub, sizeof sub, "ok:%u bad:%u", (unsigned)v.pktOk, (unsigned)v.pktBad); }
-  else if (d.displayMode == r8::DM_SCAN) scanOn = true;
-  else if (d.displayMode == r8::DM_TIME) m[0] = 0;
   else {
-    strlcpy(m, r8::CITY_NAMES[d.cityMode & 3], sizeof m);
-    if (gColSrc) { if (gArrowCol[AB_CLEAR] >= AC_N) m[0] = 0; else mc = u565(r8::ARROW_PALETTE[gArrowCol[AB_CLEAR] % 7]); }   // "Clear text" colour / off
+    scanOn = true;                                                     // idle and linked: the scanning bar runs under the sensitivity text
+    if (d.displayMode == r8::DM_SCAN || d.displayMode == r8::DM_TIME) m[0] = 0;
+    else {
+      strlcpy(m, r8::CITY_NAMES[d.cityMode & 3], sizeof m);
+      if (gColSrc) { if (gArrowCol[AB_CLEAR] >= AC_N) m[0] = 0; else mc = u565(r8::ARROW_PALETTE[gArrowCol[AB_CLEAR] % 7]); }   // "Clear text" colour / off
+    }
   }
   if (!sub[0] && pairingActive() && !::gShot) {
     int ps = pairingSecsLeft(); snprintf(sub, sizeof sub, "Pairing %d:%02d: connect phone", ps / 60, ps % 60); sc = K_PHONE;
@@ -347,14 +349,18 @@ static void idleScreen(const View& v, const Snap& s) {
   snprintf(key, sizeof key, "%s|%s|%u|%u|%d", m, sub, (unsigned)mc, (unsigned)sc, (int)scanOn);
   if (chg(4, key)) {
     tft.fillRect(ax, 60, aw, 120, K_BLACK);
+    ck[5][0] = 0;
     if (!scanOn) {
       textBox(ax, acy - 30, aw, 44, m, mc, L_BIG, 4);
       textBox(ax, acy + 18, aw, 36, sub, sc, L_TINY, 3);
+    } else {
+      if (m[0]) textBox(ax, acy - 40, aw, 44, m, mc, L_BIG, 4);
+      if (sub[0]) textBox(ax, acy + 44, aw, 22, sub, sc, L_TINY, 3);
     }
   }
   if (scanOn) {                                                        // a bright head sweeps back and forth with a fading trail
-    const int N = 14, period = 2 * (N - 1), gap = 3, sw = 8, sh = 36;
-    const int sx = ax + (aw - (N * sw + (N - 1) * gap)) / 2, sy = acy - sh / 2;
+    const int N = 14, period = 2 * (N - 1), gap = 3, sw = 8, sh = m[0] ? 22 : 36;
+    const int sx = ax + (aw - (N * sw + (N - 1) * gap)) / 2, sy = m[0] ? acy + 14 : acy - sh / 2;
     int ph = (int)((millis() / 70) % period), head = ph < N ? ph : period - ph, dir = ph < N ? 1 : -1;
     char sk[16]; snprintf(sk, sizeof sk, "%d,%u", ph, (unsigned)acc);
     if (chg(5, sk)) for (int i = 0; i < N; i++) {
