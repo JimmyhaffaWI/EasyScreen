@@ -631,35 +631,37 @@ static void v1Panel(const View& v, const Snap& s) {
   if (!chg(12, key)) return;
   const uint16_t RED = RGB(255, 30, 20), GHOST = RGB(44, 10, 10), LBL_OFF = RGB(74, 52, 100), BLUE = RGB(30, 120, 255);
   const uint16_t lit = muted ? dim565(RED, 45) : RED;
-  tft.fillRoundRect(4, 34, 312, 162, 14, RGB(6, 6, 8));
-  tft.drawRoundRect(4, 34, 312, 162, 14, RGB(60, 60, 66));
-  v1Digit(12, 48, 70, 116, 14, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
+  tft.fillRect(0, 0, 320, 198, K_BLACK);
+  tft.fillRoundRect(4, 4, 312, 190, 14, RGB(6, 6, 8));
+  tft.drawRoundRect(4, 4, 312, 190, 14, RGB(60, 60, 66));
+  v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
-  for (int i = 0; i < 4; i++) drawT(LBL[i], 114, 62 + i * 32, MC_DATUM, bandOn[i] ? lit : LBL_OFF, FB18);
-  for (int i = 0; i < 8; i++) tft.fillRect(150, 158 - i * 16, 42, 11, i < str ? lit : GHOST);   // bar 0 is the bottom one
-  if (v.connected) {                                                       // Bluetooth symbol
-    tft.drawLine(210, 138, 210, 162, BLUE); tft.drawLine(210, 138, 217, 145, BLUE); tft.drawLine(217, 145, 203, 157, BLUE);
-    tft.drawLine(210, 162, 217, 155, BLUE); tft.drawLine(217, 155, 203, 143, BLUE);
+  for (int i = 0; i < 4; i++) drawT(LBL[i], 118, 38 + i * 40, MC_DATUM, bandOn[i] ? lit : LBL_OFF, FB18);
+  for (int i = 0; i < 8; i++) tft.fillRect(150, 156 - i * 20, 42, 14, i < str ? lit : GHOST);   // bar 0 is the bottom one
+  // Icon column, evenly spaced: menu button, phone (only while one is connected), Bluetooth (only while a detector is linked)
+  const int cx = 216;
+  tft.drawRoundRect(cx - 11, 39, 22, 26, 3, BLUE); tft.drawRoundRect(cx - 10, 40, 20, 24, 2, BLUE);           // menu button: three lines in a frame
+  for (int i = 0; i < 3; i++) tft.fillRect(cx - 6, 46 + i * 6, 12, 2, BLUE);
+  if (phone) {
+    tft.drawRoundRect(cx - 8, 85, 16, 26, 3, BLUE); tft.drawRoundRect(cx - 7, 86, 14, 24, 2, BLUE);
+    tft.drawFastHLine(cx - 3, 90, 6, BLUE); tft.fillCircle(cx, 105, 2, BLUE);
   }
-  if (phone) {                                                             // little phone above the Bluetooth symbol, same blue line style
-    tft.drawRoundRect(203, 108, 15, 26, 3, BLUE); tft.drawRoundRect(204, 109, 13, 24, 2, BLUE);
-    tft.drawFastHLine(208, 113, 5, BLUE); tft.fillCircle(210, 129, 2, BLUE);
+  if (v.connected) {
+    tft.drawLine(cx, 131, cx, 157, BLUE); tft.drawLine(cx, 131, cx + 7, 138, BLUE); tft.drawLine(cx + 7, 138, cx - 7, 150, BLUE);
+    tft.drawLine(cx, 157, cx + 7, 150, BLUE); tft.drawLine(cx + 7, 150, cx - 7, 138, BLUE);
   }
   const uint16_t aF = dir == 'F' ? lit : GHOST, aS = dir == 'S' ? lit : GHOST, aR = dir == 'R' ? lit : GHOST;
-  tft.fillTriangle(272, 44, 308, 86, 236, 86, aF);
-  tft.fillTriangle(236, 114, 256, 102, 256, 126, aS); tft.fillTriangle(308, 114, 288, 102, 288, 126, aS); tft.fillRect(256, 110, 32, 8, aS);
-  tft.fillTriangle(236, 142, 308, 142, 272, 184, aR);
+  tft.fillTriangle(272, 16, 308, 62, 236, 62, aF);
+  tft.fillTriangle(236, 98, 256, 84, 256, 112, aS); tft.fillTriangle(308, 98, 288, 84, 288, 112, aS); tft.fillRect(256, 94, 32, 8, aS);
+  tft.fillTriangle(236, 134, 308, 134, 272, 180, aR);
   if (fq[0]) drawT(fq, 160, 184, MC_DATUM, K_WHITE, FB12);
 }
 static void v1Screen(const View& v, const Snap& s) {
   const uint16_t acc = u565(accentRGB(s.det));
   const bool alert = v.mode == M_ALERT;
-  const int MBX = 320 - 46, MBY = 1, MBW = 42, MBH = 28;                   // menu button, top right, same tile as the Uniden look
-  char mk[24]; snprintf(mk, sizeof mk, "mb%u", (unsigned)acc);
-  if (chg(2, mk)) { tile(MBX, MBY, MBW, MBH, dim565(acc, 75), false, 2); menuIcon(MBX, MBY, MBW, MBH, K_WHITE); }
-  statusBar(v, MBX - 22, acc);
+  const int HX = 194, HY = 30, HW = 44, HH = 44;                           // touch area around the menu button in the icon column
   if (!alert) {
-    if (chg(1, "menubtn")) hitAdd(MBX, MBY, MBW, MBH, A_MENU);
+    if (chg(1, "menubtn")) hitAdd(HX, HY, HW, HH, A_MENU);
     v1Panel(v, s);
     return;
   }
@@ -669,9 +671,8 @@ static void v1Screen(const View& v, const Snap& s) {
   if (gMutePend >= 0) { if ((gMutePend == 1) == isMuted || millis() - gMutePendMs > 8000) gMutePend = -1; else isMuted = gMutePend == 1; }
   strcpy(muteCmd, isMuted ? "BTreqMUTE:0" : "BTreqMUTE:1"); lockCmd[0] = 0;
   char key[64]; snprintf(key, sizeof key, "v1b|%d|%u|%d", (int)isMuted, (unsigned)acc, (int)gAlertBtns);
-  if (chg(7, key)) { paintButtons(false, isMuted ? "UNMUTE" : "MUTE", "", acc, isMuted, acc); hitAdd(MBX, MBY, MBW, MBH, A_MENU); }   // added last = tested first
+  if (chg(7, key)) { paintButtons(false, isMuted ? "UNMUTE" : "MUTE", "", acc, isMuted, acc); hitAdd(HX, HY, HW, HH, A_MENU); }   // added last = tested first
 }
-
 struct Tile { const char* title; char value[28]; };
 static const int TILE_W = 102, TILE_H = 44, TILE_GX = 4, TILE_GY = 8, TILE_Y0 = 32;
 static void tileAt(int i, int cols, int& x, int& y) { x = 4 + (i % cols) * (TILE_W + TILE_GX); y = TILE_Y0 + (i / cols) * (TILE_H + TILE_GY); }
@@ -1275,7 +1276,7 @@ static void pollTouch(const View& v) {
   wasDown = true; lastAct = now;
   toDrawn(drawnRot, x, y);
 #if DEMO_MODE
-  if (page == PG_MAIN && (v.mode == M_ALERT || v.mode == M_CAM) && x >= 268 && y < 32) { page = PG_MENU; resetKeys(); return; }   // demo alerts never end: menu button
+  if (page == PG_MAIN && (v.mode == M_ALERT || v.mode == M_CAM) && !v1Look() && x >= 268 && y < 32) { page = PG_MENU; resetKeys(); return; }   // demo alerts never end: menu button
 #endif
   const Hit* h = hitAt(x, y);
   if (h) { act(*h); return; }
