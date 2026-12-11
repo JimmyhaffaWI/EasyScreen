@@ -70,8 +70,9 @@ your phone's Bluetooth settings and pair the phone again (Menu > Pair phone).
 ## Valentine One Gen2 (CYD only, early support)
 
 The Gen2 has Bluetooth built in, so no adapter is needed. Turn on Bluetooth on the V1 and pick it in Menu > Detector. There is no pairing step. The display
-shows the V1's alerts (band, frequency, strength, direction, several at once) and the MUTE button works. LOCK OUT, changing V1 settings
-and the phone relay are not available, and it has not been tried with a real V1 yet. Please report what you see.
+shows the V1's alerts (band, frequency, strength, direction, several at once) and the MUTE button works. LOCK OUT and changing V1 settings from the display are not available. The display also relays the V1 to a phone app: it
+shows up as "V1G2 Display" with the V1's own Bluetooth service, you pair the phone the same way as with the Uniden relay (Menu > Pair phone),
+and the app talks to the V1 through the display. This is early and has not been tried with a real V1 or a V1 app yet. Please report what you see.
 
 ## Radenso DS1 (early support)
 

@@ -391,6 +391,10 @@ static RelayChar rc[RC_COUNT] = {
 static const char* kCmdSvcUuid = "1842467c-7cbc-11e9-8f9e-2a86e4085a59";
 static const uint16_t kDevInfoUuid[4] = {0x2A24, 0x2A26, 0x2A28, 0x2A29};   // model, firmware, software, manufacturer
 static NimBLECharacteristic* gDevInfo[4];
+#if DETECTOR_V1
+static NimBLECharacteristic* gV1RelN[2];   // relay copy of the Valentine One's notify characteristics (short, long)
+static NimBLECharacteristic* gV1RelW[2];   // ... and its write characteristics; phone writes go on to the V1 (queue index 100 / 101)
+#endif
 static NimBLEServer* gSrv = nullptr;
 static bool gAdv = false;
 
@@ -563,6 +567,15 @@ class SrvCb : public NimBLEServerCallbacks {
 class WriteCb : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c, ble_gap_conn_desc* d) override {
     if (!linkAuthorized(d->conn_handle)) { dlog("[relay] write from unpaired link %u dropped", d->conn_handle); return; }
+#if DETECTOR_V1
+    for (int k = 0; k < 2; k++) if (gV1RelW[k] && gV1RelW[k] == c) {
+      std::string v = c->getValue();
+      WriteMsg m; m.idx = (uint8_t)(100 + k); m.len = (uint8_t)(v.size() > sizeof m.data ? sizeof m.data : v.size());
+      memcpy(m.data, v.data(), m.len);
+      if (gWriteQ) xQueueSend(gWriteQ, &m, 0);
+      return;
+    }
+#endif
     for (int i = 0; i < RC_COUNT; i++) if (rc[i].srv == c) {
       std::string v = c->getValue();
       WriteMsg m; m.idx = (uint8_t)i; m.len = (uint8_t)(v.size() > sizeof m.data ? sizeof m.data : v.size());
@@ -639,6 +652,7 @@ static char gNameSuffix[12] = "";
 static int gMfrTest = -1;
 static bool gNoScanRsp = false;     // "!advsr 0": no scan response (test: detectors send the name only in the advertisement)           // "!advmfr <0|1|-1>": force the advertised pairing byte (test)   // "!relayname <suffix>": test other relay names (not saved)
 static std::string relayName() {
+  if (gV1Active) return "V1G2 Display";                // a Valentine One is linked: look like a V1 Gen2 to its apps
   std::string model = gDetName.substr(0, gDetName.find('@'));
   if (strchr(gNameSuffix, '@')) return gNameSuffix;   // test: full name ("!relayname R8W@3D")
   const char* suf = gNameSuffix[0] ? gNameSuffix : RELAY_NAME;
@@ -650,9 +664,9 @@ static void relayAdvStart() {
   // Look like the detector: name in the advertisement itself (not only the scan response), and the manufacturer byte
   // the detector uses for its own BT pairing mode (0x01) while phone pairing mode is on, 0x00 otherwise.
   const bool pm = pairingActive();
-  std::string mfr = gDetMfg.size() == 1 ? std::string(1, pm ? '\x01' : '\x00') : gDetMfg;
+  std::string mfr = gV1Active ? std::string() : gDetMfg.size() == 1 ? std::string(1, pm ? '\x01' : '\x00') : gDetMfg;
   if (gMfrTest >= 0) mfr = std::string(1, (char)gMfrTest);
-  std::string sig = gDetName + "|" + mfr + "|" + gNameSuffix + "|" + std::to_string(gMfrTest) + (gNoScanRsp ? "|nsr" : "");
+  std::string sig = std::string(gV1Active ? "v1|" : "") + gDetName + "|" + mfr + "|" + gNameSuffix + "|" + std::to_string(gMfrTest) + (gNoScanRsp ? "|nsr" : "");
   if (gAdv && sig == gAdvSig) return;      // already advertising the same identity
   gAdvSig = sig;
   NimBLEDevice::setDeviceName(relayName());
@@ -661,6 +675,12 @@ static void relayAdvStart() {
   NimBLEAdvertisementData ad, sr;
   ad.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
   if (!mfr.empty() && mfr.size() <= 8) ad.setManufacturerData(mfr);
+#if DETECTOR_V1
+  if (gV1Active) {                          // 128-bit service id + short name fit the advertisement; the full name is in the scan response
+    ad.setCompleteServices(NimBLEUUID(v1::UUID_SERVICE));
+    ad.setShortName("V1G2");
+  } else
+#endif
   ad.setName(relayName());
   sr.setName(relayName());
   adv->setAdvertisementData(ad);
@@ -689,10 +709,25 @@ static void relayInit() {
     gDevInfo[i]->setValue("Uniden");
   }
   data->start(); cmd->start(); di->start();
+#if DETECTOR_V1
+  {                                               // Valentine One service for V1 apps (used while a V1 is the linked detector)
+    NimBLEService* vs = gSrv->createService(NimBLEUUID(v1::UUID_SERVICE));
+    const uint32_t wp = NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC;
+    gV1RelN[0] = vs->createCharacteristic(NimBLEUUID(v1::UUID_NOTIFY_SHORT), NIMBLE_PROPERTY::NOTIFY);
+    gV1RelN[1] = vs->createCharacteristic(NimBLEUUID(v1::UUID_NOTIFY_LONG), NIMBLE_PROPERTY::NOTIFY);
+    gV1RelW[0] = vs->createCharacteristic(NimBLEUUID(v1::UUID_WRITE_SHORT), wp);
+    gV1RelW[1] = vs->createCharacteristic(NimBLEUUID(v1::UUID_WRITE_LONG), wp);
+    gV1RelW[0]->setCallbacks(&writeCb); gV1RelW[1]->setCallbacks(&writeCb);
+    vs->start();
+  }
+#endif
   gSrv->start();
   int prot = 0;                                   // CCCDs of the notifying characteristics: encrypted links only
   for (int i = 0; i < RC_COUNT; i++)
     if (rc[i].props & NIMBLE_PROPERTY::NOTIFY) prot += relay_gate_protect_cccd(rc[i].srv->getHandle()) == 0;
+#if DETECTOR_V1
+  for (int k = 0; k < 2; k++) if (gV1RelN[k]) prot += relay_gate_protect_cccd(gV1RelN[k]->getHandle()) == 0;
+#endif
   relay_gate_set_callbacks(gateAllow, gateRejected);
   ble_hs_cfg.store_status_cb = storeStatusCb;      // a full bond store never evicts a detector
   identLoad();
@@ -1048,8 +1083,31 @@ static void v1Feed(v1::Decoder& dec, const uint8_t* d, size_t n) {
   gV1LastMs = millis();
   if (!fr.empty()) { if (ch) v1Publish(); else { Guard gd; g.telMs = millis(); } }
 }
-static void onV1Short(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { v1Feed(gV1DecS, d, n); }
-static void onV1Long(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { v1Feed(gV1DecL, d, n); }
+#if RELAY
+// V1 -> phone: the notification bytes go to every authorized (paired) phone unchanged, so the phone app sees the same frames.
+static void v1RelayPush(int k, const uint8_t* d, size_t n) {
+  if (gPhone <= 0 || !gSrv || !gV1RelN[k]) return;
+  uint16_t to[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
+  int nt = 0;
+  portENTER_CRITICAL(&gLinkMux);
+  for (auto& l : gLinks) if (l.used && l.auth) to[nt++] = l.h;
+  portEXIT_CRITICAL(&gLinkMux);
+  for (int i = 0; i < nt; i++) {
+    os_mbuf* om = ble_hs_mbuf_from_flat(d, n);
+    if (om) ble_gattc_notify_custom(to[i], gV1RelN[k]->getHandle(), om);
+  }
+}
+#endif
+static void onV1Short(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { v1Feed(gV1DecS, d, n);
+#if RELAY
+  v1RelayPush(0, d, n);
+#endif
+}
+static void onV1Long(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { v1Feed(gV1DecL, d, n);
+#if RELAY
+  v1RelayPush(1, d, n);
+#endif
+}
 
 static NimBLERemoteCharacteristic* v1Char(NimBLEClient* cl, NimBLERemoteService* svc, const char* uuid) {
   NimBLERemoteCharacteristic* c = svc ? svc->getCharacteristic(NimBLEUUID(uuid)) : nullptr;
@@ -1071,7 +1129,8 @@ static void v1Session(NimBLEClient* cl) {
   NimBLERemoteCharacteristic* ns = v1Char(cl, svc, v1::UUID_NOTIFY_SHORT);
   NimBLERemoteCharacteristic* nl = v1Char(cl, svc, v1::UUID_NOTIFY_LONG);
   NimBLERemoteCharacteristic* w = v1Char(cl, svc, v1::UUID_WRITE_SHORT);
-  if (!w) w = v1Char(cl, svc, v1::UUID_WRITE_LONG);
+  NimBLERemoteCharacteristic* wl = v1Char(cl, svc, v1::UUID_WRITE_LONG);
+  if (!w) w = wl;
   dlog("[v1] svc=%d notify short=%d long=%d write=%d", svc != nullptr, ns != nullptr, nl != nullptr, w != nullptr);
   bool sub = false;
   if (ns && ns->canNotify()) sub |= ns->subscribe(true, onV1Short);
@@ -1085,6 +1144,11 @@ static void v1Session(NimBLEClient* cl) {
   strlcpy(gModelTxt, "V1", sizeof gModelTxt);
   identSave(cl->getPeerAddress().toString(), cl->getPeerAddress().getType());
   gV1Active = true; gV1MuteReq = -1; gCmdReq = false;
+#if RELAY
+  if (gWriteQ) xQueueReset(gWriteQ);
+  if (gPhoneBonds == 0) pairingOpen(PAIR_BOOT_MS, "V1 linked, no phone paired yet");
+  relayAdvStart();                                  // advertise as "V1G2 Display" with the V1 service
+#endif
   { Guard gd; g.telMs = millis(); }
   setLink(true);
   dg::C.detConnects++; dg::linkUpMs = millis();
@@ -1101,6 +1165,17 @@ static void v1Session(NimBLEClient* cl) {
       dlog("[v1] mute %s", on ? "on" : "off");
     }
     gCmdReq = false;                               // Uniden-style commands do not apply
+#if RELAY
+    { WriteMsg m;                                  // phone app -> V1 (frames pass through unchanged)
+      while (gWriteQ && xQueueReceive(gWriteQ, &m, 0) == pdTRUE) {
+        if (m.idx != 100 && m.idx != 101) continue;
+        NimBLERemoteCharacteristic* t = (m.idx == 101 && wl) ? wl : w;
+        char h[64]; size_t k = 0; for (size_t j = 0; j < m.len && k + 3 < sizeof h; j++) k += snprintf(h + k, sizeof h - k, "%02x", m.data[j]);
+        gStage = 'W'; bool ok = t->writeValue(m.data, m.len, !t->canWriteNoResponse());
+        dlog("[v1] phone wrote %uB %s: %s", (unsigned)m.len, h, ok ? "sent" : "FAILED");
+        dg::C.writesFwd++;
+      } }
+#endif
     gSetReq = false; gScanReq = false;
     if (gPickOpen) { static uint32_t tPick = 0;
       if (millis() - tPick > 6000) { tPick = millis(); NimBLEScan* sc = NimBLEDevice::getScan(); sc->setWindow(97); sc->start(2, false); sc->setWindow(37); sc->clearResults(); gBleBeat = millis(); } }
@@ -1110,6 +1185,9 @@ static void v1Session(NimBLEClient* cl) {
   gV1Active = false;
   gDetCl = nullptr;
   setLink(false);
+#if RELAY
+  relayLinkDown();                                  // drop the phones and stop advertising until a V1 is linked again
+#endif
   { uint32_t sec = (millis() - dg::linkUpMs) / 1000; dg::C.lastLinkSec = sec; if (sec > dg::C.longestLinkSec) dg::C.longestLinkSec = sec;
     if (gLinkEnabled && !gPickGo) { dg::C.detDrops++; dlog("[v1] link was up %us, then dropped", (unsigned)sec); } }
 }

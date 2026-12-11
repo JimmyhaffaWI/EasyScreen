@@ -283,7 +283,11 @@ is the byte sum from `AA` through the payload. A frame is only accepted when len
 - `0x31 infDisplayData`: soft-mute bit (aux0 bit 0) and the laser band bit in the band/arrow images.
 - `0x43 infAlertData`: one row per packet, `(row<<4)|count`, frequency in MHz, front and rear signal (0..255, mapped to 1..8 bars), band and
   arrow bits, aux (priority, junked). A table replaces the previous one only when row == count arrives; count 0 means all clear.
-- Mute sends `reqMuteOn` (0x34) / `reqMuteOff` (0x35). Lock-out, settings and the phone relay are not implemented.
+- Mute sends `reqMuteOn` (0x34) / `reqMuteOff` (0x35). Lock-out and settings from the display are not implemented.
+- Phone relay: while a V1 is linked the display advertises "V1G2 Display" (the V1 service id in the advertisement, full name in the scan
+  response) and hosts the same four characteristics. Raw notification bytes from the V1 are passed to every authorized phone unchanged
+  (short to short, long to long) and phone writes are passed to the V1 unchanged (log lines `[v1] phone wrote ...`). Same security as
+  the Uniden relay: only bonded, encrypted phones, new phones only in pairing mode. Phone apps that expect an unencrypted V1 may need to bond first.
 
 The layout was taken from the open-source Radar-Auto project's description of the protocol; the code here was written separately.
 Parser tests: `g++ -std=c++17 -I cyd/src cyd/test/v1_test.cpp -o /tmp/v1_test && /tmp/v1_test` (37 checks). Not yet tested on a real V1.

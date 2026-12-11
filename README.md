@@ -9,7 +9,7 @@
 
 A small touch-screen display for your radar detector. It connects to the detector over Bluetooth and shows alerts on a bigger screen.
 
-Works with: Uniden R4, R4W, R8, R8W, R9, and R9W, and the Radenso DS1 (LilyGO T4-S3 and the CYD, early support; tested on the T4-S3 only). The R9 (non-W) has not been tested. On the CYD only, there is also early support for the Valentine One Gen2 with its V1connection LE adapter (alerts and mute; not tested on a real V1 yet).
+Works with: Uniden R4, R4W, R8, R8W, R9, and R9W, and the Radenso DS1 (LilyGO T4-S3 and the CYD, early support; tested on the T4-S3 only). The R9 (non-W) has not been tested. On the CYD only, there is also early support for the Valentine One Gen2 with its V1connection LE adapter (alerts, mute and phone relay; not tested on a real V1 yet).
 
 Boards: **CYD 2.8"** (ESP32-2432S028R), and the **LilyGO T4-S3** (1.1 Preview, tested by one person so far).
 
