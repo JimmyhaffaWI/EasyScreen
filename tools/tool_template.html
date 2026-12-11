@@ -343,12 +343,12 @@ $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 
 // ---------- step 1: supported detectors (the choice is remembered in this browser)
 // ready: true = works with the current firmware (Uniden's R4/R8/R9 Bluetooth protocol). The rest are coming.
-const isReady = (brand, m, r) => r;
+const isReady = (brand, m, r) => r && !(brand === "Valentine One" && board === "t4s3");   // Valentine One: CYD only
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],
   "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
   "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["RAD 390"], ["DualPro 360"]],
-  "Valentine One": [["V1 Gen2", false, "Bluetooth 5.0, V1Connection"]],
+  "Valentine One": [["V1 Gen2", true, "CYD only (early support) · alerts and mute, no settings or phone relay · needs the V1connection LE adapter"]],
   "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"], ["XP"]],
 };
 let detBrand = null, detModel = null;
@@ -378,7 +378,7 @@ function showDetector() {
   const p = $("pDet");
   if (!hit) { p.textContent = "no detector chosen"; p.className = "pill"; $("detMsg").textContent = ""; return; }
   p.textContent = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + detModel; const rdy = isReady(detBrand, detModel, hit[1]); p.className = "pill " + (rdy ? "ok" : "");
-  $("detMsg").textContent = rdy ? "Works with the firmware in step 3." : "Support for this detector is on the way. See the ones marked “Works now”.";
+  $("detMsg").textContent = rdy ? "Works with the firmware in step 3." : (detBrand === "Valentine One" ? "The Valentine One works on the CYD board for now. Choose the CYD in step 3." : "Support for this detector is on the way. See the ones marked “Works now”.");
 }
 showBrands();
 

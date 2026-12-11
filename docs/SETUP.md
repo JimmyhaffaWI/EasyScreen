@@ -67,6 +67,12 @@ This update gives the display a new Bluetooth address (the Radenso app and iPhon
 more: put the detector in **BT pairing mode** so the display can link to it, then remove the old "...@Display" entry from
 your phone's Bluetooth settings and pair the phone again (Menu > Pair phone).
 
+## Valentine One Gen2 (CYD only, early support)
+
+Needs the V1connection LE adapter plugged into the V1. In Menu > Detector pick "V1connection". There is no pairing step. The display
+shows the V1's alerts (band, frequency, strength, direction, several at once) and the MUTE button works. LOCK OUT, changing V1 settings
+and the phone relay are not available, and it has not been tried with a real V1 yet. Please report what you see.
+
 ## Radenso DS1 (early support)
 
 Pair the DS1 like a Uniden: BT pairing mode on the DS1, then pick it in Menu > Detector. The display shows up as
