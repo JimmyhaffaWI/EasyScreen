@@ -1,7 +1,57 @@
 {
  "id": "t4s3",
- "button": "LilyGO T4-S3",
+ "button": "LilyGO T4-S3 2.41\" AMOLED",
  "ds1": true,
  "real": "t4s3/dist/t4s3-full-0x0.bin",
- "demo": "t4s3/dist/t4s3_demo-full-0x0.bin"
+ "demo": "t4s3/dist/t4s3_demo-full-0x0.bin",
+ "themes": [
+  {
+   "name": "Vortex",
+   "by": "Vortex Radar",
+   "shots": [
+    [
+     "docs/images/vortex-theme/idle-landscape.png",
+     "Idle"
+    ],
+    [
+     "docs/images/vortex-theme/ka-multi-alert-landscape.png",
+     "Ka with more alerts"
+    ],
+    [
+     "docs/images/vortex-theme/laser-dragoneye-compact-landscape.png",
+     "Laser"
+    ],
+    [
+     "docs/images/vortex-theme/x-band-locked-out-landscape.png",
+     "Locked out"
+    ]
+   ],
+   "real": "t4s3/dist/t4s3-full-0x0.bin",
+   "demo": "t4s3/dist/t4s3_demo-full-0x0.bin"
+  },
+  {
+   "name": "Classic",
+   "by": "Jimmyhaffa",
+   "shots": [
+    [
+     "docs/images/t4s3-classic-theme/idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/t4s3-classic-theme/ka-multi-alert.png",
+     "Ka with more alerts"
+    ],
+    [
+     "docs/images/t4s3-classic-theme/laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/t4s3-classic-theme/locked-out.png",
+     "Locked out"
+    ]
+   ],
+   "real": "t4s3/dist/t4s3_classic-full-0x0.bin",
+   "demo": "t4s3/dist/t4s3_classic_demo-full-0x0.bin"
+  }
+ ]
 }
