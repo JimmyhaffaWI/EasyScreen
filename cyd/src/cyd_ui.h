@@ -15,6 +15,8 @@ namespace ui {
 static int gColSrc = 0;              // "colsrc": 0 = colours follow the detector, 1 = the display's own (per band, "acol" + "frame")
 static int gFrameCol = 5;            // "frame": own frame/accent colour, index into r8::BG_PALETTE
 static bool gInfoMatch = true;       // "ibmatch": the left box follows the detector's own display setting (else Menu > Info Box)
+static int gTheme = 0;               // "theme": 0 = follows the linked detector (Valentine One gets its own look), 1 = Uniden, 2 = Valentine One
+static bool v1Look() { return gTheme == 2 || (gTheme == 0 && gV1Active); }
 static bool gAlertBtns = true;       // "btns": MUTE / LOCK OUT buttons (and tap-to-mute) send commands to the detector
 
 static char wifiSsid[40] = "", wifiPass[72] = "";   // home Wi-Fi for software updates (prefs "ssid"/"pass", same keys as the Wi-Fi log page)
@@ -581,6 +583,77 @@ static void alertScreen(const View& v, const Snap& s) {
 }
 
 // ------------------------------------------------------------------ menu pages
+
+// ------------------------------------------------------------------ Valentine One look
+// Modelled on the front of a Valentine One Gen2: a red 7-segment alert count, the band list (L, Ka, K, X), a stack of signal
+// bars, the Bluetooth symbol and three big arrows (front, side, rear). It replaces both the idle and the alert screen.
+static void v1Digit(int x0, int y0, int w, int h, int t, int n, uint16_t on, uint16_t off) {
+  static const uint8_t PAT[10] = {0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B};   // bits a..g = 6..0
+  const int half = (h - 3 * t) / 2;
+  const int sx[7] = {x0 + t, x0 + w - t, x0 + w - t, x0 + t, x0, x0, x0 + t};
+  const int sy[7] = {y0, y0 + t, y0 + 2 * t + half, y0 + h - t, y0 + 2 * t + half, y0 + t, y0 + t + half};
+  const int sw[7] = {w - 2 * t, t, t, w - 2 * t, t, t, w - 2 * t};
+  const int sh[7] = {t, half, half, t, half, half, t};
+  const uint8_t bits = (n >= 0 && n <= 9) ? PAT[n] : 0;
+  for (int i = 0; i < 7; i++) tft.fillRect(sx[i], sy[i], sw[i], sh[i], (bits & (0x40 >> i)) ? on : off);
+}
+static void v1Panel(const View& v, const Snap& s) {
+  const bool alert = v.mode == M_ALERT;
+  const int n = alert ? (int)s.alerts.alerts.size() : 0;
+  bool bandOn[4] = {false, false, false, false};                          // L, Ka, K, X
+  if (alert) for (const r8::Alert& a : s.alerts.alerts) {
+    if (a.band == "LASER") bandOn[0] = true; else if (a.band == "KA" || a.band == "KA POP") bandOn[1] = true;
+    else if (a.band == "K" || a.band == "K POP") bandOn[2] = true; else if (a.band == "X") bandOn[3] = true;
+  }
+  const int str = alert ? v.strength : 0;
+  const char dir = alert ? v.dir : 'N';
+  const bool muted = alert && v.muted;
+  char fq[32] = "";
+  if (alert) { if (v.hasFreq) snprintf(fq, sizeof fq, "%s  %.3f GHz", v.band.c_str(), v.freq); else snprintf(fq, sizeof fq, "%s", v.band.c_str()); }
+  else if (v.connected) strcpy(fq, "Scanning");
+  char key[120];
+  snprintf(key, sizeof key, "v1|%d|%d%d%d%d|%d|%c|%d|%s|%d", n, bandOn[0], bandOn[1], bandOn[2], bandOn[3], str, dir, (int)muted, fq, (int)v.connected);
+  if (!chg(12, key)) return;
+  const uint16_t RED = RGB(255, 30, 20), GHOST = RGB(44, 10, 10), LBL_OFF = RGB(74, 52, 100), BLUE = RGB(30, 120, 255);
+  const uint16_t lit = muted ? dim565(RED, 45) : RED;
+  tft.fillRoundRect(4, 34, 312, 162, 14, RGB(6, 6, 8));
+  tft.drawRoundRect(4, 34, 312, 162, 14, RGB(60, 60, 66));
+  v1Digit(14, 50, 64, 112, 11, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
+  static const char* const LBL[4] = {"L", "Ka", "K", "X"};
+  for (int i = 0; i < 4; i++) drawT(LBL[i], 114, 62 + i * 32, MC_DATUM, bandOn[i] ? lit : LBL_OFF, FB18);
+  for (int i = 0; i < 8; i++) tft.fillRect(150, 158 - i * 16, 42, 11, i < str ? lit : GHOST);   // bar 0 is the bottom one
+  if (v.connected) {                                                       // Bluetooth symbol
+    tft.drawLine(210, 138, 210, 162, BLUE); tft.drawLine(210, 138, 217, 145, BLUE); tft.drawLine(217, 145, 203, 157, BLUE);
+    tft.drawLine(210, 162, 217, 155, BLUE); tft.drawLine(217, 155, 203, 143, BLUE);
+  }
+  const uint16_t aF = dir == 'F' ? lit : GHOST, aS = dir == 'S' ? lit : GHOST, aR = dir == 'R' ? lit : GHOST;
+  tft.fillTriangle(272, 44, 308, 86, 236, 86, aF);
+  tft.fillTriangle(236, 114, 256, 102, 256, 126, aS); tft.fillTriangle(308, 114, 288, 102, 288, 126, aS); tft.fillRect(256, 110, 32, 8, aS);
+  tft.fillTriangle(236, 142, 308, 142, 272, 184, aR);
+  if (fq[0]) drawT(fq, 160, 186, MC_DATUM, K_GREY, FB9);
+}
+static void v1Screen(const View& v, const Snap& s) {
+  const uint16_t acc = u565(accentRGB(s.det));
+  const bool alert = v.mode == M_ALERT;
+  if (!alert) {                                                            // idle: the menu button, like the normal idle screen
+    const int MBX = 320 - 46, MBY = 1, MBW = 42, MBH = 28;
+    if (chg(1, "menubtn")) hitAdd(MBX, MBY, MBW, MBH, A_MENU);
+    char mk[24]; snprintf(mk, sizeof mk, "mb%u", (unsigned)acc);
+    if (chg(2, mk)) { tile(MBX, MBY, MBW, MBH, dim565(acc, 75), false, 2); menuIcon(MBX, MBY, MBW, MBH, K_WHITE); }
+    statusBar(v, MBX - 22, acc);
+    v1Panel(v, s);
+    return;
+  }
+  statusBar(v, 320, acc);
+  v1Panel(v, s);
+  if (gAlertBtns != btnsOn) { btnsOn = gAlertBtns; ck[7][0] = 0; }
+  bool isMuted = v.muted;
+  if (gMutePend >= 0) { if ((gMutePend == 1) == isMuted || millis() - gMutePendMs > 8000) gMutePend = -1; else isMuted = gMutePend == 1; }
+  strcpy(muteCmd, isMuted ? "BTreqMUTE:0" : "BTreqMUTE:1"); lockCmd[0] = 0;
+  char key[64]; snprintf(key, sizeof key, "v1b|%d|%u|%d", (int)isMuted, (unsigned)acc, (int)gAlertBtns);
+  if (chg(7, key)) paintButtons(false, isMuted ? "UNMUTE" : "MUTE", "", acc, isMuted, acc);
+}
+
 struct Tile { const char* title; char value[28]; };
 static const int TILE_W = 102, TILE_H = 44, TILE_GX = 4, TILE_GY = 8, TILE_Y0 = 32;
 static void tileAt(int i, int cols, int& x, int& y) { x = 4 + (i % cols) * (TILE_W + TILE_GX); y = TILE_Y0 + (i / cols) * (TILE_H + TILE_GY); }
@@ -603,7 +676,7 @@ static int brandPage = 0;
 static const int BRANDS_PER_PAGE = 8;
 static void savePrefs() {
   prefs.putUChar("colsrc", (uint8_t)gColSrc); prefs.putUChar("frame", (uint8_t)gFrameCol);
-  prefs.putBool("ibmatch", gInfoMatch); prefs.putBool("btns", gAlertBtns);
+  prefs.putBool("ibmatch", gInfoMatch); prefs.putBool("btns", gAlertBtns); prefs.putUChar("theme", (uint8_t)gTheme);
 }
 enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_EXIT, I_N };
 static void openPage(Page p) { page = p; }
@@ -1207,6 +1280,7 @@ static void begin() {
   { int f = prefs.getUChar("frame", 5); gFrameCol = (f >= 0 && f < 8) ? f : 5; }
   gInfoMatch = prefs.getBool("ibmatch", true);
   gAlertBtns = prefs.getBool("btns", true);
+  gTheme = prefs.getUChar("theme", 0); if (gTheme > 2) gTheme = 0;
   strlcpy(wifiSsid, prefs.getString("ssid", "").c_str(), sizeof wifiSsid);
   strlcpy(wifiPass, prefs.getString("pass", "").c_str(), sizeof wifiPass);
   dg::updDraw = [](int pct) {                                          // progress screen while a Wi-Fi update is written
@@ -1230,6 +1304,7 @@ static bool command(const char* c) {
   int x = 0;
   if (sscanf(c, "set colsrc %d", &x) == 1 && (x == 0 || x == 1)) { gColSrc = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
   if (sscanf(c, "set frame %d", &x) == 1 && x >= 0 && x < 8) { gFrameCol = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
+  if (sscanf(c, "set theme %d", &x) == 1 && x >= 0 && x <= 2) { gTheme = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
   if (sscanf(c, "set btns %d", &x) == 1 && (x == 0 || x == 1)) { gAlertBtns = x; savePrefs(); Serial.println("@OK"); cfgReply(); return true; }
   if (sscanf(c, "set ibmatch %d", &x) == 1 && (x == 0 || x == 1)) { gInfoMatch = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
   return false;
@@ -1260,7 +1335,11 @@ static void loop(const View& v) {
       tft.fillScreen(C_BG); resetKeys(); hitClear();                  // idle <-> alert <-> camera: a different screen
     }
     lastMode = (uint8_t)v.mode;
-    if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
+    static bool lastLook = false;
+    const bool look = v1Look() && v.mode != M_CAM;
+    if (look != lastLook) { lastLook = look; tft.fillScreen(C_BG); resetKeys(); hitClear(); }       // theme changed: repaint
+    if (look) v1Screen(v, s);
+    else if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
     else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } idleScreen(v, s); }
   } else {
     lastMode = 255;

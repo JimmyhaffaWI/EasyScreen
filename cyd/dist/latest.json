@@ -1,10 +1,10 @@
 {
- "build_real": "Dec 11 2026 16:02:48",
+ "build_real": "Dec 11 2026 16:09:36",
  "file_real": "cyd-update.bin",
- "size_real": 1839584,
- "md5_real": "ff6aa3982680f934c43b69d518e0bf8c",
- "build_demo": "Dec 11 2026 16:03:02",
+ "size_real": 1841520,
+ "md5_real": "4f638e28031749d44a40b959f19789ca",
+ "build_demo": "Dec 11 2026 16:09:51",
  "file_demo": "cyd_demo-update.bin",
- "size_demo": 1551248,
- "md5_demo": "1f75f01b04a6221029d217fc556485ba"
+ "size_demo": 1553440,
+ "md5_demo": "9ce4046220909b4414e8e4d65f08bb35"
 }

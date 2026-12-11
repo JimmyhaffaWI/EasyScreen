@@ -1662,7 +1662,7 @@ static void queueDetectorSetting(int idx, int val);   // defined below loop(); u
 static void cfgReply() {
   Serial.printf("@CFG bright=%d info=%d layout=%d link=%d acol=", gBright, gInfo, gLayout, gLinkEnabled ? 1 : 0);
   for (int i = 0; i < AB_N; i++) Serial.printf("%s%d", i ? "," : "", gArrowCol[i]);
-  Serial.printf(" colsrc=%d frame=%d ibmatch=%d btns=%d", ui::gColSrc, ui::gFrameCol, ui::gInfoMatch ? 1 : 0, ui::gAlertBtns ? 1 : 0);
+  Serial.printf(" colsrc=%d frame=%d ibmatch=%d btns=%d theme=%d", ui::gColSrc, ui::gFrameCol, ui::gInfoMatch ? 1 : 0, ui::gAlertBtns ? 1 : 0, ui::gTheme);
   Serial.println();
 }
 // "aa:bb:cc:dd:ee:ff": exactly 17 characters, hex pairs separated by colons.
