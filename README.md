@@ -13,9 +13,9 @@ Boards: **CYD 2.8"** (ESP32-2432S028R), and the **LilyGO T4-S3** (1.1 Preview, t
 More screens (menu, portrait) in [docs/THEMES.md](docs/THEMES.md).
 
 ## How to install
-1. Open the **[web installer](https://vortexopenclaw.github.io/EasyScreen/)** in Chrome or Edge on a computer.
-2. Plug your display into the computer with a USB cable.
-3. Click the button for your screen, pick the USB port, and click **Install**.
+1. Open the **[EasyScreen web installer](https://jimmyhaffawi.github.io/EasyScreen/)** in Chrome or Edge on a computer.
+2. Plug your display into the computer with a USB cable, then click **Connect to display**.
+3. In step 2, pick your board (LilyGO T4-S3 or Cheap Yellow Display), choose the real or demo build, and click **Flash to display**.
 
 That's it. Nothing to download.
 
