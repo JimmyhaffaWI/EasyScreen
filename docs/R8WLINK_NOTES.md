@@ -25,6 +25,9 @@ Observed on an R8W and an R4W with this firmware (December 2026), unless marked 
   - Highway Radar (Android): Uniden list only at `E0:00:00:00:xx:xx`, DS1 list only at `E0:00:01:xx:xx:xx`; the name is ignored.
   - iOS cannot see Bluetooth addresses, so this only affects Android.
   Unidens appear to use a random static address (top two bits set) in the `E0:00:00:00:xx:xx` range and the DS1 one in `E0:00:01:xx:xx:xx`.
-  Open question: what do the detectors' own addresses look like across units and firmware, and is the prefix a vendor constant
-  or derived from the module? (We have only seen a few units.)
+  AegisX86's PROTOCOL.md ("Connection > Address type") confirms the Uniden side for one R8W: a random static address `E0:00:00:00:23:D4`
+  (top two bits set), unchanged across power cycles, not a manufacturer-assigned MAC. The unpaired detector only advertises in BT Pairing
+  mode; a paired one advertises whenever nothing is connected, and stops the moment anything connects. JeremyWhittaker's notes say the
+  advertisement carries no service UUIDs, so name and address are all an app has to filter on.
+  Open question: is the `E0:00:00:00` prefix the same on every R8W/R4W/R9, and is `xx` in the name `R8W@xx` the last address byte?
 
