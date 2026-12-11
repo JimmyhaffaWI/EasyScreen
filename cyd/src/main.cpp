@@ -210,6 +210,13 @@ static bool ds1Now() { return false; }
 // the display stays with it: a scan only matches that address, never another Uniden that happens to be nearby
 // (it used to fall back to the R4W, save it and advertise as "R4W@Display" while the R8W was busy).
 static std::string gSavedAddr;
+// Detectors this display has linked to before (up to 4), each with the identity the relay copies (name, advertised
+// manufacturer byte, Device Information strings). With auto-switch on, the display links to whichever of them it finds
+// and the relay presents itself as that detector. Kept in flash ("r8relay"/"kd").
+struct KnownDet { char addr[18]; uint8_t type; char name[24]; uint8_t mfgLen; uint8_t mfg[8]; char di[4][40]; };
+static const int KD_MAX = 4;
+static KnownDet gKD[KD_MAX]; static int gKDn = 0; static bool gAutoSw = true;
+static int kdFind(const std::string& a) { for (int i = 0; i < gKDn; i++) if (!strcasecmp(gKD[i].addr, a.c_str())) return i; return -1; }
 static uint8_t gSavedType = 0;
 // Detector picker (Menu > Detector): every Uniden seen while the page is open, so the user picks one. No restart.
 struct PickDet { char addr[18]; char name[20]; uint8_t type; int rssi; bool pairing; uint32_t seen; };
@@ -280,7 +287,7 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
     }
     bool match;
     if (R8_ADDRESS[0]) match = strcasecmp(addr.c_str(), R8_ADDRESS) == 0;                // pinned at build time
-    else if (!gSavedAddr.empty()) match = strcasecmp(addr.c_str(), gSavedAddr.c_str()) == 0;  // stay with the saved one
+    else if (!gSavedAddr.empty()) match = strcasecmp(addr.c_str(), gSavedAddr.c_str()) == 0 || (gAutoSw && kdFind(addr) >= 0);  // the saved one, or (auto-switch) any detector linked before
     // None saved (first setup, or Menu > Detector > Find): only a detector in BT pairing mode. Its advertisement carries
     // manufacturer data 0x01 in pairing mode and 0x00 otherwise (seen on R8, R8W, R4W), so a detector already paired
     // and switched on nearby (e.g. the R8W) is not picked by mistake.
@@ -626,6 +633,56 @@ static void identLoad() {
   // A detector pinned at build time wins over the one remembered in flash.
   if (R8_ADDRESS[0] && strcasecmp(gSavedAddr.c_str(), R8_ADDRESS) != 0) { gSavedAddr.clear(); gDetName.clear(); gDetMfg.clear(); }
 }
+static void kdPersist() {
+  Preferences p;
+  if (!p.begin("r8relay", false)) return;
+  p.putUChar("kdn", (uint8_t)gKDn);
+  if (gKDn) p.putBytes("kd", gKD, sizeof(KnownDet) * gKDn);
+  p.end();
+}
+// Stores the identity of the detector that is linked now (gSavedAddr and the gDet*/gDevInfoVal globals) in the list.
+static void kdRemember() {
+  if (gSavedAddr.empty()) return;
+  int i = kdFind(gSavedAddr);
+  if (i < 0) {
+    if (gKDn < KD_MAX) i = gKDn++;
+    else { for (int k = 1; k < KD_MAX; k++) gKD[k - 1] = gKD[k]; i = KD_MAX - 1; }   // full: the longest-unused one makes room
+  }
+  KnownDet& k = gKD[i]; memset(&k, 0, sizeof k);
+  strlcpy(k.addr, gSavedAddr.c_str(), sizeof k.addr); k.type = gSavedType; strlcpy(k.name, gDetName.c_str(), sizeof k.name);
+  k.mfgLen = gDetMfg.size() <= sizeof k.mfg ? (uint8_t)gDetMfg.size() : 0; if (k.mfgLen) memcpy(k.mfg, gDetMfg.data(), k.mfgLen);
+  for (int d = 0; d < 4; d++) strlcpy(k.di[d], gDevInfoVal[d].c_str(), sizeof k.di[d]);
+  if (i != gKDn - 1) { KnownDet t = gKD[i]; for (int m = i + 1; m < gKDn; m++) gKD[m - 1] = gKD[m]; gKD[gKDn - 1] = t; }   // most recent last
+  kdPersist();
+}
+static void kdLoad() {
+  Preferences p;
+  gKDn = 0;
+  if (p.begin("r8relay", true)) {
+    uint8_t n = p.getUChar("kdn", 0); gAutoSw = p.getUChar("autosw", 1) != 0;
+    if (n > 0 && n <= KD_MAX && p.getBytes("kd", gKD, sizeof(KnownDet) * n) == sizeof(KnownDet) * n) gKDn = n;
+    p.end();
+  }
+  for (int i = 0; i < gKDn; i++) gKD[i].addr[sizeof gKD[i].addr - 1] = 0;
+  if (gKDn == 0 && !gSavedAddr.empty()) kdRemember();      // first start with auto-switch: the detector already saved is the first entry
+}
+// Makes a known detector the active one: the relay then advertises with its name, manufacturer byte and Device Info.
+static void kdAdopt(int i, uint8_t type) {
+  const KnownDet& k = gKD[i];
+  gSavedAddr = k.addr; gSavedType = type ? type : k.type; gDetName = k.name;
+  gDetMfg.assign((const char*)k.mfg, k.mfgLen);
+  for (int d = 0; d < 4; d++) gDevInfoVal[d] = k.di[d];
+  std::string m = gDetName.substr(0, gDetName.find('@')); if (m.size() < sizeof gModelTxt) strlcpy(gModelTxt, m.c_str(), sizeof gModelTxt);
+  Preferences p;
+  if (p.begin("r8relay", false)) {
+    p.putString("addr", gSavedAddr.c_str()); p.putUChar("atype", gSavedType); p.putString("name", gDetName.c_str());
+    if (gDetMfg.size() && gDetMfg.size() <= 32) p.putBytes("mfg", gDetMfg.data(), gDetMfg.size());
+    char kk[4] = "di0"; for (int d = 0; d < 4; d++) { kk[2] = (char)('0' + d); p.putString(kk, gDevInfoVal[d].c_str()); }
+    p.end();
+  }
+  gAdvSig.clear();
+  dlog("[ble] auto-switch: now %s (%s)", gDetName.c_str(), gSavedAddr.c_str());
+}
 static void identSave(const std::string& addr, uint8_t type) {
   Preferences p;
   if (!p.begin("r8relay", false)) return;
@@ -640,6 +697,7 @@ static void identSave(const std::string& addr, uint8_t type) {
   if (gDetMfg.size() <= 32 && !gDetMfg.empty()) p.putBytes("mfg", gDetMfg.data(), gDetMfg.size());
   p.end();
   gSavedAddr = addr; gSavedType = type;
+  kdRemember();
 }
 
 // The display advertises as "<model>@Display" (e.g. "R8W@Display"): different from the real detector ("R8W@xx"), so the
@@ -731,6 +789,7 @@ static void relayInit() {
   relay_gate_set_callbacks(gateAllow, gateRejected);
   ble_hs_cfg.store_status_cb = storeStatusCb;      // a full bond store never evicts a detector
   identLoad();
+  kdLoad();
   bool detsKnown = false;
   {
     Preferences p;
@@ -1247,6 +1306,7 @@ static void bleTask(void*) {
       { std::string m = gDetName.substr(0, gDetName.find('@')); if (m.size() < sizeof gModelTxt) strlcpy(gModelTxt, m.c_str(), sizeof gModelTxt); }
       { Preferences p; if (p.begin("r8relay", false)) { p.putString("addr", gPickAddr); p.putUChar("atype", gPickType); p.putString("name", gPickName); p.end(); } }
       dlog("[ble] detector picked: %s %s", gPickName, gPickAddr);
+      { int ki = kdFind(gPickAddr); if (ki >= 0) kdAdopt(ki, gPickType); }   // picked one linked before: relay uses its stored identity
       useDirect = true; waitLogMs = waitSince = 0; gPairBackoffMs = 0;
     }
     if (gPickOpen && gPickState != 1) { scan->setWindow(97); scan->start(2, false); scan->setWindow(37); scan->clearResults(); }   // fill the picker list
@@ -1271,10 +1331,16 @@ static void bleTask(void*) {
         waitLogMs = millis();
         dlog("[ble] waiting for saved detector %s (%us)", gSavedAddr.c_str(), (unsigned)((millis() - waitSince) / 1000));
       }
-      vTaskDelay(pdMS_TO_TICKS(500)); useDirect = true; continue;
+      vTaskDelay(pdMS_TO_TICKS(500));
+      { static bool flip = false; flip = !flip; useDirect = !(gAutoSw && gKDn >= 2) || flip; }   // several known: alternate direct tries with scans
+      continue;
     }
     if (!gLinkEnabled) continue;
 
+    if (gAutoSw && !direct && !gPickOpen && !gPickGo) {       // found a different detector linked before: become that detector
+      int ki = kdFind(gFoundAddr->toString());
+      if (ki >= 0 && strcasecmp(gSavedAddr.c_str(), gFoundAddr->toString().c_str()) != 0) kdAdopt(ki, gFoundAddr->getType());
+    }
     NimBLEClient* cl = NimBLEDevice::createClient();
     cl->setClientCallbacks(&clientCb, false);
     cl->setConnectTimeout(direct ? 4 : 8);
@@ -1801,6 +1867,7 @@ static bool serialCommand(const char* c) {
     Serial.printf("@OK relay name suffix '%s'\n", gNameSuffix); return true;
   }
 #endif
+  { int m; if (sscanf(c, "autosw %d", &m) == 1) { gAutoSw = m != 0; Preferences p; if (p.begin("r8relay", false)) { p.putUChar("autosw", gAutoSw); p.end(); } Serial.printf("@OK autosw %d (known detectors %d)\n", (int)gAutoSw, gKDn); return true; } }
   if (!strcmp(c, "finddet")) { gFindDetReq = true; Serial.println("@OK forgetting saved detector, restarting"); return true; }
   if (!strcmp(c, "scan")) { gScanReq = true; Serial.println("@OK scanning 6s"); return true; }
 #endif
