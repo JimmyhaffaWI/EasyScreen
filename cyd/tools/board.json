@@ -1,0 +1,7 @@
+{
+ "id": "cyd",
+ "button": "Cheap Yellow Display 2.8\" LCD",
+ "ds1": false,
+ "real": "cyd/dist/cyd-full-0x0.bin",
+ "demo": "cyd/dist/cyd_demo-full-0x0.bin"
+}
