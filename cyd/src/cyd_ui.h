@@ -987,6 +987,9 @@ static void pollTouch(const View& v) {
   if (wasDown || now - lastAct < 250) return;
   wasDown = true; lastAct = now;
   toDrawn(drawnRot, x, y);
+#if DEMO_MODE
+  if (page == PG_MAIN && (v.mode == M_ALERT || v.mode == M_CAM) && x >= 268 && y < 32) { page = PG_MENU; resetKeys(); return; }   // demo alerts never end: menu button
+#endif
   const Hit* h = hitAt(x, y);
   if (h) { act(*h); return; }
   if (page == PG_MAIN && (v.mode == M_IDLE || v.mode == M_NODATA || v.mode == M_SEARCH)) { page = PG_MENU; resetKeys(); }   // tap anywhere on the idle screen opens the menu
