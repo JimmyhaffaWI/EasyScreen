@@ -1,0 +1,7 @@
+{
+ "id": "t4s3",
+ "button": "LilyGO T4-S3",
+ "ds1": true,
+ "real": "t4s3/dist/t4s3-full-0x0.bin",
+ "demo": "t4s3/dist/t4s3_demo-full-0x0.bin"
+}

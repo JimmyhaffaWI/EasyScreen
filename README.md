@@ -42,13 +42,13 @@ The two screens are separate projects, so each can be changed without touching t
 | [`cyd/`](cyd/) | CYD 2.8" (ESP32-2432S028R) | its own firmware source, `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `cyd/dist/` |
 | [`t4s3/`](t4s3/) | LilyGO T4-S3 (2.41" AMOLED) | its own firmware source (native LVGL screen), `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `t4s3/dist/` |
 
-Open the `EasyScreen-...html` file inside the folder for your screen (Chrome or Edge), plug the display in, and follow the steps.
+Open `dist/EasyScreen-1.02.html` (Chrome or Edge), plug the display in, pick your board in step 2 and follow the steps. One page serves both screens.
 Shared notes live in `docs/`.
 
 ## For developers
 Run PlatformIO from inside the folder of the board you are working on (`cd cyd` or `cd t4s3`). Build instructions, how it
 works and the Bluetooth details are in [docs/TECHNICAL.md](docs/TECHNICAL.md) (paths there are relative to the board folder).
-To rebuild a tool page: `python tools/make_tool.py dist/<board>-full-0x0.bin dist/<board>_demo-full-0x0.bin dist/EasyScreen-<BOARD>-1.02.html`.
+To rebuild the tool page (from the repo root): `python tools/make_tool.py`. It reads each board's own `<board>/tools/board.json`, `board_info.html` and `<board>/dist/*.bin`, so a board can be changed without touching the other.
 
 ## License
 GNU General Public License v3.0. See `LICENSE`.
