@@ -625,8 +625,9 @@ static void v1Panel(const View& v, const Snap& s) {
   char fq[32] = "";
   if (alert) { if (v.hasFreq) snprintf(fq, sizeof fq, "%s  %.3f GHz", v.band.c_str(), v.freq); else snprintf(fq, sizeof fq, "%s", v.band.c_str()); }
   else if (v.connected) strcpy(fq, "Scanning");
+  const bool phone = gPhone > 0 || ::gShot;                               // a phone is connected to the display (the relay)
   char key[120];
-  snprintf(key, sizeof key, "v1|%d|%d%d%d%d|%d|%c|%d|%s|%d", n, bandOn[0], bandOn[1], bandOn[2], bandOn[3], str, dir, (int)muted, fq, (int)v.connected);
+  snprintf(key, sizeof key, "v1|%d|%d%d%d%d|%d|%c|%d|%s|%d|%d", n, bandOn[0], bandOn[1], bandOn[2], bandOn[3], str, dir, (int)muted, fq, (int)v.connected, (int)phone);
   if (!chg(12, key)) return;
   const uint16_t RED = RGB(255, 30, 20), GHOST = RGB(44, 10, 10), LBL_OFF = RGB(74, 52, 100), BLUE = RGB(30, 120, 255);
   const uint16_t lit = muted ? dim565(RED, 45) : RED;
@@ -639,6 +640,10 @@ static void v1Panel(const View& v, const Snap& s) {
   if (v.connected) {                                                       // Bluetooth symbol
     tft.drawLine(210, 138, 210, 162, BLUE); tft.drawLine(210, 138, 217, 145, BLUE); tft.drawLine(217, 145, 203, 157, BLUE);
     tft.drawLine(210, 162, 217, 155, BLUE); tft.drawLine(217, 155, 203, 143, BLUE);
+  }
+  if (phone) {                                                             // little phone above the Bluetooth symbol, same blue line style
+    tft.drawRoundRect(203, 108, 15, 26, 3, BLUE); tft.drawRoundRect(204, 109, 13, 24, 2, BLUE);
+    tft.drawFastHLine(208, 113, 5, BLUE); tft.fillCircle(210, 129, 2, BLUE);
   }
   const uint16_t aF = dir == 'F' ? lit : GHOST, aS = dir == 'S' ? lit : GHOST, aR = dir == 'R' ? lit : GHOST;
   tft.fillTriangle(272, 44, 308, 86, 236, 86, aF);
