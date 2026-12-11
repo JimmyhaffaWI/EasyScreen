@@ -36,7 +36,7 @@
 #define DEMO_MODE 0
 #endif
 
-// Valentine One Gen2 (V1connection LE) support (-DDETECTOR_V1=1): display only, own binary protocol (v1_protocol.h).
+// Valentine One Gen2 (built-in Bluetooth) support (-DDETECTOR_V1=1): display only, own binary protocol (v1_protocol.h).
 // The phone relay is Uniden-only, so with a V1 linked it is not advertised. Mute works; lock-out and settings do not.
 #ifndef DETECTOR_V1
 #define DETECTOR_V1 0
@@ -1065,7 +1065,7 @@ static bool v1Send(NimBLERemoteCharacteristic* w, uint8_t id) {
 }
 
 // Runs while a Valentine One is linked. Returns when the link drops, the radar link is switched off or another detector is
-// picked. No pairing: the V1connection LE does not need a bond.
+// picked. No pairing: no bond is needed.
 static void v1Session(NimBLEClient* cl) {
   NimBLERemoteService* svc = cl->getService(NimBLEUUID(v1::UUID_SERVICE));
   NimBLERemoteCharacteristic* ns = v1Char(cl, svc, v1::UUID_NOTIFY_SHORT);
