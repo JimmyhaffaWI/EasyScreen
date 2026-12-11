@@ -1,4 +1,4 @@
-# Jimmy's Simple Uniden Screen
+# EasyScreen (formerly Jimmy's Simple Uniden Screen)
 
 A small touch-screen display for Uniden R4 / R4W / R8 / R8W / R9 / R9W radar detectors, over Bluetooth LE. It shows the detector's
 alerts in a layout modelled on the detector's own screen, and can relay the detector to a phone app (for example HighwayRadar)
