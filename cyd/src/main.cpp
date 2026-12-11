@@ -1557,7 +1557,7 @@ static bool serialCommand(const char* c) {
   }
   if (!strcmp(c, "get")) { cfgReply(); return true; }
   if (sscanf(c, "wifi %d", &x) == 1) {                               // Wi-Fi page + firmware update: "!wifi 1" on, "!wifi 0" off
-    if (x) { dg::wifiStart(prefs); Serial.println("@OK wifi on: join R8CYD-LOG (password r8cyd-diag), open http://192.168.4.1/update"); }
+    if (x) { dg::wifiStart(prefs); Serial.println("@OK wifi on: join R8CYD-LOG (password update123), open http://192.168.4.1/update"); }
     else { dg::wifiStop(); Serial.println("@OK wifi off"); }
     return true;
   }

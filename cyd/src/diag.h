@@ -281,7 +281,7 @@ static void wifiStart(Preferences& prefs) {
   if (wifiOn) return;
   wp = &prefs;
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP("R8CYD-LOG", "r8cyd-diag");
+  WiFi.softAP("R8CYD-LOG", "update123");
   String ss = prefs.getString("ssid", ""), pw = prefs.getString("pass", "");
   if (ss.length()) WiFi.begin(ss.c_str(), pw.c_str());
   web.on("/", pageRoot); web.on("/log.txt", pageText); web.on("/wifi", HTTP_POST, pageWifi);
@@ -289,7 +289,7 @@ static void wifiStart(Preferences& prefs) {
   web.begin();
   MDNS.begin("r8cyd");
   wifiOn = true; staIp[0] = 0; wifiMs = millis();
-  log("[wifi] page ON: join R8CYD-LOG (pw r8cyd-diag), open 192.168.4.1");
+  log("[wifi] page ON: join R8CYD-LOG (pw update123), open 192.168.4.1");
 }
 static void wifiStop() {
   if (!wifiOn) return;

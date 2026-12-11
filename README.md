@@ -31,7 +31,7 @@ Do the USB install above once with this version; it sets up the two firmware slo
 **From a phone or computer (backup, works without internet at the display):** the address below is the display's own, not a GitHub or internet address. It only works while your phone or computer is joined to the display's Wi-Fi, and that Wi-Fi has no internet, so **download the update file first**.
 1. While you still have internet, open the installer page, pick **Cheap Yellow Display** in step 3 and click **Download update file** (it matches the Real or Demo choice). You can also take `cyd-update.bin` or `cyd_demo-update.bin` from `cyd/dist/` here on GitHub.
 2. On the display open Menu > Diagnostics > **Wi-Fi** (or click **Start Wi-Fi update mode** in the installer while connected). The display now makes its own Wi-Fi network.
-3. On your phone or computer join the Wi-Fi network **R8CYD-LOG** (password `r8cyd-diag`) in your Wi-Fi settings, then open **http://192.168.4.1/update** in the browser. If the page doesn't load, turn mobile data off and make sure you are still on R8CYD-LOG.
+3. On your phone or computer join the Wi-Fi network **R8CYD-LOG** (password `update123`) in your Wi-Fi settings, then open **http://192.168.4.1/update** in the browser. If the page doesn't load, turn mobile data off and make sure you are still on R8CYD-LOG.
 4. Choose the downloaded file and press **Upload and update**. The display shows a progress bar and restarts by itself; your settings are kept.
 
 Use the update file here, never the `-full-0x0.bin` image. Wi-Fi turns itself off after 20 minutes. The T4-S3 is still updated over USB.
