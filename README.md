@@ -34,8 +34,21 @@ Step-by-step guide with what to buy and how it all connects: [docs/SETUP.md](doc
 * Use at your own risk. Radar detectors are restricted in some places. Don't let a screen distract you from driving.
 * Car brand logos belong to their owners and are only for personal use. Delete `src/brands.h` to build without them.
 
+## Folders
+The two screens are separate projects, so each can be changed without touching the other:
+
+| Folder | Board | Contains |
+|---|---|---|
+| [`cyd/`](cyd/) | CYD 2.8" (ESP32-2432S028R) | its own firmware source, `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `cyd/dist/` |
+| [`t4s3/`](t4s3/) | LilyGO T4-S3 (2.41" AMOLED) | its own firmware source (native LVGL screen), `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `t4s3/dist/` |
+
+Open the `EasyScreen-...html` file inside the folder for your screen (Chrome or Edge), plug the display in, and follow the steps.
+Shared notes live in `docs/`.
+
 ## For developers
-Build instructions, how it works and the Bluetooth details are in [docs/TECHNICAL.md](docs/TECHNICAL.md).
+Run PlatformIO from inside the folder of the board you are working on (`cd cyd` or `cd t4s3`). Build instructions, how it
+works and the Bluetooth details are in [docs/TECHNICAL.md](docs/TECHNICAL.md) (paths there are relative to the board folder).
+To rebuild a tool page: `python tools/make_tool.py dist/<board>-full-0x0.bin dist/<board>_demo-full-0x0.bin dist/EasyScreen-<BOARD>-1.02.html`.
 
 ## License
 GNU General Public License v3.0. See `LICENSE`.
