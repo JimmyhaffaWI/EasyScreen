@@ -721,7 +721,6 @@ static void menuItemTap(int i) {
 }
 static void menuScreen(const View& v, const r8::DetSettings& d) {
   const uint16_t acc = u565(accentRGB(d));
-  char key[220];
   char val[I_N][28];
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
@@ -735,18 +734,22 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_DET], 28, "%s", v.connected && gModelTxt[0] ? gModelTxt : "Find new");
   if (wifiSsid[0]) snprintf(val[I_UPDATE], 28, "%s", wifiSsid); else strcpy(val[I_UPDATE], "set up Wi-Fi");
   strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], "");
-  int kl = snprintf(key, sizeof key, "%u|", (unsigned)acc);
-  for (int i = 0; i < I_N; i++) kl += snprintf(key + kl, sizeof key - kl, "%s|", val[i]);
-  if (!chg(0, key)) return;
   static const char* const T[I_N] = {"Brightness", "Screen Layout", "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
                                       "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
-  tft.fillScreen(K_BLACK);
-  pageTitle("MENU", acc);
-  hitClear();
+  // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
+  // whole menu every time made the screen flicker.
+  char fk[16]; snprintf(fk, sizeof fk, "m%u", (unsigned)acc);
+  const bool frame = chg(14, fk);
+  if (frame) {
+    tft.fillScreen(K_BLACK);
+    pageTitle("MENU", acc);
+    hitClear();
+    for (int i = 0; i < I_N; i++) { ck[i][0] = 0; hitAdd(4 + (i % 3) * (TILE_W + TILE_GX), 30 + (i / 3) * 41, TILE_W, 37, A_ITEM, i); }
+  }
   for (int i = 0; i < I_N; i++) {
-    const int x = 4 + (i % 3) * (TILE_W + TILE_GX), y = 30 + (i / 3) * 41, th = 37;       // 5 rows of 37 px
-    drawTile(x, y, TILE_W, th, T[i], val[i], acc);
-    hitAdd(x, y, TILE_W, th, A_ITEM, i);
+    char tk[48]; snprintf(tk, sizeof tk, "%s|%u", val[i], (unsigned)acc);
+    if (!chg(i, tk)) continue;
+    drawTile(4 + (i % 3) * (TILE_W + TILE_GX), 30 + (i / 3) * 41, TILE_W, 37, T[i], val[i], acc);   // 5 rows of 37 px
   }
 }
 
