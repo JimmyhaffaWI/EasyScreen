@@ -5,15 +5,20 @@
 
 #include <Arduino.h>
 #include <stdarg.h>
-#include <TFT_eSPI.h>
 #include <Preferences.h>
 #ifndef T4S3
 #define T4S3 0                 // 1 = LilyGO T4-S3 (AMOLED) build, 0 = CYD
 #endif
+#if !T4S3
+#include <TFT_eSPI.h>
+#endif
 #include <string>
 
 #include "r8_protocol.h"
+#include "ds1_protocol.h"
+#include "uniden_settings.h"
 #include "diag.h"
+#if !T4S3                       // the T4-S3's left box follows the detector's own setting; no logo pictures there
 #if __has_include("custom_logo1.h")
 #include "custom_logo1.h"      // made by tools/make_logo.py: LOGO1_W, LOGO1_H, LOGO1_DATA (RGB565)
 #define HAVE_LOGO1 1
@@ -26,8 +31,9 @@
 #include "custom_logo2.h"
 #define HAVE_LOGO2 1
 #endif
+#endif  // !T4S3
 #if T4S3
-#include "t4s3_gfx.h"
+#include "t4s3_lvgl.h"         // native LVGL 8.4 UI at the AMOLED's own resolution (UI itself: t4s3_ui.h)
 #else
 #include "touch.h"
 #endif
@@ -70,15 +76,13 @@
 #include <NimBLEDevice.h>
 #endif
 
-#if T4S3
-T4Gfx tft;                 // off-screen 320x240 picture, scaled to the AMOLED by tft.flush()
-#else
+#if !T4S3
 TFT_eSPI tft;
 #endif
 
 // ------------------------------------------------------------------ colours
 #define RGB(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
-#define C_BG      TFT_BLACK
+#define C_BG      0x0000
 #define C_RED     RGB(255, 30, 20)
 #define C_DIMRED  RGB(120, 20, 15)
 #define C_AMBER   RGB(255, 190, 0)
@@ -97,6 +101,8 @@ struct Shared {
   uint32_t telMs = 0;
   uint32_t pktOk = 0, pktBad = 0, notifyCount = 0;   // telemetry packets decoded / not decodable / via notification
   char lastRaw[48] = "";                             // last raw telemetry text, for on-screen diagnostics
+  r8::DetSettings det;                               // the detector's display settings (Settings1), defaults until read
+  uint32_t detSeq = 0;                               // bumps whenever det changes
 };
 static Shared g;
 static SemaphoreHandle_t gLock;
@@ -133,7 +139,27 @@ static void dlog(const char* fmt, ...) {
 #ifndef RELAY_FORWARD_WRITES
 #define RELAY_FORWARD_WRITES 1
 #endif
-static volatile int gPhone = 0;   // number of phones connected to the relay
+static volatile int gPhone = 0;   // phones connected to the relay over an encrypted link with a bond (the only ones served)
+static char gModelTxt[8] = "";    // detector model for the status line ("R8W"), set by the BLE task
+
+// Phone pairing works like the detector's own BT Pairing mode: a phone can only pair (bond) while the display is in
+// pairing mode. The window opens for PAIR_BOOT_MS at power-up when no phone is paired yet, and for PAIR_MENU_MS from the
+// menu ("Pair phone") or USB "!pair". Bonded phones reconnect any time. Phones that aren't bonded never get data and are
+// disconnected (see the relay below).
+static const uint32_t PAIR_BOOT_MS = 180000, PAIR_MENU_MS = 120000;
+static const int MAX_PHONE_BONDS = 4;           // oldest phone bond goes when a fifth phone pairs; detector bonds never do
+static volatile bool gPairOn = false;
+static volatile uint32_t gPairUntil = 0;
+static volatile int gPhoneBonds = -1;           // phones paired with the display (-1 = not known yet)
+static volatile bool gForgetReq = false;        // menu / "!forgetphones": delete every phone bond (BLE task / loop does it)
+static volatile bool gFindDetReq = false;       // menu "Detector > Find new" / "!finddet": forget the saved detector, reboot, scan
+static bool pairingActive() { return gPairOn && (int32_t)(gPairUntil - millis()) > 0; }
+static int pairingSecsLeft() { return pairingActive() ? (int)((gPairUntil - millis() + 999) / 1000) : 0; }
+static void pairingClose(const char* why);
+static void pairingOpen(uint32_t ms, const char* why);
+// Screenshot / presentation mode ("!set shot 1", not saved): the demo build looks like real use (detector model and a
+// connected phone in the status bar instead of the DEMO text, a steady speed).
+static bool gShot = false;
 
 // On-screen MUTE button during an alert. It writes "BTreqMUTE:1" / "BTreqMUTE:0" to the detector's command
 // characteristic (commands taken from the public protocol notes; UNVERIFIED on a real R8W). Needs the relay build
@@ -150,11 +176,57 @@ static volatile uint32_t gCmdMs = 0, gRespMs = 0;  // when the last command was 
 #if !DEMO_MODE
 
 static NimBLEAddress* gFoundAddr = nullptr;
+static volatile bool gCmdReq = false;    // "!cmd <text>": write <text> to the detector's command characteristic
+static char gCmdTxt[64];
+static volatile bool gSetReq = false;    // "!settings": hex dump of Settings1/2 + 0x2901 names, for diffing menu changes
+static volatile bool gScanReq = false;   // "!scan" on USB: one scan while linked, to list nearby detectors
 static std::string gDetName, gDetMfg;   // name / manufacturer data of the real detector, copied by the relay
+// Radenso DS1 support (-DDETECTOR_DS1=1). The DS1 speaks the Uniden GATT layout with its own packet details (ds1_protocol.h).
+// The phone relay is Uniden-only: with a DS1 linked it is not advertised. DS1 detector writes (mute, lock-out, settings)
+// are off unless -DDS1_WRITES=1: the Uniden setting numbers are not the DS1's.
+#ifndef TEST_HOOKS
+#define TEST_HOOKS 0   // USB test commands (!stall, !relayname, !advmfr, !advsr, !pick, !pickgo); tester builds only
+#endif
+#ifndef DETECTOR_STYLE_ADDR
+#if T4S3
+#define DETECTOR_STYLE_ADDR 1
+#else
+#define DETECTOR_STYLE_ADDR 0   // classic ESP32 (CYD): RANDOM also turns on rotating private addresses there
+#endif
+#endif
+#ifndef DETECTOR_DS1
+#define DETECTOR_DS1 0
+#endif
+#ifndef DS1_WRITES
+#define DS1_WRITES 0
+#endif
+static volatile bool gDs1Probe = false;   // linked detector identified as a DS1 from its firmware string (name was empty)
+#if DETECTOR_DS1
+static bool ds1Now() { return gDs1Probe || ds1::nameIsDs1(gDetName); }
+#else
+static bool ds1Now() { return false; }
+#endif
+// The saved detector (flash, "r8relay" addr/atype; set on the first link or with "!det <addr>"). Once one is saved
+// the display stays with it: a scan only matches that address, never another Uniden that happens to be nearby
+// (it used to fall back to the R4W, save it and advertise as "R4W@Display" while the R8W was busy).
+static std::string gSavedAddr;
+static uint8_t gSavedType = 0;
+// Detector picker (Menu > Detector): every Uniden seen while the page is open, so the user picks one. No restart.
+struct PickDet { char addr[18]; char name[20]; uint8_t type; int rssi; bool pairing; uint32_t seen; };
+static PickDet gPick[6]; static int gPickN = 0;
+static volatile bool gPickOpen = false;           // UI: the picker page is open (scan now and then while linked)
+static volatile bool gPickGo = false;             // UI: switch to gPickAddr
+static char gPickAddr[18] = ""; static char gPickName[20] = ""; static uint8_t gPickType = 0;
+static volatile int gPickState = 0;               // 0 idle, 1 connecting, 2 connected, 3 refused pairing (not in BT pairing mode)
+static uint32_t gPairBackoffMs = 0;             // after a refused pairing (10 s doubling to 60 s; 5 s while picking)
 
 static bool nameMatches(const std::string& n) {
   std::string l;
   for (size_t i = 0; i < n.size(); i++) l.push_back((char)tolower((unsigned char)n[i]));
+  if (l.find("display") != std::string::npos) return false;   // another display's relay (or our own), not a detector
+#if DETECTOR_DS1
+  if (ds1::nameIsDs1(n)) return true;                          // Radenso DS1
+#endif
   if (l.find("r8") != std::string::npos || l.find("uniden") != std::string::npos) return true;   // R8, R8W
   return l.compare(0, 2, "r4") == 0 || l.compare(0, 2, "r9") == 0;                                // R4, R4W, R9, R9W (name starts with it)
 }
@@ -164,7 +236,49 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
     std::string addr = d->getAddress().toString();
     std::string name = d->getName();
     Serial.printf("[scan] %s  \"%s\"  rssi %d\n", addr.c_str(), name.c_str(), d->getRSSI());
-    bool match = R8_ADDRESS[0] ? (strcasecmp(addr.c_str(), R8_ADDRESS) == 0) : nameMatches(name);
+    if (nameMatches(name)) {     // raw advertisement of every Uniden-looking device, to find a "pairing mode" marker
+      const uint8_t* pl = d->getPayload(); size_t pn = d->getPayloadLength();
+      char hx[200]; size_t k = 0;
+      for (size_t i = 0; i < pn && k + 3 < sizeof hx; i++) k += snprintf(hx + k, sizeof hx - k, "%02x", pl[i]);
+      hx[k] = 0;
+      Serial.printf("[adv] %s type=%d advtype=%d conn=%d len=%u %s\n", name.c_str(), d->getAddressType(), d->getAdvType(),
+                    d->isConnectable(), (unsigned)pn, hx);
+    }
+    if (nameMatches(name)) {
+      bool pm = d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1);
+      uint8_t atype = d->getAddress().getType();
+      if (addr == "00:00:00:00:00:00") {
+        // A bonded R8 shows up here with an all-zero address (resolved privately by the stack). Its name ends with
+        // its address's last byte ("R8@38" -> ...:38), so take the matching bonded detector's address.
+        size_t at = name.find('@');
+        std::string suf = at == std::string::npos ? std::string() : name.substr(at + 1);
+        addr.clear();
+        for (int b = 0; suf.size() == 2 && b < NimBLEDevice::getNumBonds(); b++) {
+          std::string ba = NimBLEDevice::getBondedAddress(b).toString();
+          if (ba.size() == 17 && !strcasecmp(ba.c_str() + 15, suf.c_str()) && (ba.compare(0, 12, "e0:00:00:00:") == 0 || (DETECTOR_DS1 && ba.compare(0, 9, "e0:00:01:") == 0))) { addr = ba; atype = 1; }
+        }
+      }
+      if (!addr.empty()) {
+      Guard gd;
+      int k = -1;
+      for (int i = 0; i < gPickN; i++) if (!strcasecmp(gPick[i].addr, addr.c_str())) k = i;
+      if (k < 0) {
+        if (gPickN < 6) k = gPickN++;
+        else { k = 0; for (int i = 1; i < 6; i++) if (gPick[i].seen < gPick[k].seen) k = i; }
+        strlcpy(gPick[k].addr, addr.c_str(), sizeof gPick[k].addr);
+      }
+      strlcpy(gPick[k].name, name.c_str(), sizeof gPick[k].name);
+      gPick[k].type = atype; gPick[k].rssi = d->getRSSI(); gPick[k].pairing = pm; gPick[k].seen = millis();
+      }
+      addr = d->getAddress().toString();
+    }
+    bool match;
+    if (R8_ADDRESS[0]) match = strcasecmp(addr.c_str(), R8_ADDRESS) == 0;                // pinned at build time
+    else if (!gSavedAddr.empty()) match = strcasecmp(addr.c_str(), gSavedAddr.c_str()) == 0;  // stay with the saved one
+    // None saved (first setup, or Menu > Detector > Find): only a detector in BT pairing mode. Its advertisement carries
+    // manufacturer data 0x01 in pairing mode and 0x00 otherwise (seen on R8, R8W, R4W), so a detector already paired
+    // and switched on nearby (e.g. the R8W) is not picked by mistake.
+    else match = nameMatches(name) && d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1);
     if (match && !gFoundAddr) {
       gFoundAddr = new NimBLEAddress(d->getAddress());
       gDetName = name;
@@ -181,7 +295,7 @@ class ClientCb : public NimBLEClientCallbacks {
 
 static void handleTelemetry(const std::string& s, bool fromNotify) {
   r8::Telemetry t;
-  bool ok = r8::parseTelemetry(s, t);
+  bool ok = ds1Now() ? ds1::parseTelemetry(s, t) : r8::parseTelemetry(s, t);
   static uint32_t n = 0;
   n++;
   if (n <= 5 || n % 30 == 0) Serial.printf("[tel] #%u %s%s\n", (unsigned)n, ok ? "" : "(UNPARSED) ", s.c_str());
@@ -201,7 +315,7 @@ static void handleAlerts(const std::string& s, bool fromNotify) {
     Serial.printf("[alert] %s%s\n", fromNotify ? "" : "(read) ", s.c_str());
   }
   r8::AlertSnapshot a;
-  if (!r8::parseAlerts(s, a)) {
+  if (!(ds1Now() ? ds1::parseAlerts(s, a) : r8::parseAlerts(s, a))) {
     // An unreadable slot is NOT "all clear". Show what we could read plus a generic ALERT for the rest; if
     // nothing in the packet looks active, keep the previous state.
     dg::C.alertBad++; dlog("[alert] unparsed: %.44s", s.c_str());
@@ -256,14 +370,17 @@ struct RelayChar {
   NimBLERemoteCharacteristic* rem;
 };
 enum { RC_TEL, RC_ALERT, RC_POI, RC_SET1, RC_SET2, RC_CMD, RC_RESP, RC_COUNT };
+// Every relay characteristic needs an encrypted link (READ_ENC / WRITE_ENC); encryption is only possible with a bond, and
+// new bonds only during pairing mode (relay_gate.c). Their CCCDs are protected the same way in relayInit().
+#define RP_DATA (NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::NOTIFY)
 static RelayChar rc[RC_COUNT] = {
-  {"6c290d2e-1c03-aca1-ab48-a9b908bae79e", false, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::NOTIFY, NimBLEUUID(), nullptr, nullptr},
-  {"6eb675ab-8bd1-1b9a-7444-621e52ec6823", false, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::NOTIFY, NimBLEUUID(), nullptr, nullptr},
-  {"15005991-b131-3396-014c-664c9867b917", false, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::NOTIFY, NimBLEUUID(), nullptr, nullptr},
-  {"2d86686a-53dc-25b3-0c4a-f0e10c8dee20", false, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::NOTIFY, NimBLEUUID(), nullptr, nullptr},
-  {"5a87b4ef-3bfa-76a8-e642-92933c31434f", false, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::NOTIFY, NimBLEUUID(), nullptr, nullptr},
-  {"2c86686a-53dc-25b3-0c4a-f0e10c8dee20", true,  NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE,                         NimBLEUUID(), nullptr, nullptr},
-  {"5987b4ef-3bfa-76a8-e642-92933c31434f", true,  NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY,                           NimBLEUUID(), nullptr, nullptr},
+  {"6c290d2e-1c03-aca1-ab48-a9b908bae79e", false, RP_DATA, NimBLEUUID(), nullptr, nullptr},
+  {"6eb675ab-8bd1-1b9a-7444-621e52ec6823", false, RP_DATA, NimBLEUUID(), nullptr, nullptr},
+  {"15005991-b131-3396-014c-664c9867b917", false, RP_DATA, NimBLEUUID(), nullptr, nullptr},
+  {"2d86686a-53dc-25b3-0c4a-f0e10c8dee20", false, RP_DATA, NimBLEUUID(), nullptr, nullptr},
+  {"5a87b4ef-3bfa-76a8-e642-92933c31434f", false, RP_DATA, NimBLEUUID(), nullptr, nullptr},
+  {"2c86686a-53dc-25b3-0c4a-f0e10c8dee20", true,  NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC, NimBLEUUID(), nullptr, nullptr},
+  {"5987b4ef-3bfa-76a8-e642-92933c31434f", true,  NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::NOTIFY,       NimBLEUUID(), nullptr, nullptr},
 };
 static const char* kCmdSvcUuid = "1842467c-7cbc-11e9-8f9e-2a86e4085a59";
 static const uint16_t kDevInfoUuid[4] = {0x2A24, 0x2A26, 0x2A28, 0x2A29};   // model, firmware, software, manufacturer
@@ -271,25 +388,198 @@ static NimBLECharacteristic* gDevInfo[4];
 static NimBLEServer* gSrv = nullptr;
 static bool gAdv = false;
 
-struct WriteMsg { uint8_t idx, len; uint8_t data[64]; };
+struct WriteMsg { uint8_t idx, len; uint8_t data[244]; };
 static QueueHandle_t gWriteQ = nullptr;
+static std::string gCache[RC_COUNT];            // the detector's current values; handed out per read (authorized links only)
+static SemaphoreHandle_t gCacheLock = nullptr;
+static void cacheSet(int i, const uint8_t* d, size_t n) {
+  if (gCacheLock) xSemaphoreTake(gCacheLock, portMAX_DELAY);
+  gCache[i].assign((const char*)d, n);
+  if (gCacheLock) xSemaphoreGive(gCacheLock);
+}
+static std::string cacheGet(int i) {
+  if (gCacheLock) xSemaphoreTake(gCacheLock, portMAX_DELAY);
+  std::string v = gCache[i];
+  if (gCacheLock) xSemaphoreGive(gCacheLock);
+  return v;
+}
+
+// ---- phone links: who may get data
+// A phone link is "authorized" once it is encrypted with a bond that existed before (a paired phone reconnecting) or
+// that was made during pairing mode. Only authorized links get notifications, reads and writes. Any other link is
+// disconnected: right away when it bonds outside pairing mode, otherwise after UNAUTH_GRACE_MS (time for a bonded phone
+// to switch on encryption), and when pairing mode closes.
+extern "C" {
+void relay_gate_set_callbacks(int (*allow)(uint16_t), void (*rejected)(uint16_t));
+int relay_gate_install(uint16_t conn_handle);
+int relay_gate_protect_cccd(uint16_t val_handle);
+}
+static const uint32_t UNAUTH_GRACE_MS = 10000;
+struct PhoneLink { bool used, auth; uint16_t h; uint32_t since, kickAt; uint8_t sub; ble_addr_t id; };
+static PhoneLink gLinks[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
+static portMUX_TYPE gLinkMux = portMUX_INITIALIZER_UNLOCKED;
+static const int MAX_BONDS_LIST = CONFIG_BT_NIMBLE_MAX_BONDS;
+static ble_addr_t gKnown[MAX_BONDS_LIST];      // bonds that existed before this connection (reconnects are fine)
+static int gKnownN = 0;
+static std::string gDetBonds;                   // detector addresses ("a,b,"), never evicted or forgotten (flash "r8relay"/"dets")
+
+static std::string addrStr(const ble_addr_t& a) { return NimBLEAddress(a).toString(); }
+static bool isDetectorAddr(const ble_addr_t& a) {
+  std::string s = addrStr(a);
+  if (!gSavedAddr.empty() && strcasecmp(s.c_str(), gSavedAddr.c_str()) == 0) return true;
+  return gDetBonds.find(s + ",") != std::string::npos;
+}
+static void detBondRemember(const std::string& addr) {   // the client linked to this detector: protect its bond
+  std::string a = addr;
+  for (auto& c : a) c = (char)tolower((unsigned char)c);
+  if (gDetBonds.find(a + ",") != std::string::npos) return;
+  gDetBonds += a + ",";
+  Preferences p;
+  if (p.begin("r8relay", false)) { p.putString("dets", gDetBonds.c_str()); p.end(); }
+}
+// Reloads the bond list (call from the BLE host task or before advertising starts) and counts the phone bonds.
+static void bondsRefresh() {
+  int n = 0;
+  ble_addr_t a[MAX_BONDS_LIST];
+  if (ble_store_util_bonded_peers(a, &n, MAX_BONDS_LIST) != 0) n = 0;
+  int phones = 0;
+  for (int i = 0; i < n; i++) if (!isDetectorAddr(a[i])) phones++;
+  memcpy(gKnown, a, sizeof(ble_addr_t) * n);
+  gKnownN = n;
+  gPhoneBonds = phones;
+}
+static bool wasKnown(const ble_addr_t& a) {
+  for (int i = 0; i < gKnownN; i++) if (ble_addr_cmp(&gKnown[i], &a) == 0) return true;
+  return false;
+}
+static PhoneLink* linkFind(uint16_t h) {
+  for (auto& l : gLinks) if (l.used && l.h == h) return &l;
+  return nullptr;
+}
+static bool linkAuthorized(uint16_t h) {
+  portENTER_CRITICAL(&gLinkMux);
+  PhoneLink* l = linkFind(h);
+  bool ok = l && l->auth;
+  portEXIT_CRITICAL(&gLinkMux);
+  return ok;
+}
+static int countAuth() { int n = 0; for (auto& l : gLinks) if (l.used && l.auth) n++; return n; }
+// Pairing Request gate (relay_gate.c): new bonds only in pairing mode.
+static int gateAllow(uint16_t) { return pairingActive() ? 1 : 0; }
+static void gateRejected(uint16_t h) {
+  portENTER_CRITICAL(&gLinkMux);
+  PhoneLink* l = linkFind(h);
+  if (l) l->kickAt = millis() + 600;               // let "pairing not supported" go out, then drop the link
+  portEXIT_CRITICAL(&gLinkMux);
+  dg::C.pairFail++;
+  dlog("[relay] pairing refused: display not in pairing mode");
+}
+// Too many phones: the oldest phone bond goes (never a detector's, never the phone that just paired).
+static void enforcePhoneLimit(const ble_addr_t* keep) {
+  int n = 0;
+  ble_addr_t a[MAX_BONDS_LIST];
+  if (ble_store_util_bonded_peers(a, &n, MAX_BONDS_LIST) != 0) return;
+  int phones = 0;
+  for (int i = 0; i < n; i++) if (!isDetectorAddr(a[i])) phones++;
+  for (int i = 0; i < n && phones > MAX_PHONE_BONDS; i++) {
+    if (isDetectorAddr(a[i]) || (keep && ble_addr_cmp(&a[i], keep) == 0)) continue;
+    dlog("[relay] phone limit %d: forgetting oldest phone %s", MAX_PHONE_BONDS, addrStr(a[i]).c_str());
+    ble_gap_unpair(&a[i]);
+    phones--;
+  }
+}
+// NimBLE asks for room when the bond store is full (default: delete the oldest bond, which could be the detector's).
+static int storeStatusCb(struct ble_store_status_event* ev, void*) {
+  int n = 0;
+  ble_addr_t a[MAX_BONDS_LIST];
+  if (ble_store_util_bonded_peers(a, &n, MAX_BONDS_LIST) == 0) {
+    for (int i = 0; i < n; i++) {
+      if (isDetectorAddr(a[i])) continue;
+      bool connected = false;
+      for (auto& l : gLinks) if (l.used && ble_addr_cmp(&l.id, &a[i]) == 0) connected = true;
+      if (connected) continue;
+      dlog("[relay] bond store full (event %d): forgetting oldest phone %s", ev ? ev->event_code : -1, addrStr(a[i]).c_str());
+      return ble_gap_unpair(&a[i]);
+    }
+  }
+  dlog("[relay] bond store full and no phone bond to remove: refused");
+  return BLE_HS_ESTORE_CAP;
+}
 
 class SrvCb : public NimBLEServerCallbacks {
-  void onConnect(NimBLEServer*, ble_gap_conn_desc*) override { gPhone = gPhone + 1; dg::C.phoneConnects++; dg::phoneUpMs = millis(); dlog("[relay] phone connected (n=%d, detector %s)", (int)gPhone, g.connected ? "up" : "down"); }
-  void onDisconnect(NimBLEServer*) override {
-    if (gPhone > 0) gPhone = gPhone - 1;
-    dg::C.phoneDrops++; dlog("[relay] phone disconnected after %us (detector %s)", (unsigned)((millis() - dg::phoneUpMs) / 1000), g.connected ? "up" : "down");
+  void onConnect(NimBLEServer* s, ble_gap_conn_desc* d) override {
+    portENTER_CRITICAL(&gLinkMux);
+    for (auto& l : gLinks) if (!l.used) { l = PhoneLink(); l.used = true; l.h = d->conn_handle; l.since = millis(); l.id = d->peer_id_addr; break; }
+    portEXIT_CRITICAL(&gLinkMux);
+    relay_gate_install(d->conn_handle);
+    dg::C.phoneConnects++; dg::phoneUpMs = millis();
+    dlog("[relay] phone link %u up (%s), waiting for encryption; pairing %s", d->conn_handle,
+         wasKnown(d->peer_id_addr) ? "bonded" : "not bonded yet", pairingActive() ? "OPEN" : "closed");
+    if (gAdv && s->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS - 1) NimBLEDevice::getAdvertising()->start();
+  }
+  void onDisconnect(NimBLEServer*, ble_gap_conn_desc* d) override {
+    bool wasAuth = false;
+    portENTER_CRITICAL(&gLinkMux);
+    PhoneLink* l = linkFind(d->conn_handle);
+    if (l) { wasAuth = l->auth; l->used = false; }
+    gPhone = countAuth();
+    portEXIT_CRITICAL(&gLinkMux);
+    if (wasAuth) dg::C.phoneDrops++;
+    dlog("[relay] phone link %u closed after %us (%s; detector %s)", d->conn_handle, (unsigned)((millis() - dg::phoneUpMs) / 1000),
+         wasAuth ? "paired phone" : "never authorized", g.connected ? "up" : "down");
     if (gAdv) NimBLEDevice::getAdvertising()->start();   // let it (or another phone) reconnect
+  }
+  void onAuthenticationComplete(ble_gap_conn_desc* d) override {
+    const bool enc = d->sec_state.encrypted, bonded = d->sec_state.bonded;
+    const bool known = wasKnown(d->peer_id_addr);
+    bool ok = false, newBond = false;
+    if (isDetectorAddr(d->peer_id_addr)) ok = false;                         // a "phone" claiming a detector's address
+    else if (enc && bonded && known) ok = true;                             // a paired phone reconnecting
+    else if (enc && bonded && pairingActive()) ok = newBond = true;         // pairing mode: new phone
+    portENTER_CRITICAL(&gLinkMux);
+    PhoneLink* l = linkFind(d->conn_handle);
+    if (l) { l->id = d->peer_id_addr; l->auth = ok; if (!ok) l->kickAt = millis(); }
+    gPhone = countAuth();
+    portEXIT_CRITICAL(&gLinkMux);
+    if (ok) {
+      dlog("[relay] phone %s %s: link %u encrypted, serving data", addrStr(d->peer_id_addr).c_str(), newBond ? "PAIRED" : "reconnected", d->conn_handle);
+      if (newBond) {
+        enforcePhoneLimit(&d->peer_id_addr);
+        bondsRefresh();
+        pairingClose("phone paired");
+      }
+    } else {
+      dlog("[relay] link %u refused (encrypted=%d bonded=%d known=%d pairing=%s)", d->conn_handle, enc, bonded, known, pairingActive() ? "open" : "closed");
+      if (bonded && !known) { ble_store_util_delete_peer(&d->peer_id_addr); }   // a bond made outside pairing mode: drop it
+    }
   }
 };
 class WriteCb : public NimBLECharacteristicCallbacks {
-  void onWrite(NimBLECharacteristic* c) override {
+  void onWrite(NimBLECharacteristic* c, ble_gap_conn_desc* d) override {
+    if (!linkAuthorized(d->conn_handle)) { dlog("[relay] write from unpaired link %u dropped", d->conn_handle); return; }
     for (int i = 0; i < RC_COUNT; i++) if (rc[i].srv == c) {
       std::string v = c->getValue();
       WriteMsg m; m.idx = (uint8_t)i; m.len = (uint8_t)(v.size() > sizeof m.data ? sizeof m.data : v.size());
       memcpy(m.data, v.data(), m.len);
       if (gWriteQ) xQueueSend(gWriteQ, &m, 0);
-      dlog("[relay] phone wrote %d: %.20s", i, v.c_str());
+      return;
+    }
+  }
+  // Reads only ever return data to an authorized link (encryption is required anyway; this is the second check).
+  void onRead(NimBLECharacteristic* c, ble_gap_conn_desc* d) override {
+    for (int i = 0; i < RC_COUNT; i++) if (rc[i].srv == c) {
+      std::string v;
+      if (linkAuthorized(d->conn_handle)) v = cacheGet(i);
+      c->setValue(v);
+      return;
+    }
+  }
+  void onSubscribe(NimBLECharacteristic* c, ble_gap_conn_desc* d, uint16_t sub) override {
+    for (int i = 0; i < RC_COUNT; i++) if (rc[i].srv == c) {
+      portENTER_CRITICAL(&gLinkMux);
+      PhoneLink* l = linkFind(d->conn_handle);
+      if (l) l->sub = sub ? (uint8_t)(l->sub | (1u << i)) : (uint8_t)(l->sub & ~(1u << i));
+      portEXIT_CRITICAL(&gLinkMux);
       return;
     }
   }
@@ -299,8 +589,7 @@ static WriteCb writeCb;
 
 // The detector's identity is remembered in flash, so after a power-up the relay can start advertising at once
 // (before the detector is even found) and the CYD can connect straight to the detector without scanning.
-static std::string gSavedAddr, gDevInfoVal[4];
-static uint8_t gSavedType = 0;
+static std::string gDevInfoVal[4];
 static std::string gAdvSig;
 
 static void identLoad() {
@@ -315,6 +604,8 @@ static void identLoad() {
   size_t n = p.getBytes("mfg", m, sizeof m);
   gDetMfg.assign((const char*)m, n > sizeof m ? 0 : n);
   p.end();
+  // A detector pinned at build time wins over the one remembered in flash.
+  if (R8_ADDRESS[0] && strcasecmp(gSavedAddr.c_str(), R8_ADDRESS) != 0) { gSavedAddr.clear(); gDetName.clear(); gDetMfg.clear(); }
 }
 static void identSave(const std::string& addr, uint8_t type) {
   Preferences p;
@@ -332,26 +623,52 @@ static void identSave(const std::string& addr, uint8_t type) {
   gSavedAddr = addr; gSavedType = type;
 }
 
+// The display advertises as "<model>@Display" (e.g. "R8W@Display"): different from the real detector ("R8W@xx"), so the
+// phone can still connect straight to the detector, but R/Tach only lists names whose part before '@' is a model it
+// knows, so the model has to stay in front.
+#ifndef RELAY_NAME
+#define RELAY_NAME "Display"
+#endif
+static char gNameSuffix[12] = "";
+static int gMfrTest = -1;
+static bool gNoScanRsp = false;     // "!advsr 0": no scan response (test: detectors send the name only in the advertisement)           // "!advmfr <0|1|-1>": force the advertised pairing byte (test)   // "!relayname <suffix>": test other relay names (not saved)
+static std::string relayName() {
+  std::string model = gDetName.substr(0, gDetName.find('@'));
+  if (strchr(gNameSuffix, '@')) return gNameSuffix;   // test: full name ("!relayname R8W@3D")
+  const char* suf = gNameSuffix[0] ? gNameSuffix : RELAY_NAME;
+  return model.empty() ? std::string("Uniden ") + suf : model + "@" + suf;
+}
+
+static void relayStop();
 static void relayAdvStart() {
-  std::string sig = gDetName + "|" + gDetMfg;
+  // Look like the detector: name in the advertisement itself (not only the scan response), and the manufacturer byte
+  // the detector uses for its own BT pairing mode (0x01) while phone pairing mode is on, 0x00 otherwise.
+  const bool pm = pairingActive();
+  std::string mfr = gDetMfg.size() == 1 ? std::string(1, pm ? '\x01' : '\x00') : gDetMfg;
+  if (gMfrTest >= 0) mfr = std::string(1, (char)gMfrTest);
+  std::string sig = gDetName + "|" + mfr + "|" + gNameSuffix + "|" + std::to_string(gMfrTest) + (gNoScanRsp ? "|nsr" : "");
   if (gAdv && sig == gAdvSig) return;      // already advertising the same identity
   gAdvSig = sig;
-  NimBLEDevice::setDeviceName(gDetName.empty() ? "R8W" : gDetName);
+  NimBLEDevice::setDeviceName(relayName());
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->stop();
   NimBLEAdvertisementData ad, sr;
   ad.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
-  if (!gDetMfg.empty() && gDetMfg.size() <= 24) ad.setManufacturerData(gDetMfg);
-  sr.setName(gDetName.empty() ? "R8W" : gDetName);
+  if (!mfr.empty() && mfr.size() <= 8) ad.setManufacturerData(mfr);
+  ad.setName(relayName());
+  sr.setName(relayName());
   adv->setAdvertisementData(ad);
-  adv->setScanResponseData(sr);
+  if (!gNoScanRsp) adv->setScanResponseData(sr);
+  adv->setScanResponse(!gNoScanRsp);
   gAdv = adv->start();
-  dlog("[relay] advertising as %.20s: %s", gDetName.c_str(), gAdv ? "ok" : "FAIL");
+  dlog("[relay] advertising as %.24s%s: %s", relayName().c_str(), pm ? " (pairing mode)" : "", gAdv ? "ok" : "FAIL");
 }
 
 static void relayInit() {
   gWriteQ = xQueueCreate(8, sizeof(WriteMsg));
+  gCacheLock = xSemaphoreCreateMutex();
   gSrv = NimBLEDevice::createServer();
+  gSrv->advertiseOnDisconnect(false);   // the relay decides when to advertise (only with a detector linked)
   gSrv->setCallbacks(&srvCb);
   NimBLEService* data = gSrv->createService(NimBLEUUID(r8::UUID_DATA_SERVICE));
   NimBLEService* cmd = gSrv->createService(NimBLEUUID(kCmdSvcUuid));
@@ -367,9 +684,30 @@ static void relayInit() {
   }
   data->start(); cmd->start(); di->start();
   gSrv->start();
+  int prot = 0;                                   // CCCDs of the notifying characteristics: encrypted links only
+  for (int i = 0; i < RC_COUNT; i++)
+    if (rc[i].props & NIMBLE_PROPERTY::NOTIFY) prot += relay_gate_protect_cccd(rc[i].srv->getHandle()) == 0;
+  relay_gate_set_callbacks(gateAllow, gateRejected);
+  ble_hs_cfg.store_status_cb = storeStatusCb;      // a full bond store never evicts a detector
   identLoad();
+  bool detsKnown = false;
+  {
+    Preferences p;
+    if (p.begin("r8relay", true)) { detsKnown = p.isKey("dets"); gDetBonds = p.getString("dets", "").c_str(); p.end(); }
+  }
+  if (!gSavedAddr.empty()) detBondRemember(gSavedAddr);
+  if (!detsKnown) {                               // first start with this firmware: keep every detector bond made before it
+    int n = 0;                                    // (Uniden detectors use static addresses starting e0:00:00:00)
+    ble_addr_t a[MAX_BONDS_LIST];
+    if (ble_store_util_bonded_peers(a, &n, MAX_BONDS_LIST) == 0)
+      for (int i = 0; i < n; i++) if (addrStr(a[i]).compare(0, 12, "e0:00:00:00:") == 0 || addrStr(a[i]).compare(0, 9, "e0:00:01:") == 0) detBondRemember(addrStr(a[i]));
+  }
+  bondsRefresh();
+  dlog("[relay] security: bonded+encrypted only, %d CCCDs protected; bonds: %d phone, %d total", prot, (int)gPhoneBonds, gKnownN);
+  if (gPhoneBonds == 0) pairingOpen(PAIR_BOOT_MS, "no phone paired yet");
   for (int i = 0; i < 4; i++) if (!gDevInfoVal[i].empty()) gDevInfo[i]->setValue(gDevInfoVal[i]);
-  if (!gDetName.empty()) relayAdvStart();   // known detector: be visible to the phone straight away
+  // Not advertised until the detector is linked: a phone that connects earlier reads empty settings (R/Tach reads them
+  // once, at connect) and shows them wrong. relayLinkUp starts advertising.
 }
 
 static void relayStop() {
@@ -380,35 +718,158 @@ static void relayStop() {
 
 // Detector link lost: drop the phones (so the app shows "not connected" instead of stale alerts) and clear cached
 // values, but keep advertising so the phone reconnects to the CYD by itself.
+static void relayForgetValues();
 static void relayLinkDown() {
-  for (int i = 0; i < RC_COUNT; i++) { rc[i].rem = nullptr; if (rc[i].srv && rc[i].props & NIMBLE_PROPERTY::READ) rc[i].srv->setValue(""); }
+  // Nothing queued for the old link may go out when the detector comes back (a lockout stored at the wrong place).
+  if (gWriteQ) xQueueReset(gWriteQ);
+  gCmdReq = false; gMuteReq = -1;
+  for (int i = 0; i < RC_COUNT; i++) { rc[i].rem = nullptr; if (rc[i].srv && rc[i].props & NIMBLE_PROPERTY::READ) { rc[i].srv->setValue(""); cacheSet(i, nullptr, 0); } }
   if (gSrv && gPhone > 0) { std::vector<uint16_t> ids = gSrv->getPeerDevices(); for (uint16_t id : ids) gSrv->disconnect(id); }
+  if (gAdv) { gAdv = false; gAdvSig.clear(); NimBLEDevice::getAdvertising()->stop(); dlog("[relay] detector gone: not advertising until it's back"); }
+  relayForgetValues();   // so the next link re-fills the phone-side values even if nothing changed
 }
 
-// Detector -> phone: cache the value (so reads work) and notify subscribers.
+// Detector -> phone: cache the value (reads hand it out to authorized links) and notify the authorized phones.
 static void relayPush(int idx, const uint8_t* d, size_t n) {
   if (!rc[idx].srv) return;
-  rc[idx].srv->setValue(d, n);
-  if (gPhone > 0) rc[idx].srv->notify();
+  cacheSet(idx, d, n);
+  if (gPhone <= 0 || !gSrv) return;
+  // R/Tach writes its CCCDs back to back and Android drops some ("prior command is not finished"), so telemetry is often
+  // never subscribed. The real detector evidently notifies anyway, so telemetry and alerts go to every authorized phone
+  // whether or not it subscribed; the rest only to authorized phones that subscribed. Unpaired links get nothing.
+  uint16_t to[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
+  int nt = 0;
+  portENTER_CRITICAL(&gLinkMux);
+  for (auto& l : gLinks) if (l.used && l.auth && (idx <= RC_ALERT || (l.sub & (1u << idx)))) to[nt++] = l.h;
+  portEXIT_CRITICAL(&gLinkMux);
+  for (int k = 0; k < nt; k++) {
+    os_mbuf* om = ble_hs_mbuf_from_flat(d, n);
+    if (om) ble_gattc_notify_custom(to[k], rc[idx].srv->getHandle(), om);
+  }
 }
+// Polled detectors (R8, R4, DS1) send no notifications, so values the display reads must be passed to the phone too
+// (as notifications, like a detector that notifies). Only when they change, to keep the phone link quiet.
+static std::string gPolledLast[2];   // cleared in relayLinkDown
+static void relayPolled(int idx, const std::string& v) {
+  std::string* last = gPolledLast;
+  if (idx < 0 || idx > 1 || v == last[idx]) return;
+  last[idx] = v;
+  relayPush(idx, (const uint8_t*)v.data(), v.size());
+}
+static uint32_t gRefreshAt = 0;   // when to re-read Settings/POI from the detector (0 = not pending)
 static void onRelayNotify(NimBLERemoteCharacteristic* r, uint8_t* d, size_t n, bool) {
-  if (r->getUUID().equals(rc[RC_RESP].id)) {                       // command response, e.g. RDrespACK
+  if (r->getUUID().equals(rc[RC_RESP].id)) {
+    Serial.printf("[resp] %.*s\n", (int)(n > 60 ? 60 : n), (const char*)d);                       // command response, e.g. RDrespACK
     gRespMs = millis();
     char b[24]; size_t k = n < sizeof b - 1 ? n : sizeof b - 1; memcpy(b, d, k); b[k] = 0;
     memcpy(gRespTxt, b, sizeof b);
     dlog("[cmd] response: %.20s", b);
   }
-  for (int i = RC_POI; i < RC_COUNT; i++) if (r->getUUID().equals(rc[i].id)) { relayPush(i, d, n); return; }
+  for (int i = RC_POI; i < RC_COUNT; i++) if (r->getUUID().equals(rc[i].id)) {
+    // R/Tach crashes on a settings value shorter than the full table,
+    // seen after a laser alert. Never pass a short settings notification on: log it and re-read the full value.
+    if ((i == RC_SET1 || i == RC_SET2) && n < 100) {
+      char hx[40]; size_t k = 0;
+      for (size_t j = 0; j < n && k + 3 < sizeof hx; j++) k += snprintf(hx + k, sizeof hx - k, "%02x", d[j]);
+      hx[k] = 0;
+      dlog("[relay] short SET%d notify (%uB %s) held back", i == RC_SET1 ? 1 : 2, (unsigned)n, hx);
+      gRefreshAt = millis() + 300;
+      return;
+    }
+    relayPush(i, d, n); return;
+  }
 }
 
 // Phone -> detector (queued by the server callback, sent from the BLE task).
+static std::string gStaticVal[RC_COUNT];
+static void relayForgetValues() { for (auto& v : gStaticVal) v.clear(); gPolledLast[0].clear(); gPolledLast[1].clear(); }
+static void relayLogBytes(const char* tag, int idx, const uint8_t* d, size_t n) {
+  static const char* const nm[] = {"TEL", "ALERT", "POI", "SET1", "SET2", "CMD", "RESP"};
+  char ln[80]; int k = snprintf(ln, sizeof ln, "%s %s len=%u ", tag, idx < RC_COUNT ? nm[idx] : "?", (unsigned)n);
+  for (size_t i = 0; i < n && k < 74; i++) ln[k++] = (d[i] >= 32 && d[i] < 127) ? (char)d[i] : '.';
+  ln[k] = 0; Serial.println(ln);
+  for (size_t j = 0; j < n; j += 16) {
+    k = snprintf(ln, sizeof ln, "%s   %03u:", tag, (unsigned)j);
+    for (size_t b = j; b < n && b < j + 16; b++) k += snprintf(ln + k, sizeof ln - k, "%02x", d[b]);
+    for (int w = 0; w < 40 && Serial.availableForWrite() < 64; w++) vTaskDelay(pdMS_TO_TICKS(5));
+    Serial.println(ln);
+  }
+}
+// Settings1 -> the parsed display settings the UI follows (colours, left box, idle display, speed unit).
+// The last Settings1 read is kept in flash ("r8cyd"/"set1") so the next power-up shows the detector's look at once.
+static void publishSettings(const std::string& v, bool save = true) {
+  r8::DetSettings d = r8::parseSettings1(v);
+  if (!d.valid) return;
+  { Guard gd; g.det = d; g.detSeq++; }
+  if (save && v.size() <= 256) {
+    Preferences p;
+    if (p.begin("r8cyd", false)) {
+      uint8_t old[256];
+      size_t n = p.getBytes("set1", old, sizeof old);
+      if (n != v.size() || memcmp(old, v.data(), n)) p.putBytes("set1", v.data(), v.size());
+      p.end();
+    }
+  }
+  dlog("[set] frame=%s idle=%s scan=%s left=%s %s %s", r8::BG_NAMES[d.bgColor], r8::DISPMODE_NAMES[d.displayMode],
+       d.scanIcon ? "on" : "off", r8::LEFT_NAMES[d.leftDisplay], d.kmh ? "kmh" : "mph", r8::CITY_NAMES[d.cityMode]);
+}
+// POI and settings never notify, so the phone would read stale/empty copies. Re-read them from the detector on link-up
+// and after each forwarded write, and print what changed (this is how the settings map is learnt).
+// Re-reading the detector's settings: the READ runs on the BLE task (the same task that polls the detector), never on
+// the UI loop. Two tasks reading from the detector at once hung the link on an R8 (which needs polling).
+static NimBLEClient* volatile gDetCl = nullptr;   // linked detector (BLE task); the UI loop may only disconnect it
+static volatile uint32_t gBleBeat = 0;            // BLE task heartbeat while linked
+static volatile bool gDetPolling = false;
+static volatile bool gTestStall = false;
+static volatile char gStage = 0;               // last BLE step started (watchdog log): S settings read, C/W write, a/A alert read, t tel read, D settings dump, L loop          // "!stall": block the BLE task 20 s (tests the watchdog)         // detector sends no notifications (R8): we read it once a second
+static volatile int gStatReq = 0;                 // 1 = Settings1 only, 2 = POI + Settings1 + Settings2
+static std::string gStatPend[RC_COUNT]; static bool gStatHave[RC_COUNT];
+static void bleReadStatics() {                    // BLE task
+  int r = gStatReq; if (!r) return; gStatReq = 0;
+  for (int i = RC_POI; i <= RC_SET2; i++) {
+    if (r == 1 && i != RC_SET1) continue;
+    if (!rc[i].rem || !rc[i].rem->canRead()) continue;
+    gStage = 'S'; std::string v = rc[i].rem->readValue();
+    if (v.empty()) continue;
+    Guard gd; gStatPend[i] = v; gStatHave[i] = true;
+  }
+}
+static void relayApplyStatics(bool showDiff);
+static void relayRefreshStatic(bool showDiff) {  // once, when the relay is set up (before the phone can read them)
+  gStatReq = 2; bleReadStatics(); relayApplyStatics(showDiff);
+}
+static void relayApplyStatics(bool showDiff) {   // UI loop
+  for (int i = RC_POI; i <= RC_SET2; i++) {
+    std::string v;
+    { Guard gd; if (!gStatHave[i]) continue; v.swap(gStatPend[i]); gStatHave[i] = false; }
+    if (!rc[i].srv) continue;
+    if (showDiff && !gStaticVal[i].empty() && v != gStaticVal[i]) {
+      const std::string& o = gStaticVal[i];
+      for (size_t b = 0; b < v.size() || b < o.size(); b++) {
+        int ov = b < o.size() ? (uint8_t)o[b] : -1, nv = b < v.size() ? (uint8_t)v[b] : -1;
+        if (ov != nv) dlog("[chg] %s byte %u: %02x -> %02x", i == RC_SET1 ? "SET1" : i == RC_SET2 ? "SET2" : "POI", (unsigned)b, ov & 0xff, nv & 0xff);
+      }
+    }
+    if (v == gStaticVal[i]) continue;                 // unchanged: no NVS write (this also runs every 20 s)
+    if (i == RC_SET1) publishSettings(v);
+    gStaticVal[i] = v;
+    rc[i].srv->setValue((const uint8_t*)v.data(), v.size());
+    cacheSet(i, (const uint8_t*)v.data(), v.size());
+    // A detector that doesn't notify (R8, R4, DS1): pass the change on as a notification, the way a notifying detector
+    // confirms a setting. Without it R/Tach keeps showing the old choice for multi-option settings.
+    if (showDiff && gDetPolling && ((i != RC_SET1 && i != RC_SET2) || v.size() >= 100)) {
+      relayPush(i, (const uint8_t*)v.data(), v.size());
+      dlog("[relay] %s changed: sent to the phone", i == RC_SET1 ? "SET1" : i == RC_SET2 ? "SET2" : "POI");
+    }
+  }
+}
 static void relayServiceWrites() {
 #if MUTE_BUTTON
   if (gMuteReq >= 0) {
     int on = gMuteReq; gMuteReq = -1;
     if (rc[RC_CMD].rem) {
       const char* c = on ? "BTreqMUTE:1" : "BTreqMUTE:0";
-      rc[RC_CMD].rem->writeValue((const uint8_t*)c, strlen(c), false);
+      gStage = 'C'; rc[RC_CMD].rem->writeValue((const uint8_t*)c, strlen(c), false);
       gCmdMs = millis();
       dlog("[cmd] sent %s", c);
     } else {
@@ -419,14 +880,28 @@ static void relayServiceWrites() {
 #if RELAY_FORWARD_WRITES
   WriteMsg m;
   while (gWriteQ && xQueueReceive(gWriteQ, &m, 0) == pdTRUE) {
-    if (m.idx < RC_COUNT && rc[m.idx].rem) { rc[m.idx].rem->writeValue(m.data, m.len, false); dg::C.writesFwd++; }
+    relayLogBytes("[wr]", m.idx, m.data, m.len);                   // every phone write, in full, for learning the protocol
+    gStage = 'W'; if (m.idx < RC_COUNT && rc[m.idx].rem) { rc[m.idx].rem->writeValue(m.data, m.len, false); dg::C.writesFwd++; gRefreshAt = millis() + 600; }
     else dlog("[relay] write %d dropped (no detector)", m.idx);
   }
+  // The detector doesn't announce changes made in its own menu, so re-read its settings every 2 s (colors, display
+  // mode, ...). Only changes are applied.
+  { static uint32_t tPer = 0;      // Settings1 only, every 2 s (one short read): menu changes show within ~2 s
+    // every 2 s, or 60 s on a detector we already poll once a second (an R8 stalls on frequent long reads)
+    if (rc[RC_SET1].rem && millis() - tPer > (gDetPolling ? 60000u : 2000u)) { tPer = millis(); if (!gStatReq) gStatReq = 1; } }
+  if (gRefreshAt && (int32_t)(millis() - gRefreshAt) >= 0) { gRefreshAt = 0; gStatReq = 2; }
+  relayApplyStatics(true);
 #endif
 }
 
 // After connecting to the detector: look up its characteristics, subscribe to the extra ones, copy device info.
 static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
+  if (ds1Now()) {            // DS1: same GATT layout, so the relay works the same way (for the Radenso app)
+    std::string mdl = gDetName.substr(0, gDetName.find('@'));
+    if (mdl.empty()) mdl = "DS1";
+    if (mdl.size() < sizeof gModelTxt) strlcpy(gModelTxt, mdl.c_str(), sizeof gModelTxt);
+    dlog("[ds1] DS1 linked (%s): relaying it as %s", gDetName.c_str(), relayName().c_str());
+  }
   NimBLERemoteService* cmdSvc = cl->getService(NimBLEUUID(kCmdSvcUuid));
   for (int i = 0; i < RC_COUNT; i++) {
     NimBLERemoteService* s = rc[i].cmdSvc ? cmdSvc : dataSvc;
@@ -441,9 +916,101 @@ static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
     NimBLERemoteCharacteristic* c = di->getCharacteristic(NimBLEUUID(kDevInfoUuid[i]));
     if (c && c->canRead()) { std::string v = c->readValue(); if (!v.empty()) { gDevInfo[i]->setValue(v); gDevInfoVal[i] = v; } }
   }
+  // Detector chosen by address ("!det") or found without a scan has no saved name: take the model from the firmware /
+  // software revision strings ("R8W/NA/NA/..." -> "R8W"; the Model Number characteristic only says "WBM0...") so the
+  // relay still advertises "<model>@Display", the form R/Tach lists.
+  if (gDetName.empty() || !(gDetName[0] == 'R' && gDetName.size() > 1 && isdigit((unsigned char)gDetName[1]))) {
+    for (int k = 1; k <= 2; k++) {
+      std::string mdl = gDevInfoVal[k].substr(0, gDevInfoVal[k].find_first_of("/@ "));
+      if (mdl.size() >= 2 && mdl.size() <= 6 && mdl[0] == 'R' && isdigit((unsigned char)mdl[1])) {
+        if (mdl != gDetName) dlog("[relay] detector model from firmware revision: %s", mdl.c_str());
+        gDetName = mdl;
+        break;
+      }
+    }
+  }
+  {
+    std::string mdl = gDetName.substr(0, gDetName.find('@'));
+    if (mdl.size() < sizeof gModelTxt) strlcpy(gModelTxt, mdl.c_str(), sizeof gModelTxt);
+  }
+  relayRefreshStatic(false);
   dlog("[relay] cmd=%d resp=%d set1=%d", rc[RC_CMD].rem != nullptr, rc[RC_RESP].rem != nullptr, rc[RC_SET1].rem != nullptr);
   identSave(cl->getPeerAddress().toString(), cl->getPeerAddress().getType());
+  detBondRemember(cl->getPeerAddress().toString());   // a detector's bond is never evicted or forgotten
+  // No phone paired yet: open the pairing window now that the display is visible (the boot window may have run out
+  // while the detector was still pairing).
+  if (gPhoneBonds == 0) pairingOpen(PAIR_BOOT_MS, "detector linked, no phone paired yet");
   relayAdvStart();
+}
+
+// Called from loop(): pairing-mode timeout, "Forget phones", and dropping links that never became authorized.
+static void relayPoll() {
+  static uint32_t last = 0;
+  if (millis() - last < 200) return;
+  last = millis();
+  if (gPairOn && !pairingActive()) pairingClose("timed out");
+  // Watchdog: if the BLE task is stuck in a read the detector never answers (seen on an R8), drop the link. Runs on the UI loop because the stuck BLE task can't check itself. Dropping
+  // that ends the read and the normal reconnect follows.
+  { NimBLEClient* c = gDetCl; static uint32_t tKick = 0;
+    uint32_t beat = gBleBeat;
+    if (c && beat && (int32_t)(millis() - beat) > 20000 && millis() - tKick > 30000) {
+      static int kicks = 0;
+      if (tKick && millis() - tKick < 40000 && ++kicks >= 1) {
+        // Disconnecting didn't free the BLE task (seen on R4 and R8: stuck for 10+ min). Restart; it's back in ~5 s.
+        dlog("[ble] still stuck at step %c after disconnect: restarting", gStage ? gStage : '?'); delay(300); ESP.restart(); }
+      if (!tKick || millis() - tKick >= 40000) kicks = 0;
+      tKick = millis(); dlog("[ble] detector stopped answering for 20 s (step %c): reconnecting", gStage ? gStage : '?'); c->disconnect(); } }
+  { static bool lastPm = false; static char lastSuf[12] = "";   // pairing mode / test name changed: re-advertise
+    static int lastMfr = -1;
+    if (gAdv && (pairingActive() != lastPm || strcmp(lastSuf, gNameSuffix) || lastMfr != gMfrTest)) {
+      lastPm = pairingActive(); strlcpy(lastSuf, gNameSuffix, sizeof lastSuf); lastMfr = gMfrTest; relayAdvStart(); } }
+  if (gFindDetReq) {
+    // Forget which detector to use (its bond is kept, so switching back is quick) and restart: with nothing saved, the
+    // scan links to the first Uniden detector it finds. A detector the display has never paired with must be in BT
+    // pairing mode for the first link.
+    gFindDetReq = false;
+    Preferences p;
+    if (p.begin("r8relay", false)) { p.remove("addr"); p.remove("atype"); p.remove("name"); p.end(); }
+    dlog("[ble] saved detector cleared: restarting to find a detector");
+    delay(150);
+    ESP.restart();
+  }
+  if (gForgetReq) {
+    gForgetReq = false;
+    int n = 0, gone = 0;
+    ble_addr_t a[MAX_BONDS_LIST];
+    if (ble_store_util_bonded_peers(a, &n, MAX_BONDS_LIST) == 0)
+      for (int i = 0; i < n; i++) if (!isDetectorAddr(a[i])) { ble_gap_unpair(&a[i]); gone++; }   // also drops its link
+    bondsRefresh();
+    dlog("[relay] forgot %d phone(s); %d bond(s) kept (detector)", gone, gKnownN);
+  }
+  uint16_t kick[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
+  int nk = 0;
+  const bool open = pairingActive();
+  portENTER_CRITICAL(&gLinkMux);
+  for (auto& l : gLinks) {
+    if (!l.used || l.auth) continue;
+    const bool late = !open && millis() - l.since > UNAUTH_GRACE_MS;
+    const bool kicked = l.kickAt && (int32_t)(millis() - l.kickAt) >= 0;
+    if ((late || kicked) && nk < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) { kick[nk++] = l.h; l.kickAt = millis() + 3000; l.since = millis(); }
+  }
+  portEXIT_CRITICAL(&gLinkMux);
+  for (int k = 0; k < nk; k++) {
+    dlog("[relay] dropping link %u: not a paired phone", kick[k]);
+    ble_gap_terminate(kick[k], BLE_ERR_AUTH_FAIL);
+  }
+}
+static void relayPrintBonds() {
+  int n = 0;
+  ble_addr_t a[MAX_BONDS_LIST];
+  if (ble_store_util_bonded_peers(a, &n, MAX_BONDS_LIST) != 0) n = 0;
+  Serial.printf("@BONDS %d (max %d) phones %d pairing %s %ds\n", n, MAX_BONDS_LIST, (int)gPhoneBonds, pairingActive() ? "open" : "closed", pairingSecsLeft());
+  for (int i = 0; i < n; i++) Serial.printf("@BOND %s type %d %s\n", addrStr(a[i]).c_str(), a[i].type, isDetectorAddr(a[i]) ? "detector" : "phone");
+  portENTER_CRITICAL(&gLinkMux);
+  PhoneLink ls[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
+  memcpy(ls, gLinks, sizeof ls);
+  portEXIT_CRITICAL(&gLinkMux);
+  for (auto& l : ls) if (l.used) Serial.printf("@LINK %u %s auth=%d up %lus\n", l.h, addrStr(l.id).c_str(), l.auth, (unsigned long)((millis() - l.since) / 1000));
 }
 #endif  // RELAY
 
@@ -451,6 +1018,21 @@ static void bleTask(void*) {
   static ScanCb scanCb;
   static ClientCb clientCb;
   NimBLEDevice::init("r8-cyd");
+#if DETECTOR_STYLE_ADDR
+  // Use a detector-style random static address (e0:00:01:xx:xx:xx, from this chip's MAC) instead of the chip's public
+  // address. The DS1 phone app only lists devices with that prefix. Changing this re-pairs everything once.
+  int addrRc = -1;
+  { uint8_t mac[6]; esp_read_mac(mac, ESP_MAC_BT);
+    uint8_t rnd[6] = {mac[5], mac[4], mac[3], 0x01, 0x00, 0xe0};     // little-endian: e0:00:01:<mac[3]>:<mac[4]>:<mac[5]>
+    int rc = ble_hs_id_set_rnd(rnd); addrRc = rc;
+    if (rc == 0) NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RANDOM);
+    dlog("[ble] own address e0:00:01:%02x:%02x:%02x (random static): %s", mac[3], mac[4], mac[5], rc == 0 ? "ok" : "FAILED"); }
+  { Preferences p;                                // first boot with the new address: old bonds can't work, drop them once
+    if (p.begin("r8relay", false)) {
+      if (addrRc == 0 && p.getUChar("addrv", 0) != 1) { int n = NimBLEDevice::getNumBonds(); NimBLEDevice::deleteAllBonds(); p.putUChar("addrv", 1);
+        p.remove("dets"); dlog("[ble] new address: removed %d old pairings (detectors and phones pair again once)", n); }
+      p.end(); } }
+#endif
   NimBLEDevice::setPower(ESP_PWR_LVL_P9);
   NimBLEDevice::setSecurityAuth(true, false, true);          // bonding, no MITM, secure connections
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT); // "just works" pairing
@@ -474,16 +1056,27 @@ static void bleTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(300)); continue;
     }
 #if RELAY
-    if (!gAdv && !gDetName.empty()) relayAdvStart();                    // link switched back on
+    // (advertising restarts when the detector links again)
 #endif
 
     static bool useDirect = true;
+    static uint32_t waitLogMs = 0, waitSince = 0;
+    if (gPickGo) {                                   // picker: switch detector, no restart
+      gPickGo = false;
+      gSavedAddr = gPickAddr; gSavedType = gPickType;
+      gDetName = gPickName;
+      { std::string m = gDetName.substr(0, gDetName.find('@')); if (m.size() < sizeof gModelTxt) strlcpy(gModelTxt, m.c_str(), sizeof gModelTxt); }
+      { Preferences p; if (p.begin("r8relay", false)) { p.putString("addr", gPickAddr); p.putUChar("atype", gPickType); p.putString("name", gPickName); p.end(); } }
+      dlog("[ble] detector picked: %s %s", gPickName, gPickAddr);
+      useDirect = true; waitLogMs = waitSince = 0; gPairBackoffMs = 0;
+    }
+    if (gPickOpen && gPickState != 1) { scan->setWindow(97); scan->start(2, false); scan->setWindow(37); scan->clearResults(); }   // fill the picker list
     bool direct = false;
 #if RELAY
     if (useDirect && !gSavedAddr.empty()) {          // known detector: connect straight away, no scan
       gFoundAddr = new NimBLEAddress(gSavedAddr, gSavedType);
       direct = true;
-      dlog("[ble] connecting to saved detector");
+      if (!waitSince) dlog("[ble] connecting to saved detector %s", gSavedAddr.c_str());
     }
 #endif
     if (!direct) {
@@ -491,7 +1084,16 @@ static void bleTask(void*) {
       scan->start(6, false);            // blocks up to 6 s, or until the callback stops it
       scan->clearResults();
     }
-    if (!gFoundAddr) { vTaskDelay(pdMS_TO_TICKS(500)); useDirect = true; continue; }
+    if (!gFoundAddr) {
+      // A saved detector that isn't answering (busy with a phone, switched off, out of range): keep retrying it,
+      // never adopt another detector. "!det <addr>" picks a different one.
+      if (!gSavedAddr.empty() && (!waitLogMs || millis() - waitLogMs >= 60000)) {
+        if (!waitSince) waitSince = millis();
+        waitLogMs = millis();
+        dlog("[ble] waiting for saved detector %s (%us)", gSavedAddr.c_str(), (unsigned)((millis() - waitSince) / 1000));
+      }
+      vTaskDelay(pdMS_TO_TICKS(500)); useDirect = true; continue;
+    }
     if (!gLinkEnabled) continue;
 
     NimBLEClient* cl = NimBLEDevice::createClient();
@@ -505,6 +1107,8 @@ static void bleTask(void*) {
       continue;
     }
     useDirect = true;
+    waitLogMs = waitSince = 0;
+    gDs1Probe = false;
     if (!gLinkEnabled) {                 // switched off while connecting: let go immediately
       cl->disconnect();
       NimBLEDevice::deleteClient(cl);
@@ -515,19 +1119,35 @@ static void bleTask(void*) {
     dlog("[ble] pairing...");
     bool paired = cl->secureConnection();
     if (!paired) dg::C.pairFail++;
-    dlog("[ble] pair: %s", paired ? "ok" : "FAILED");
-    if (!cl->isConnected()) {
-      dlog("[ble] dropped during pairing");
+    dlog("[ble] pair: %s (err %d)", paired ? "ok" : "FAILED", paired ? 0 : cl->getLastError());
+    if (!paired) vTaskDelay(pdMS_TO_TICKS(150));  // let the detector's disconnect land before checking
+    if (!paired || !cl->isConnected()) {
+      if (cl->isConnected()) cl->disconnect();
+      // The R8W answers a refused pairing with SMP "repeated attempts" (err 0x509) if we retry every few seconds, so
+      // back off (10 s, doubling, max 60 s). Pairing mode on the detector: MENU > BT Pairing > MENU.
+      gPairBackoffMs = gPairBackoffMs ? (gPairBackoffMs * 2 > 60000 ? 60000 : gPairBackoffMs * 2) : 10000;
+      if (gPickState == 1 || gPickState == 3) { gPickState = 3; gPairBackoffMs = 10000; }
+      dlog("[ble] dropped during pairing; retry in %us (is the detector in BT Pairing mode?)", (unsigned)(gPairBackoffMs / 1000));
       NimBLEDevice::deleteClient(cl);
-      vTaskDelay(pdMS_TO_TICKS(2000));
+      for (uint32_t w = 0; w < gPairBackoffMs && !gPickGo; w += 100) vTaskDelay(pdMS_TO_TICKS(100));   // a pick ends the wait
       continue;
     }
+    gPairBackoffMs = 0;
     vTaskDelay(pdMS_TO_TICKS(500));
 
+#if DETECTOR_DS1
+    if (gDetName.empty()) {   // saved/pinned by address, no name: the DS1's firmware string (Device Information, 0x2A28) starts with "DS1"
+      NimBLERemoteService* di = cl->getService(NimBLEUUID((uint16_t)0x180A));
+      NimBLERemoteCharacteristic* vc = di ? di->getCharacteristic(NimBLEUUID((uint16_t)0x2A28)) : nullptr;
+      if (vc && vc->canRead() && ds1::versionIsDs1(std::string(vc->readValue()))) { gDs1Probe = true; dlog("[ds1] firmware string says DS1"); }
+    }
+#endif
+    const bool ds1 = ds1Now();
     NimBLERemoteService* svc = cl->getService(r8::UUID_DATA_SERVICE);
     NimBLERemoteCharacteristic* tc = svc ? svc->getCharacteristic(r8::UUID_TELEMETRY) : nullptr;
     NimBLERemoteCharacteristic* ac = svc ? svc->getCharacteristic(r8::UUID_ALERTS) : nullptr;
-    if (!tc || !ac || !tc->canNotify() || !ac->canNotify()) {
+    // DS1: telemetry may not notify (then it is read once a second)
+    if (!tc || !ac || !ac->canNotify() || (!ds1 && !tc->canNotify())) {
       dlog("[ble] data svc/chars missing: svc=%d t=%d a=%d", svc!=nullptr, tc!=nullptr, ac!=nullptr);
       cl->disconnect();
       NimBLEDevice::deleteClient(cl);
@@ -536,7 +1156,7 @@ static void bleTask(void*) {
     }
     dlog("[ble] T: read=%d notif=%d ind=%d", tc->canRead(), tc->canNotify(), tc->canIndicate());
     dlog("[ble] A: read=%d notif=%d ind=%d", ac->canRead(), ac->canNotify(), ac->canIndicate());
-    bool okT = tc->subscribe(true, onTelemetry);
+    bool okT = (ds1 && !tc->canNotify()) ? true : tc->subscribe(true, onTelemetry);
     bool okA = ac->subscribe(true, onAlerts);
     dlog("[ble] subscribe T=%s A=%s", okT ? "ok" : "FAIL", okA ? "ok" : "FAIL");
     if (!okT || !okA) {
@@ -545,7 +1165,7 @@ static void bleTask(void*) {
       NimBLEDevice::setSecurityAuth(true, false, true);
       NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
       dlog("[ble] pair: %s", cl->secureConnection() ? "ok" : "FAILED");
-      okT = tc->subscribe(true, onTelemetry);
+      okT = (ds1 && !tc->canNotify()) ? true : tc->subscribe(true, onTelemetry);
       okA = ac->subscribe(true, onAlerts);
       dlog("[ble] resub T=%s A=%s", okT ? "ok" : "FAIL", okA ? "ok" : "FAIL");
     }
@@ -563,6 +1183,7 @@ static void bleTask(void*) {
     setLink(true);
     dg::C.detConnects++; dg::linkUpMs = millis();
     dlog("[ble] detector link UP (#%u)", (unsigned)dg::C.detConnects);
+    if (gPickState == 1 || gPickState == 3) gPickState = 2;
 #if RELAY
     relayLinkUp(cl, svc);
 #endif
@@ -570,15 +1191,72 @@ static void bleTask(void*) {
     // If no notification arrives within 4 s, fall back to reading the values once a second.
     uint32_t tLink = millis(), tPoll = 0;
     bool polling = false;
+    gBleBeat = millis(); gDetCl = cl; gDetPolling = false;
     while (cl->isConnected() && gLinkEnabled) {
       vTaskDelay(pdMS_TO_TICKS(50));
+      gBleBeat = millis(); gStage = 'L';
+      if (TEST_HOOKS && gTestStall) { gTestStall = false; dlog("[ble] test stall 20 s"); vTaskDelay(pdMS_TO_TICKS(20000)); }
+      if (gPickGo) { dlog("[ble] switching detector"); cl->disconnect(); break; }
+      { static uint32_t tPick = 0;                   // picker open: scan 3 s every 8 s so other detectors show up
+        if (gPickOpen && millis() - tPick > 6000) { tPick = millis(); scan->setWindow(97); scan->start(2, false); scan->setWindow(37); scan->clearResults(); gBleBeat = millis(); } }
 #if RELAY
       relayServiceWrites();
 #endif
+      if (gCmdReq) {
+        char cmd[sizeof gCmdTxt];                 // copy first: the UI / USB may queue the next command once the flag clears
+        strlcpy(cmd, (const char*)gCmdTxt, sizeof cmd);
+        gCmdReq = false;
+        NimBLERemoteService* cs = cl->getService(NimBLEUUID("1842467c-7cbc-11e9-8f9e-2a86e4085a59"));
+        NimBLERemoteCharacteristic* cc = cs ? cs->getCharacteristic(NimBLEUUID("2c86686a-53dc-25b3-0c4a-f0e10c8dee20")) : nullptr;
+        if (cc) { cc->writeValue((const uint8_t*)cmd, strlen(cmd), false); Serial.printf("[cmd] sent %s\n", cmd); }
+        else Serial.println("[cmd] no command characteristic");
+#if RELAY
+        gRefreshAt = millis() + 800;     // re-read settings and print what changed
+#endif
+      }
+#if DRIVE_LOG
+      // Drive log: save a full settings dump ~10 s after each detector link-up (to map a new detector's settings).
+      static uint32_t tSetDump = 0, dumpedFor = 0;
+      // Off: this dump's GATT lookups hung the link on a DS1 and an R8 (seen live). "!settings" still dumps on request.
+      dumpedFor = tLink;
+      if (dumpedFor != tLink) { if (!tSetDump) tSetDump = millis() + 10000; if ((int32_t)(millis() - tSetDump) >= 0) { gSetReq = true; dumpedFor = tLink; tSetDump = 0; } }
+#endif
+      if (gSetReq) {
+        gSetReq = false;
+        static const char* const su[] = {"2d86686a-53dc-25b3-0c4a-f0e10c8dee20", "5a87b4ef-3bfa-76a8-e642-92933c31434f",
+                                          "6c290d2e-1c03-aca1-ab48-a9b908bae79e", "6eb675ab-8bd1-1b9a-7444-621e52ec6823",
+                                          "15005991-b131-3396-014c-664c9867b917"};
+        for (int i = 0; i < 5; i++) {
+          gStage = 'G'; NimBLERemoteCharacteristic* ch = svc->getCharacteristic(su[i]);
+          if (!ch) { Serial.printf("[set] %d missing\n", i); continue; }
+          gStage = 'D'; NimBLERemoteDescriptor* ds = ch->getDescriptor(NimBLEUUID((uint16_t)0x2901));
+          std::string nm = ds ? std::string(ds->readValue()) : std::string("?");
+          std::string v = (i < 2) ? std::string(ch->readValue()) : std::string();
+          for (int w = 0; w < 40 && Serial.availableForWrite() < 128; w++) vTaskDelay(pdMS_TO_TICKS(5));
+          Serial.printf("[set] %d %.8s name=\"%s\" len=%u\n", i, su[i], nm.c_str(), (unsigned)v.size());
+#if DRIVE_LOG
+          { char h[96]; snprintf(h, sizeof h, "[set] %d %.8s name=\"%.20s\" len=%u", i, su[i], nm.c_str(), (unsigned)v.size()); dg::dlAppend('S', h); }
+#endif
+          for (size_t j = 0; j < v.size(); j += 16) {          // 16 bytes per line, flushed: USB CDC drops bytes on long bursts
+            char ln[64]; int k = snprintf(ln, sizeof ln, "[set] %d %03u:", i, (unsigned)j);
+            for (size_t b = j; b < v.size() && b < j + 16; b++) k += snprintf(ln + k, sizeof ln - k, "%02x", (uint8_t)v[b]);
+            // Tx timeout is 0 on the T4-S3 (never stall without a PC), so wait for buffer room ourselves.
+            for (int w = 0; w < 40 && Serial.availableForWrite() < 64; w++) vTaskDelay(pdMS_TO_TICKS(5));
+            Serial.println(ln); vTaskDelay(pdMS_TO_TICKS(40));
+#if DRIVE_LOG
+            dg::dlAppend('S', ln);
+#endif
+          }
+        }
+      }
+#if RELAY
+      bleReadStatics();
+#endif
+      if (gScanReq) { gScanReq = false; Serial.println("[ble] scan while linked"); scan->start(6, false); scan->clearResults(); }
       uint32_t notified;
       { Guard gd; notified = g.notifyCount; }
       if (!polling && notified == 0 && millis() - tLink > 4000) {
-        polling = true;
+        polling = true; gDetPolling = true;
         dlog("[ble] no notifications in 4s; polling");
       }
       // Alerts are only notified when they change. Re-read them every 2 s so a missed "all clear" can't leave a stale
@@ -586,15 +1264,24 @@ static void bleTask(void*) {
       static uint32_t tSync = 0;
       if (!polling && millis() - tSync >= 2000) {
         tSync = millis();
-        if (ac->canRead()) { std::string v = ac->readValue(); if (!v.empty()) handleAlerts(v, false); }
+        gStage = 'a'; if (ac->canRead()) { std::string v = ac->readValue(); if (!v.empty()) handleAlerts(v, false); }
       }
       if (polling && millis() - tPoll >= 1000) {
         tPoll = millis();
         static uint32_t pn = 0;
-        if (tc->canRead()) { std::string v = tc->readValue(); if ((pn++ % 5) == 0) dlog("[poll] tel %uB", (unsigned)v.size()); if (!v.empty()) handleTelemetry(v, false); }
-        if (ac->canRead()) { std::string v = ac->readValue(); if (!v.empty()) handleAlerts(v, false); }
+        gStage = 't'; if (tc->canRead()) { std::string v = tc->readValue(); if ((pn++ % 5) == 0) dlog("[poll] tel %uB", (unsigned)v.size()); if (!v.empty()) { handleTelemetry(v, false);
+#if RELAY
+          relayPolled(0, v);
+#endif
+        } }
+        gStage = 'A'; if (ac->canRead()) { std::string v = ac->readValue(); if (!v.empty()) { handleAlerts(v, false);
+#if RELAY
+          relayPolled(1, v);
+#endif
+        } }
       }
     }
+    gDetCl = nullptr;
 #if RELAY
     relayLinkDown();
 #endif
@@ -613,17 +1300,43 @@ static void bleTask(void*) {
 
 #endif  // !DEMO_MODE
 
+// ------------------------------------------------------------------ phone pairing mode
+static void pairingOpen(uint32_t ms, const char* why) {
+  gPairUntil = millis() + ms;
+  gPairOn = true;
+  dlog("[pair] pairing mode ON for %us (%s)", (unsigned)(ms / 1000), why);
+}
+static void pairingClose(const char* why) {
+  if (!gPairOn) return;
+  gPairOn = false;
+  dlog("[pair] pairing mode OFF (%s)", why);
+}
+
 // ------------------------------------------------------------------ demo feed
 #if DEMO_MODE
+// Settings1 as read from an R8W (first 80 bytes, frame colour set to Red), so the demo
+// shows the same colours and idle display as the real detector.
+static const char* const kDemoSet1 =
+    "010204040732ff010100013c00000100" "0101010101ffffffffffffff00010100" "010001ffff0102000100010101000100"
+    "01000100010500040000010000000000" "01000100000001050608020003ff0201";
+static void demoSettings() {
+  std::string v;
+  for (const char* h = kDemoSet1; h[0] && h[1]; h += 2) { char b[3] = {h[0], h[1], 0}; v.push_back((char)strtoul(b, nullptr, 16)); }
+  r8::DetSettings d = r8::parseSettings1(v);
+  d.laserGunId = true;                   // the detector's "Laser Gun ID" setting: on, so laser alerts name the gun
+  Guard gd; g.det = d; g.detSeq++;
+}
 // Generates the same text the detector sends and runs it through the real parser.
+static int gDemoPin = -1;                // "!demo <second>": hold the demo at one moment (screenshots); -1 = run
+static char gDemoAlert[160] = "";        // "!alert <raw>": show this exact alert packet (demo build); "!alert" clears
 static void demoFeed() {
   static uint32_t last = 0;
   if (millis() - last < 250) return;
   last = millis();
   if (!gLinkEnabled) return;             // menu "Radar link: OFF" pauses the demo feed too
 
-  uint32_t t = (millis() / 1000) % 56;
-  int speed = 55 + (int)(t % 7);
+  uint32_t t = gDemoPin >= 0 ? (uint32_t)gDemoPin : (millis() / 1000) % 56;
+  int speed = gShot ? 62 : 55 + (int)(t % 7);
   char poi[40] = "0";
   char al[160] = "0&0&0&0";
 
@@ -634,13 +1347,14 @@ static void demoFeed() {
   } else if (t < 20) {
     snprintf(al, sizeof al, "1,00,KA,%d,50,34.7000,S,1&0&0&0", 2 + (int)(t - 14));
   } else if (t < 26) {
-    snprintf(al, sizeof al, "1,00,X,%d,30,10.5250,R,1&0&0&0", 8 - (int)(t - 20));
+    snprintf(al, sizeof al, "1,00,X,%d,30,10.5250,R,3&0&0&0", 8 - (int)(t - 20));   // in mute memory: UNLOCK
   } else if (t < 34) {
     snprintf(poi, sizeof poi, "SPEEDCAM,%d,45", 1500 - (int)(t - 26) * 180);
   } else if (t < 40) {
-    snprintf(al, sizeof al, "1,00,LASER,8,90,5,F,1&0&0&0");
+    snprintf(al, sizeof al, "1,01,LASER,8,0,1,0,1&0&0&0");      // as a real R8W sends it (laser test)
   } else if (t < 48) {
-    snprintf(al, sizeof al, "1,00,K,3,40,24.1500,F,2&1,00,KA,%d,60,34.7000,S,1&0&0", 4 + (int)(t - 40) % 4);
+    snprintf(al, sizeof al, "1,00,K,3,40,24.1500,F,2&1,00,KA,%d,60,34.7000,S,1&1,00,X,2,20,10.5250,R,1&1,00,K,1,12,24.1990,F,1",
+             4 + (int)(t - 40) % 4);
   }
 
   char tel[120];
@@ -649,6 +1363,7 @@ static void demoFeed() {
   r8::Telemetry tt;
   r8::AlertSnapshot aa;
   bool okT = r8::parseTelemetry(tel, tt);
+  if (gDemoAlert[0]) strlcpy(al, gDemoAlert, sizeof al);
   bool okA = r8::parseAlerts(al, aa);
   Guard gd;
   g.connected = true;
@@ -657,7 +1372,8 @@ static void demoFeed() {
 }
 #endif
 
-// ------------------------------------------------------------------ drawing
+// ------------------------------------------------------------------ drawing (CYD; the T4-S3 UI is in t4s3_ui.h)
+#if !T4S3
 struct FontOpt { uint8_t font; uint8_t size; };
 
 // Picks the first option whose width fits maxW (or the last), then draws.
@@ -687,6 +1403,7 @@ static uint16_t segColor(int i) {
   return C_RED;
 }
 
+#endif  // !T4S3
 // Regions (320x240 landscape):
 //   speed box  x 4..102     arrow x 104..158     right panel x 160..318
 //   status strip y 196..239
@@ -701,6 +1418,7 @@ static const char* const IB_NAME[IB_N] = {"Speed", "Voltage", "Compass", "Dodge"
 static const int IB_BASIC = IB_LOGO1;      // Info box list rows that are picked directly (Speed, Voltage, Compass); logos live in Car brands
 static int gInfo = IB_SPEED;
 
+#if !T4S3
 static void drawBoxFrame(bool alert) {
   tft.fillRect(0, 4, 104, 188, C_BG);
   uint16_t col = alert ? C_RED : C_DIMGRN;
@@ -800,7 +1518,7 @@ static void drawInfo(int type, bool alert, bool hasSpeed, int speed, bool hasVol
     case IB_LOGO1:
     case IB_LOGO2:   drawLogo(type); break;
     default:
-      if (hasSpeed) snprintf(buf, sizeof buf, "%d", speed); else strcpy(buf, "--");
+      if (hasSpeed) snprintf(buf, sizeof buf, "%d", speed); else strcpy(buf, "---");
       drawBoxNumber(buf, "mph");
   }
 }
@@ -898,6 +1616,8 @@ static void drawMuteButton(bool muted) {
   tft.drawString(muted ? "UNMUTE" : "MUTE", x + w / 2, y + h / 2);
 }
 
+#endif  // !T4S3
+
 // ------------------------------------------------------------------ view model
 enum Mode : uint8_t { M_SEARCH, M_NODATA, M_IDLE, M_CAM, M_ALERT };
 
@@ -977,10 +1697,12 @@ static int layoutRotation() {
 static bool menuFlipped() { return gLayout == LY_FLIP || gLayout == LY_HUDFLIP; }
 static int menuRotation() { return menuFlipped() ? FLIP_ROT : TFT_ROT; }
 
+#if !T4S3
 static void applyOrientation() {
   tft.setRotation(layoutRotation());
   needFull = true;                       // repaint everything in the new orientation
 }
+#endif
 
 // ------------------------------------------------------------------ brightness
 static const uint8_t BR_PCT[] = {5, 15, 30, 50, 75, 100};
@@ -1008,10 +1730,13 @@ static int arrowGroup(const std::string& bandIn) {
   return AB_X;
 }
 static int gBright = BR_N - 1;           // index into BR_PCT; default 100%
+#if T4S3
+static int gBrightPct = 100;             // T4-S3: menu slider, 5..100 % (Preferences "bpct")
+#endif
 
 static void applyBrightness() {
 #if T4S3
-  tft.setBacklight((uint8_t)((uint32_t)BR_PCT[gBright] * 255 / 100));
+  t4::setBrightness((uint8_t)((uint32_t)gBrightPct * 255 / 100));
 #else
   ledcWrite(BL_CH, (uint32_t)BR_PCT[gBright] * 255 / 100);
 #endif
@@ -1028,7 +1753,8 @@ static void setLinkEnabled(bool on) {
   Serial.printf("[link] radar link %s\n", on ? "ON" : "OFF");
 }
 
-// ------------------------------------------------------------------ touch calibration
+// ------------------------------------------------------------------ touch calibration (CYD only)
+#if !T4S3
 // Menu > "Calibrate touch": tap four crosshairs; the measured mapping is stored in flash and shared
 // with every build of this project. BOOT button cancels. Drawn in the normal orientation.
 static void drawCross(int x, int y, uint16_t col) {
@@ -1052,18 +1778,6 @@ static void calMessage(const char* l1, const char* l2, uint16_t col) {
 
 // Waits for a press, averages the raw readings while it is held, then waits for release.
 // False on timeout (20 s) or if BOOT is pressed.
-#if T4S3
-// The AMOLED's touch controller reports exact positions: there is nothing to calibrate.
-static void runTouchCalibration() {
-  tft.setRotation(TFT_ROT);
-  tft.fillScreen(C_BG);
-  tft.setTextFont(4); tft.setTextSize(1); tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(C_GREEN, C_BG); tft.drawString("No calibration needed", 160, 105);
-  tft.setTextFont(2); tft.setTextColor(TFT_WHITE, C_BG); tft.drawString("this touch screen is factory calibrated", 160, 140);
-  tft.flush();
-  delay(1800);
-}
-#else
 static bool captureRaw(int& outRx, int& outRy) {
   int x, y, rx, ry;
   uint32_t t0 = millis();
@@ -1152,9 +1866,10 @@ static void runTouchCalibration() {
   while (digitalRead(BOOT_BUTTON_PIN) == LOW && millis() - t2 < 3000) delay(10);
   { int x, y; t2 = millis(); while (xt::read(x, y) && millis() - t2 < 3000) delay(10); }   // wait for the finger to lift
 }
-#endif
+#endif  // !T4S3
 
-// ------------------------------------------------------------------ menu (touch + one button)
+// ------------------------------------------------------------------ menu (touch + one button), CYD
+#if !T4S3
 // Touch: tap anywhere on the main screen to open the menu, tap a row to change it, tap EXIT to close.
 // BOOT button (GPIO0, active low): hold ~0.7 s opens the menu; in the menu a short press moves to the
 // next row and a ~0.7 s hold changes/selects it.
@@ -1647,6 +2362,10 @@ static void render(const View& v) {
   } else {
     snprintf(st, sizeof st, "Radar link off - hold BOOT for menu");
   }
+  if (pairingActive() && !st2[0]) {                  // phone pairing mode (boot window or USB "!pair")
+    int s = pairingSecsLeft();
+    snprintf(st2, sizeof st2, "Pairing mode %d:%02d - pair the phone now", s / 60, s % 60);
+  }
   snprintf(key, sizeof key, "%s|%s|%d|%d|%d", st, st2, showBtn, v.muted, gBtnMuted);
   if (dirty(5, key)) {
     drawStatus(st, v.connected ? C_GRAY : C_AMBER, st2);
@@ -1656,13 +2375,36 @@ static void render(const View& v) {
   needFull = false;
 }
 
+#else   // T4S3
+static bool menuOpen = false;            // mirrors the T4-S3 UI's menu state (for !ver)
+static bool menuDirty = false;
+static int NPICK = 0;
+static uint8_t pickList[1];
+static const char* infoName(int v) { return v < IB_N ? IB_NAME[v] : ""; }
+static void queueDetectorCommand(const char* c);
+static void cfgReply();
+static void queueDetectorSetting(int idx, int val);   // defined below loop(); used by the UI
+#include "t4s3_ui.h"
+#endif  // !T4S3
+
 // ------------------------------------------------------------------ setup / loop
 // ------------------------------------------------------------------ USB serial settings commands (used by the PC tool)
 // Every command starts with "!" and every reply line starts with "@". Examples: !get  !set bright 3  !set acol 2 4
 static void cfgReply() {
   Serial.printf("@CFG bright=%d info=%d layout=%d link=%d acol=", gBright, gInfo, gLayout, gLinkEnabled ? 1 : 0);
   for (int i = 0; i < AB_N; i++) Serial.printf("%s%d", i ? "," : "", gArrowCol[i]);
+#if T4S3
+  Serial.printf(" bpct=%d orient=%d hud=%d colsrc=%d frame=%d", gBrightPct, (int)ui::gOrient, ui::gHud ? 1 : 0, ui::gColSrc, ui::gFrameCol);
+#endif
   Serial.println();
+}
+// "aa:bb:cc:dd:ee:ff": exactly 17 characters, hex pairs separated by colons.
+static inline bool isBtAddr(const char* s) {
+  if (strlen(s) != 17) return false;
+  for (int i = 0; i < 17; i++) {
+    if (i % 3 == 2 ? s[i] != ':' : !isxdigit((unsigned char)s[i])) return false;
+  }
+  return true;
 }
 static bool serialCommand(const char* c) {
   char a[16] = "", k[16] = ""; int x = 0, y = 0;
@@ -1681,6 +2423,10 @@ static bool serialCommand(const char* c) {
     Serial.println("@END list");
     return true;
   }
+#if T4S3
+  if (!strcmp(c, "calib")) { Serial.println("@OK not needed: this touch screen is factory calibrated"); return true; }
+  if (ui::command(c)) return true;                                // !shot, !shotrows, !touchlog, !ui, !set orient/hud/...
+#else
   if (!strcmp(c, "calib")) {                                      // touch calibration, started from the PC tool
     Serial.println("@OK calibrating: follow the display (tap the 4 crosses, then Done)");
     runTouchCalibration();
@@ -1690,19 +2436,85 @@ static bool serialCommand(const char* c) {
     Serial.println("@OK calibration finished");
     return true;
   }
+#endif
+#if !DEMO_MODE
+  if (!strncmp(c, "cmd ", 4) && strlen(c + 4) < sizeof gCmdTxt) {   // send a raw command to the detector, e.g. !cmd BTreqSETC:53=5
+    strlcpy((char*)gCmdTxt, c + 4, sizeof gCmdTxt); gCmdReq = true; Serial.println("@OK queued"); return true;
+  }
+  if (!strcmp(c, "settings")) { gSetReq = true; Serial.println("@OK reading settings"); return true; }
+  if (!strncmp(c, "det ", 4) && isBtAddr(c + 4)) {          // pick the detector by address, e.g. !det aa:bb:cc:dd:ee:ff
+    Preferences p;
+    if (p.begin("r8relay", false)) { p.putString("addr", c + 4); p.putUChar("atype", 1); p.putString("name", ""); p.end(); }
+    Serial.println("@OK detector set, rebooting"); Serial.flush(); delay(100); ESP.restart(); return true;
+  }
+#if TEST_HOOKS
+  { int m; if (sscanf(c, "advsr %d", &m) == 1) { gNoScanRsp = !m; gAdvSig.clear(); relayAdvStart(); Serial.printf("@OK advsr %d\n", m); return true; } }
+  { int m; if (sscanf(c, "advmfr %d", &m) == 1) { gMfrTest = m; Serial.printf("@OK advmfr %d\n", m); return true; } }
+  if (!strcmp(c, "stall")) { gTestStall = true; Serial.println("@OK stall"); return true; }
+  if (!strncmp(c, "relayname", 9)) {             // "!relayname D1" -> R8@D1 (test, not saved); "!relayname" = default
+    const char* a = c + 9; while (*a == ' ') a++;
+    strlcpy(gNameSuffix, a, sizeof gNameSuffix);
+    Serial.printf("@OK relay name suffix '%s'\n", gNameSuffix); return true;
+  }
+#endif
+  if (!strcmp(c, "finddet")) { gFindDetReq = true; Serial.println("@OK forgetting saved detector, restarting"); return true; }
+  if (!strcmp(c, "scan")) { gScanReq = true; Serial.println("@OK scanning 6s"); return true; }
+#endif
+#if DEMO_MODE
+  if (sscanf(c, "demo %d", &x) == 1 && x >= -1 && x < 56) { gDemoPin = x; Serial.printf("@OK demo %d\n", x); return true; }
+#endif
+#if DEMO_MODE
+  if (!strncmp(c, "alert", 5)) { strlcpy(gDemoAlert, c[5] == ' ' ? c + 6 : "", sizeof gDemoAlert); Serial.println("@OK"); return true; }
+#endif
+  if (!strcmp(c, "pair") || sscanf(c, "pair %d", &x) == 1) {      // phone pairing mode: "!pair" 2 min, "!pair <s>", "!pair 0" ends it
+    if (!strcmp(c, "pair")) x = (int)(PAIR_MENU_MS / 1000);
+    if (x < 0 || x > 600) { Serial.println("@ERR pair 0..600"); return true; }
+    if (x == 0) pairingClose("USB"); else pairingOpen((uint32_t)x * 1000, "USB");
+    Serial.printf("@OK pairing %s %ds\n", pairingActive() ? "open" : "closed", pairingSecsLeft());
+    return true;
+  }
+  if (!strcmp(c, "forgetphones")) {                               // delete every phone bond; the detector's stays
+    gForgetReq = true;
+#if DEMO_MODE
+    gForgetReq = false; gPhoneBonds = 0;
+#endif
+    Serial.println("@OK forgetting phones");
+    return true;
+  }
+#if !DEMO_MODE && RELAY
+  if (!strcmp(c, "bonds")) { relayPrintBonds(); return true; }
+#endif
+#if DRIVE_LOG
+  if (!strcmp(c, "drivelog")) { dg::driveDump(); return true; }
+  if (!strcmp(c, "drivelog clear")) { dg::driveFlush(true); LittleFS.remove("/drive.old"); LittleFS.remove("/drive.log"); Serial.println("@OK drive log cleared"); return true; }
+#endif
   if (!strcmp(c, "reboot")) { Serial.println("@OK rebooting"); Serial.flush(); delay(100); ESP.restart(); return true; }
   if (!strcmp(c, "clearlog")) { dg::rCount = 0; memset(dg::rLog, 0, sizeof dg::rLog); dg::log("[diag] log cleared from PC"); Serial.println("@OK"); return true; }
   if (sscanf(c, "set %15s %d %d", k, &x, &y) >= 2) {
     bool ok = true;
+#if T4S3
+    if (!strcmp(k, "bright") && x >= 0 && x < BR_N) {
+      gBright = x; gBrightPct = BR_PCT[x]; prefs.putUChar("bright", (uint8_t)gBright); prefs.putUChar("bpct", (uint8_t)gBrightPct);
+      applyBrightness();
+    }
+#else
     if (!strcmp(k, "bright") && x >= 0 && x < BR_N) { gBright = x; prefs.putUChar("bright", (uint8_t)gBright); applyBrightness(); }
+#endif
     else if (!strcmp(k, "info") && x >= 0 && x < IB_N + NBRANDS) { gInfo = x; prefs.putUChar("ibox", (uint8_t)gInfo); }
     else if (!strcmp(k, "layout") && x >= 0 && x < LY_N) {
       gLayout = x; prefs.putUChar("layout", (uint8_t)gLayout);
+#if T4S3
+      ui::setLayout(x);                  // 0 landscape, 1 landscape flipped, 2 HUD, 3 HUD flipped (same meaning as the CYD)
+#else
       if (menuOpen) tft.setRotation(menuRotation()); else applyOrientation();
+#endif
     }
     else if (!strcmp(k, "link") && (x == 0 || x == 1)) setLinkEnabled(x == 1);
     else if (!strcmp(k, "acol") && x >= 0 && x < AB_N && y >= 0 && y <= (x == AB_CLEAR ? AC_N : AC_N - 1)) {
       gArrowCol[x] = (uint8_t)y; prefs.putBytes("acol", gArrowCol, AB_N);
+#if T4S3
+      ui::requestRebuild();
+#endif
     }
     else ok = false;
     if (!ok) { Serial.println("@ERR bad value"); return true; }
@@ -1720,6 +2532,9 @@ static int diagPhones() { return (int)gPhone; }
 static void diagStats(uint32_t& ok, uint32_t& bad) { Guard gd; ok = g.pktOk; bad = g.pktBad; }
 
 void setup() {
+#if T4S3
+  Serial.setTxBufferSize(4096);   // HWCDC default 256 B ring drops bytes on dumps
+#endif
   Serial.begin(115200);
 #if T4S3
   Serial.setTxTimeoutMs(0);               // USB serial: never stall when no computer is attached
@@ -1734,15 +2549,21 @@ void setup() {
 #endif
 
   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
+#if !T4S3
   xt::begin();                            // touch controller pins
+#endif
   prefs.begin("r8cyd", false);
+#if !T4S3
   xt::loadCal(prefs);                     // stored touch calibration, if any
+#endif
   {
     int ly = prefs.getUChar("layout", 255);                          // new setting; older firmware stored "mirror"
     if (ly >= LY_N) ly = prefs.getBool("mirror", HUD_MIRROR_DEFAULT) ? LY_HUD : LY_NORMAL;
     gLayout = ly;
   }
+#if !T4S3
   buildPickList();
+#endif
   { int ib = prefs.getUChar("ibox", IB_SPEED); gInfo = (ib >= 0 && ib < IB_N + NBRANDS) ? ib : IB_SPEED; }
   {
     uint8_t ac[AB_N];
@@ -1754,13 +2575,26 @@ void setup() {
     }
   }
 
+  int b = prefs.getUChar("bright", (uint8_t)(BR_N - 1));
+  gBright = (b >= 0 && b < BR_N) ? b : BR_N - 1;
+#if T4S3
+  { int bp = prefs.getUChar("bpct", BR_PCT[gBright]); gBrightPct = (bp >= 5 && bp <= 100) ? bp : 100; }
+  {                                       // the detector's display settings as last read, until it is read again
+    uint8_t b1[256];
+    size_t n = prefs.getBytes("set1", b1, sizeof b1);
+    if (n > 0 && n <= sizeof b1) {
+      r8::DetSettings d = r8::parseSettings1(std::string((const char*)b1, n));
+      if (d.valid) { Guard gd; g.det = d; g.detSeq++; }
+    }
+  }
+  ui::begin();                            // panel, LVGL, first screen
+#if DEMO_MODE
+  demoSettings();
+#endif
+#else
   tft.init();
   applyOrientation();
   tft.fillScreen(C_BG);
-
-  int b = prefs.getUChar("bright", (uint8_t)(BR_N - 1));
-  gBright = (b >= 0 && b < BR_N) ? b : BR_N - 1;
-#if !T4S3
   ledcSetup(BL_CH, 5000, 8);              // PWM the backlight pin for brightness control
   ledcAttachPin(BL_PIN, BL_CH);
 #endif
@@ -1771,6 +2605,55 @@ void setup() {
 #endif
 }
 
+#if T4S3
+// On-screen MUTE / LOCK OUT. Writes reach the detector only when built with -DUI_DETECTOR_WRITES=1; otherwise the
+// command is logged and nothing is sent.
+#ifndef UI_DETECTOR_WRITES
+#define UI_DETECTOR_WRITES 0
+#endif
+static void queueDetectorCommand(const char* c) {
+#if UI_DETECTOR_WRITES && !DEMO_MODE
+  // DS1: mute and lock-out use the Uniden commands (same module; its alerts carry the same mute field). Settings
+  // writes stay off (different setting numbers) unless -DDS1_WRITES=1.
+  if (ds1Now() && !DS1_WRITES && strncmp(c, "BTreqMUTE", 9) && strncmp(c, "BTreqMMEM", 9)) { dlog("[ui] DS1: %s not sent (DS1_WRITES=0)", c); return; }
+  if (gCmdReq) { dlog("[ui] busy, dropped %s", c); return; }
+  strlcpy((char*)gCmdTxt, c, sizeof gCmdTxt);
+  gCmdMs = millis();
+  gCmdReq = true;
+  dlog("[ui] queued %s", c);
+#else
+  dlog("[ui] would send %s (UI_DETECTOR_WRITES=0)", c);
+#endif
+}
+
+// Detector settings writes (BTreqSETC) are always allowed from the UI: the format is verified on hardware and the
+// change is visible on the detector itself. MUTE / LOCK OUT stay behind UI_DETECTOR_WRITES until tested.
+static void queueDetectorSetting(int idx, int val) {
+#if !DEMO_MODE
+  if (ds1Now() && !DS1_WRITES) { dlog("[ui] DS1: setting %d not sent (DS1_WRITES=0)", idx); return; }
+  if (gCmdReq) { dlog("[ui] busy, dropped setting %d", idx); return; }
+  snprintf((char*)gCmdTxt, sizeof gCmdTxt, "BTreqSETC:%d=%d", idx, val);
+  gCmdMs = millis();
+  gCmdReq = true;
+  dlog("[ui] queued %s", (const char*)gCmdTxt);
+#endif
+}
+
+void loop() {
+#if DEMO_MODE
+  demoFeed();
+#endif
+  dg::serialPoll();
+  dg::wifiPoll();
+  dg::driveFlush();
+#if !DEMO_MODE && RELAY
+  relayPoll();
+#endif
+  View v = buildView();
+  ui::loop(v);                // screen switching, live values, lv_timer_handler()
+  delay(5);
+}
+#else
 void loop() {
 #if DEMO_MODE
   demoFeed();
@@ -1779,14 +2662,16 @@ void loop() {
   pollTouch();
   dg::serialPoll();
   dg::wifiPoll();
+  dg::driveFlush();
+#if !DEMO_MODE && RELAY
+  relayPoll();
+#endif
   View v = buildView();
 #if MENU_CLOSE_ON_ALERT
   if (menuOpen && (v.mode == M_ALERT || v.mode == M_CAM)) closeMenu();   // never hide a warning
 #endif
   if (menuOpen) renderMenu(v);
   else render(v);
-#if T4S3
-  tft.flush();                // scale the finished picture onto the AMOLED (only when it changed)
-#endif
   delay(50);
 }
+#endif
