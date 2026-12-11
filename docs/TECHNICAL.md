@@ -1,8 +1,8 @@
 > **Folder layout:** the CYD and the T4-S3 are separate projects (`cyd/` and `t4s3/`). Paths below such as `src/`, `tools/` and `platformio.ini` are relative to the folder of the board you are working on.
 
-# Jimmy's Simple Uniden Screen
+# EasyScreen: a simple display for your radar detector
 
-A small touch-screen display for Uniden R4 / R4W / R8 / R8W / R9 / R9W radar detectors, over Bluetooth LE. It shows the detector's
+A small touch-screen display for radar detectors (Uniden R4 / R4W / R8 / R8W / R9 / R9W and, early, the Radenso DS1), over Bluetooth LE. It shows the detector's
 alerts in a layout modelled on the detector's own screen, and can relay the detector to a phone app (for example HighwayRadar)
 at the same time. Runs on the 2.8" "CYD" (ESP32-2432S028R) and, as an experimental port, the LilyGO T4-S3 AMOLED.
 A browser-based tool (`tools/`, built into `R8-CYD-Tool.html`) flashes the firmware and changes every setting over USB.

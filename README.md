@@ -7,7 +7,7 @@
 
 <h1 align="center">A Simple Display for your Radar Detector</h1>
 
-A small touch-screen display for your Uniden radar detector. It connects to the detector over Bluetooth and shows alerts on a bigger screen.
+A small touch-screen display for your radar detector. It connects to the detector over Bluetooth and shows alerts on a bigger screen.
 
 Works with: Uniden R4, R4W, R8, R8W, R9, and R9W, and the Radenso DS1 (LilyGO T4-S3 and the CYD, early support; tested on the T4-S3 only). The R9 (non-W) has not been tested.
 
@@ -52,7 +52,7 @@ Use the update file here, never the `-full-0x0.bin` image. Wi-Fi turns itself of
 Step-by-step guide with what to buy and how it all connects: [docs/SETUP.md](docs/SETUP.md).
 
 ## Notes
-* **Unofficial.** Not made or supported by Uniden.
+* **Unofficial.** Not made or supported by Uniden, Radenso or any other detector maker.
 * Use at your own risk. Radar detectors are restricted in some places. Don't let a screen distract you from driving.
 * Car brand logos belong to their owners and are only for personal use. Delete `src/brands.h` to build without them.
 
