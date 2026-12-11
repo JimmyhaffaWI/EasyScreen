@@ -14,8 +14,10 @@ More screens (menu, portrait) in [docs/THEMES.md](docs/THEMES.md).
 
 ## How to install
 1. Open the **[EasyScreen web installer](https://jimmyhaffawi.github.io/EasyScreen/)** in Chrome or Edge on a computer.
-2. Plug your display into the computer with a USB cable, then click **Connect to display**.
-3. In step 2, pick your board (LilyGO T4-S3 or Cheap Yellow Display), choose the real or demo build, and click **Flash to display**.
+2. In step 1 (**Supported Detectors**), check that your detector is on the list.
+3. Plug your display into the computer with a USB cable, then click **Connect to display** in step 2.
+4. In step 3, pick your board (LilyGO T4-S3 or Cheap Yellow Display), choose the real or demo build, and click **Flash to display**.
+5. Step 4 (**Settings**) shows the options for the board you picked.
 
 That's it. Nothing to download.
 
@@ -42,7 +44,7 @@ The two screens are separate projects, so each can be changed without touching t
 | [`cyd/`](cyd/) | CYD 2.8" (ESP32-2432S028R) | its own firmware source, `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `cyd/dist/` |
 | [`t4s3/`](t4s3/) | LilyGO T4-S3 (2.41" AMOLED) | its own firmware source (native LVGL screen), `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `t4s3/dist/` |
 
-Open `dist/EasyScreen-1.02.html` (Chrome or Edge), plug the display in, pick your board in step 2 and follow the steps. One page serves both screens.
+Open `dist/EasyScreen-1.02.html` (Chrome or Edge), plug the display in, pick your board in step 3 and follow the steps. One page serves both screens.
 Shared notes live in `docs/`.
 
 ## For developers

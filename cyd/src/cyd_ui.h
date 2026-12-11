@@ -1029,6 +1029,7 @@ static void requestRebuild() { needRepaint = true; resetKeys(); }
 static bool command(const char* c) {
   int x = 0;
   if (sscanf(c, "set colsrc %d", &x) == 1 && (x == 0 || x == 1)) { gColSrc = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
+  if (sscanf(c, "set frame %d", &x) == 1 && x >= 0 && x < 8) { gFrameCol = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
   if (sscanf(c, "set btns %d", &x) == 1 && (x == 0 || x == 1)) { gAlertBtns = x; savePrefs(); Serial.println("@OK"); cfgReply(); return true; }
   if (sscanf(c, "set ibmatch %d", &x) == 1 && (x == 0 || x == 1)) { gInfoMatch = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
   return false;
