@@ -7,6 +7,7 @@
 // HUD flip), the six brightness steps, the Info Box logos and car brands, the per-band colours, the BOOT button.
 #pragma once
 #include "uniden_settings.h"
+#include "cyd_net.h"
 
 namespace ui {
 
@@ -16,7 +17,10 @@ static int gFrameCol = 5;            // "frame": own frame/accent colour, index 
 static bool gInfoMatch = true;       // "ibmatch": the left box follows the detector's own display setting (else Menu > Info Box)
 static bool gAlertBtns = true;       // "btns": MUTE / LOCK OUT buttons (and tap-to-mute) send commands to the detector
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_LAYOUT, PG_INFO, PG_BRAND, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET };
+static char wifiSsid[40] = "", wifiPass[72] = "";   // home Wi-Fi for software updates (prefs "ssid"/"pass", same keys as the Wi-Fi log page)
+static char updMsg[110] = "";
+
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_LAYOUT, PG_INFO, PG_BRAND, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS };
 static Page page = PG_MAIN;
 static Page drawn = (Page)255;
 static bool needRepaint = true;
@@ -117,11 +121,11 @@ static void toDrawn(int rot, int& x, int& y) {
 
 // ------------------------------------------------------------------ buttons (hit areas of the screen currently drawn)
 struct Hit { int16_t x, y, w, h; uint8_t id; int16_t arg; };
-static Hit hits[24];
+static Hit hits[48];
 static int nHits = 0;
 static void hitClear() { nHits = 0; }
-static void hitAdd(int x, int y, int w, int h, uint8_t id, int arg = 0) { if (nHits < 24) hits[nHits++] = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, id, (int16_t)arg}; }
-enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, A_ITEM, A_OPT, A_PGUP, A_PGDN, A_PICK, A_WIFI, A_FORGET };
+static void hitAdd(int x, int y, int w, int h, uint8_t id, int arg = 0) { if (nHits < 48) hits[nHits++] = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, id, (int16_t)arg}; }
+enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, A_ITEM, A_OPT, A_PGUP, A_PGDN, A_PICK, A_WIFI, A_FORGET, A_KEY, A_UPDGO, A_NETS, A_RESCAN, A_OTHER };
 static const Hit* hitAt(int x, int y) {
   for (int i = nHits - 1; i >= 0; i--) {
     const Hit& h = hits[i];
@@ -601,10 +605,10 @@ static void savePrefs() {
   prefs.putUChar("colsrc", (uint8_t)gColSrc); prefs.putUChar("frame", (uint8_t)gFrameCol);
   prefs.putBool("ibmatch", gInfoMatch); prefs.putBool("btns", gAlertBtns);
 }
-enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_CALIB, I_EXIT, I_N };
+enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_EXIT, I_N };
 static void openPage(Page p) { page = p; }
 static void calibrateAndRepaint();
-static void goBack() { page = (page == PG_BRAND) ? PG_INFO : PG_MENU; }
+static void goBack() { page = (page == PG_BRAND) ? PG_INFO : (page == PG_WIFI || page == PG_KEYS) ? PG_UPDATE : PG_MENU; }
 
 static void menuItemTap(int i) {
   switch (i) {
@@ -618,6 +622,7 @@ static void menuItemTap(int i) {
     case I_FORGET: openPage(PG_FORGET); break;
     case I_DIAG: openPage(PG_DIAG); break;
     case I_DET: openPage(PG_FINDDET); break;
+    case I_UPDATE: updMsg[0] = 0; openPage(PG_UPDATE); break;
     case I_CALIB: calibrateAndRepaint(); break;
     case I_EXIT: page = PG_MAIN; break;
   }
@@ -636,20 +641,20 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   if (gPhoneBonds >= 0) snprintf(val[I_FORGET], 28, "%d paired", (int)gPhoneBonds); else val[I_FORGET][0] = 0;
   if (v.connected && v.hasVolt) snprintf(val[I_DIAG], 28, "%.1fV", v.volt); else strcpy(val[I_DIAG], "log, counters");
   snprintf(val[I_DET], 28, "%s", v.connected && gModelTxt[0] ? gModelTxt : "Find new");
+  if (wifiSsid[0]) snprintf(val[I_UPDATE], 28, "%s", wifiSsid); else strcpy(val[I_UPDATE], "set up Wi-Fi");
   strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], "");
   int kl = snprintf(key, sizeof key, "%u|", (unsigned)acc);
   for (int i = 0; i < I_N; i++) kl += snprintf(key + kl, sizeof key - kl, "%s|", val[i]);
   if (!chg(0, key)) return;
   static const char* const T[I_N] = {"Brightness", "Screen Layout", "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
-                                      "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Calibrate Touch", "EXIT"};
+                                      "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
   tft.fillScreen(K_BLACK);
   pageTitle("MENU", acc);
   hitClear();
   for (int i = 0; i < I_N; i++) {
-    int x, y; tileAt(i, 3, x, y);
-    const bool ex = i == I_EXIT;
-    drawTile(x, y, TILE_W, TILE_H, ex ? "EXIT" : T[i], val[i], acc, false, true, ex ? 0 : 0);
-    hitAdd(x, y, TILE_W, TILE_H, A_ITEM, i);
+    const int x = 4 + (i % 3) * (TILE_W + TILE_GX), y = 30 + (i / 3) * 41, th = 37;       // 5 rows of 37 px
+    drawTile(x, y, TILE_W, th, T[i], val[i], acc);
+    hitAdd(x, y, TILE_W, th, A_ITEM, i);
   }
 }
 
@@ -901,6 +906,181 @@ static void findDetScreen(const View& v, const r8::DetSettings& d) {
   (void)v;
 }
 
+
+// ------------------------------------------------------------------ software update over Wi-Fi (no phone needed)
+static void upSay(const char* m) {                                    // status line on the update progress screen
+  Serial.printf("[update] %s\n", m);
+  tft.fillRect(0, 70, 320, 50, K_BLACK); char t[100]; strlcpy(t, m, sizeof t);
+  const Fnt& f = pick(t, 312, L_SM, 3); cut(t, f, 312); drawT(t, 160, 95, MC_DATUM, K_WHITE, f);
+}
+static void upProgress(int pct) { if (dg::updDraw) dg::updDraw(pct); }
+static void runUpdate() {                                             // blocking; always ends with a restart
+  tft.setRotation(TFT_ROT); tft.fillScreen(K_BLACK);
+  drawT("SOFTWARE UPDATE", 160, 28, MC_DATUM, K_AMBER, FB12);
+  drawT("BOOT button = cancel", 160, 222, MC_DATUM, K_GREY, F2);
+  gLinkEnabled = false;
+#if !DEMO_MODE
+  relayStop();
+#endif
+  if (dg::wifiOn) dg::wifiStop();   // free the radio and the memory: Bluetooth is off until the restart
+  upSay("Pausing Bluetooth..."); delay(1500);
+#if !DEMO_MODE
+  NimBLEDevice::deinit(true);
+#endif
+  String err; bool ok = false, newer = false; net::Manifest m;
+  if (!wifiSsid[0]) err = "no Wi-Fi network set up";
+  else if (!net::join(wifiSsid, wifiPass, upSay)) err = net::cancelled() ? String("cancelled") : String("could not join ") + wifiSsid + " (check the password)";
+  else if (!net::syncClock(upSay)) err = "could not set the clock (no internet?)";
+  else if (net::fetchManifest(m, DEMO_MODE, upSay, err)) {
+    if (m.build == FW_BUILD) { upSay("Already up to date"); }
+    else {
+      newer = true; char t[100]; snprintf(t, sizeof t, "Installing %s", m.build.c_str()); upSay(t);
+      tft.setRotation(TFT_ROT);
+      if (dg::updDraw) dg::updDraw(0);
+      ok = net::install(m, upSay, upProgress, err);
+    }
+  }
+  WiFi.disconnect(true); WiFi.mode(WIFI_OFF);
+  tft.fillRect(0, 70, 320, 150, K_BLACK);
+  if (ok) drawT("Updated. Restarting...", 160, 110, MC_DATUM, RGB(60, 230, 90), FB12);
+  else if (!newer && !err.length()) drawT("You have the latest version", 160, 110, MC_DATUM, RGB(60, 230, 90), FB12);
+  else { drawT("Update failed", 160, 90, MC_DATUM, K_RED, FB12); char t[110]; strlcpy(t, err.c_str(), sizeof t);
+         const Fnt& f = pick(t, 312, L_TINY, 3); cut(t, f, 312); drawT(t, 160, 130, MC_DATUM, K_WHITE, f); }
+  drawT("The display restarts in a moment", 160, 190, MC_DATUM, K_GREY, F2);
+  Serial.printf("[update] %s\n", ok ? "installed" : (err.length() ? err.c_str() : "up to date"));
+  delay(ok ? 1500 : 4500);
+  ESP.restart();
+}
+
+static void updateScreen(const r8::DetSettings& d) {
+  const uint16_t acc = u565(accentRGB(d));
+  char key[200]; snprintf(key, sizeof key, "upd|%s|%s|%u", wifiSsid, updMsg, (unsigned)acc);
+  if (!chg(0, key)) return;
+  tft.fillScreen(K_BLACK); pageTitle("SOFTWARE UPDATE", acc); hitClear();
+  char b[100];
+  snprintf(b, sizeof b, "Installed: %s (%s)", FW_BUILD, DEMO_MODE ? "demo" : "real"); drawT(b, 8, 36, TL_DATUM, K_WHITE, F2);
+  snprintf(b, sizeof b, "Wi-Fi: %s", wifiSsid[0] ? wifiSsid : "not set up yet"); drawT(b, 8, 56, TL_DATUM, wifiSsid[0] ? K_WHITE : K_AMBER, F2);
+  drawT("Downloads the newest version from GitHub.", 8, 80, TL_DATUM, K_GREY, F2);
+  drawT("Bluetooth pauses, then the display restarts.", 8, 98, TL_DATUM, K_GREY, F2);
+  if (updMsg[0]) drawT(updMsg, 8, 120, TL_DATUM, acc, F2);
+  drawTile(4, 146, 312, 42, "Install latest update", "", acc, false, wifiSsid[0] != 0); if (wifiSsid[0]) hitAdd(4, 146, 312, 42, A_UPDGO);
+  drawTile(4, 194, 154, 42, "Wi-Fi network", "", acc); hitAdd(4, 194, 154, 42, A_NETS);
+  drawTile(162, 194, 154, 42, "BACK", "", acc); hitAdd(162, 194, 154, 42, A_BACK);
+}
+
+// networks found by the scan (strongest first)
+struct Net { char ssid[34]; int8_t rssi; bool open; };
+static Net nets[6]; static int nNets = 0; static bool needScan = true;
+static void scanNets() {
+  tft.fillScreen(K_BLACK); drawT("Scanning for Wi-Fi networks...", 160, 120, MC_DATUM, K_WHITE, FB9);
+  if (!dg::wifiOn) WiFi.mode(WIFI_STA);
+  int n = WiFi.scanNetworks(false, false);
+  nNets = 0;
+  for (int pass = 0; pass < (n > 0 ? n : 0); pass++) {                // repeatedly take the strongest not yet listed
+    int best = -1;
+    for (int i = 0; i < n; i++) {
+      String s = WiFi.SSID(i); if (!s.length()) continue;
+      bool dup = false; for (int k = 0; k < nNets; k++) if (s == nets[k].ssid) dup = true;
+      if (dup) continue;
+      if (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best)) best = i;
+    }
+    if (best < 0 || nNets >= 6) break;
+    strlcpy(nets[nNets].ssid, WiFi.SSID(best).c_str(), sizeof nets[nNets].ssid);
+    nets[nNets].rssi = (int8_t)WiFi.RSSI(best); nets[nNets].open = WiFi.encryptionType(best) == WIFI_AUTH_OPEN; nNets++;
+  }
+  WiFi.scanDelete(); if (!dg::wifiOn) WiFi.mode(WIFI_OFF);
+  needScan = false; resetKeys();
+}
+static void wifiScreen(const r8::DetSettings& d) {
+  const uint16_t acc = u565(accentRGB(d));
+  if (needScan) scanNets();
+  char key[300]; int kl = snprintf(key, sizeof key, "wifi|%u|", (unsigned)acc);
+  for (int i = 0; i < nNets; i++) kl += snprintf(key + kl, sizeof key - kl, "%s,%d;", nets[i].ssid, nets[i].rssi);
+  if (!chg(0, key)) return;
+  tft.fillScreen(K_BLACK); pageTitle("CHOOSE YOUR WI-FI", acc); hitClear();
+  if (!nNets) drawT("No networks found. Try Rescan.", 160, 100, MC_DATUM, K_GREY, FB9);
+  for (int i = 0; i < nNets; i++) {
+    const int y = 30 + i * 28;
+    tile(4, y, 312, 26, acc, !strcmp(nets[i].ssid, wifiSsid), 1);
+    char t[40]; strlcpy(t, nets[i].ssid, sizeof t); const Fnt& f = pick(t, 230, L_TINY, 3); cut(t, f, 230);
+    drawT(t, 12, y + 13, ML_DATUM, K_WHITE, f);
+    char r[24]; snprintf(r, sizeof r, "%s%d dBm", nets[i].open ? "open  " : "", nets[i].rssi); drawT(r, 308, y + 13, MR_DATUM, K_GREY, F1);
+    hitAdd(4, y, 312, 26, A_PICK, 200 + i);
+  }
+  drawTile(4, 200, 100, 36, "Rescan", "", acc); hitAdd(4, 200, 100, 36, A_RESCAN);
+  drawTile(110, 200, 100, 36, "Other...", "", acc); hitAdd(110, 200, 100, 36, A_OTHER);
+  drawTile(216, 200, 100, 36, "BACK", "", acc); hitAdd(216, 200, 100, 36, A_BACK);
+}
+
+// touch keyboard: kbTarget 0 = network name (hidden networks), 1 = password
+static char kbBuf[72]; static int kbLen = 0, kbMode = 0, kbTarget = 1; static bool kbShow = false; static char kbSsid[40];
+static const char* const KB_ROWS[4][3] = {
+  {"qwertyuiop", "asdfghjkl", "zxcvbnm"}, {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"},
+  {"1234567890", "!@#$%^&*()", "-_=+.,/"}, {"[]{}<>\\|;:", "'\"~`?/", "-_=+.,"}};
+enum { KS_SHIFT = 1001, KS_BKSP, KS_MODE, KS_SHOW, KS_OK, KS_CANCEL };
+static void kbStart(int target, const char* ssid) {
+  kbTarget = target; kbLen = 0; kbBuf[0] = 0; kbMode = 0; kbShow = false; strlcpy(kbSsid, ssid, sizeof kbSsid); page = PG_KEYS; resetKeys();
+}
+static void kbKey(int x, int y, int w, int h, const char* label, int code, uint16_t acc, bool hi = false) {
+  tft.fillRoundRect(x + 1, y + 1, w - 2, h - 2, 5, hi ? dim565(acc, 45) : RGB(40, 40, 40));
+  tft.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 5, hi ? acc : RGB(90, 90, 90));
+  char t[8]; strlcpy(t, label, sizeof t); drawT(t, x + w / 2, y + h / 2, MC_DATUM, K_WHITE, strlen(t) > 2 ? F2 : FB12);
+  hitAdd(x, y, w, h, A_KEY, code);
+}
+static void keysScreen(const r8::DetSettings& d) {
+  const uint16_t acc = u565(accentRGB(d));
+  char key[40]; snprintf(key, sizeof key, "kbl|%d|%d|%d|%u", kbMode, kbShow, kbTarget, (unsigned)acc);
+  const bool layout = chg(0, key);
+  if (layout) {
+    tft.fillScreen(K_BLACK); hitClear();
+    char t[60]; if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
+    char tt[60]; strlcpy(tt, t, sizeof tt); cut(tt, F2, 262); drawT(tt, 6, 12, ML_DATUM, acc, F2);
+    kbKey(278, 2, 40, 22, "X", KS_CANCEL, acc);
+    const int KH = 38;
+    for (int r = 0; r < 3; r++) {
+      const char* row = KB_ROWS[kbMode][r]; const int n = (int)strlen(row), y = 62 + r * 40;
+      int x0 = r == 2 ? (320 - (n * 32 + 96)) / 2 : (320 - n * 32) / 2;
+      if (r == 2) {
+        kbKey(x0, y, 48, KH, kbMode >= 2 ? (kbMode == 2 ? "1/2" : "2/2") : (kbMode == 1 ? "abc" : "ABC"), KS_SHIFT, acc, kbMode == 1);
+        x0 += 48;
+      }
+      for (int i = 0; i < n; i++) { char l[2] = {row[i], 0}; kbKey(x0 + i * 32, y, 32, KH, l, (unsigned char)row[i], acc); }
+      if (r == 2) kbKey(x0 + n * 32, y, 48, KH, "DEL", KS_BKSP, acc);
+    }
+    kbKey(0, 182, 56, KH, kbMode >= 2 ? "abc" : "123", KS_MODE, acc);
+    kbKey(56, 182, 136, KH, "space", ' ', acc);
+    kbKey(192, 182, 56, KH, kbShow ? "hide" : "show", KS_SHOW, acc, kbShow);
+    kbKey(248, 182, 72, KH, "OK", KS_OK, acc, true);
+    ck[1][0] = 0;
+  }
+  char fk[100]; snprintf(fk, sizeof fk, "%s|%d|%d", kbBuf, kbShow, (int)(millis() / 500 & 1));
+  if (chg(1, fk)) {
+    tft.fillRect(0, 28, 320, 32, K_BLACK); tft.drawRoundRect(2, 28, 316, 30, 5, acc);
+    char vis[72]; int n = kbLen;
+    if (kbShow || kbTarget == 0) strlcpy(vis, kbBuf, sizeof vis); else { for (int i = 0; i < n; i++) vis[i] = i == n - 1 ? kbBuf[i] : '*'; vis[n] = 0; }
+    if (n && !kbShow && kbTarget == 1 && (millis() / 500 & 1)) vis[n - 1] = '*';
+    const char* p = vis; while (tw(p, FB12) > 296 && *p) p++;         // keep the end of a long entry in view
+    drawT(p, 8, 43, ML_DATUM, K_WHITE, FB12);
+  }
+}
+static void kbPress(int code) {
+  const int maxLen = kbTarget == 0 ? 32 : 63;
+  if (code == KS_SHIFT) { kbMode = kbMode == 0 ? 1 : kbMode == 1 ? 0 : kbMode == 2 ? 3 : 2; ck[0][0] = 0; }
+  else if (code == KS_MODE) { kbMode = kbMode >= 2 ? 0 : 2; ck[0][0] = 0; }
+  else if (code == KS_SHOW) { kbShow = !kbShow; ck[0][0] = 0; }
+  else if (code == KS_BKSP) { if (kbLen) kbBuf[--kbLen] = 0; }
+  else if (code == KS_CANCEL) { page = PG_UPDATE; resetKeys(); }
+  else if (code == KS_OK) {
+    if (kbTarget == 0) { if (kbLen) kbStart(1, kbBuf); }                 // typed network name: now its password
+    else {
+      strlcpy(wifiSsid, kbSsid, sizeof wifiSsid); strlcpy(wifiPass, kbBuf, sizeof wifiPass);
+      prefs.putString("ssid", wifiSsid); prefs.putString("pass", wifiPass);
+      snprintf(updMsg, sizeof updMsg, "Saved. Tap Install to update."); page = PG_UPDATE; resetKeys();
+    }
+  }
+  else if (code >= 32 && code < 127 && kbLen < maxLen) { kbBuf[kbLen++] = (char)code; kbBuf[kbLen] = 0; if (kbMode == 1) { kbMode = 0; ck[0][0] = 0; } }
+}
+
 // ------------------------------------------------------------------ touch calibration
 static void drawCross(int x, int y, uint16_t col) {
   tft.drawFastHLine(x - 14, y, 29, col); tft.drawFastVLine(x, y - 14, 29, col); tft.drawCircle(x, y, 8, col);
@@ -976,9 +1156,18 @@ static void act(const Hit& h) {
       break;
     case A_PGUP: if (brandPage > 0) brandPage--; resetKeys(); break;
     case A_PGDN: brandPage++; resetKeys(); break;
-    case A_PICK: if (page == PG_BRAND) brandPick(h.arg); else pickSlot(h.arg - 100); break;
+    case A_PICK:
+      if (page == PG_BRAND) brandPick(h.arg);
+      else if (page == PG_WIFI) { const int k = h.arg - 200; if (k >= 0 && k < nNets) { if (nets[k].open) { strlcpy(wifiSsid, nets[k].ssid, sizeof wifiSsid); wifiPass[0] = 0; prefs.putString("ssid", wifiSsid); prefs.putString("pass", ""); snprintf(updMsg, sizeof updMsg, "Saved (open network)."); page = PG_UPDATE; } else kbStart(1, nets[k].ssid); } }
+      else pickSlot(h.arg - 100);
+      break;
     case A_WIFI: if (dg::wifiOn) dg::wifiStop(); else dg::wifiStart(prefs); dSeq = 0xFFFFFFFF; ck[1][0] = 0; break;
     case A_FORGET: forgetNow(); break;
+    case A_KEY: kbPress(h.arg); return;                                // keeps the keyboard's own redraw keys
+    case A_UPDGO: runUpdate(); break;
+    case A_NETS: needScan = true; page = PG_WIFI; break;
+    case A_RESCAN: needScan = true; break;
+    case A_OTHER: kbStart(0, ""); return;
   }
   resetKeys();
 }
@@ -990,7 +1179,7 @@ static void pollTouch(const View& v) {
   const uint32_t now = millis();
   if (down) lastSeen = now;
   if (!down) { if (now - lastSeen > 60) wasDown = false; return; }
-  if (wasDown || now - lastAct < 250) return;
+  if (wasDown || now - lastAct < (page == PG_KEYS ? 110u : 250u)) return;
   wasDown = true; lastAct = now;
   toDrawn(drawnRot, x, y);
 #if DEMO_MODE
@@ -1017,6 +1206,8 @@ static void begin() {
   { int f = prefs.getUChar("frame", 5); gFrameCol = (f >= 0 && f < 8) ? f : 5; }
   gInfoMatch = prefs.getBool("ibmatch", true);
   gAlertBtns = prefs.getBool("btns", true);
+  strlcpy(wifiSsid, prefs.getString("ssid", "").c_str(), sizeof wifiSsid);
+  strlcpy(wifiPass, prefs.getString("pass", "").c_str(), sizeof wifiPass);
   dg::updDraw = [](int pct) {                                          // progress screen while a Wi-Fi update is written
     if (pct < 0) { needRepaint = true; resetKeys(); return; }
     static int shown = -2;
@@ -1081,6 +1272,9 @@ static void loop(const View& v) {
       case PG_DIAG: diagScreen(v, s.det); break;
       case PG_FORGET: forgetScreen(s.det); break;
       case PG_FINDDET: findDetScreen(v, s.det); break;
+      case PG_UPDATE: updateScreen(s.det); break;
+      case PG_WIFI: wifiScreen(s.det); break;
+      case PG_KEYS: keysScreen(s.det); break;
       default: break;
     }
   }
