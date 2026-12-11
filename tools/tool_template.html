@@ -342,13 +342,13 @@ $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 
 // ---------- step 1: supported detectors (the choice is remembered in this browser)
 // ready: true = works with the current firmware (Uniden's R4/R8/R9 Bluetooth protocol). The rest are coming.
-const isReady = (brand, m, r) => r || (brand === "Radenso" && m === "DS1" && board && BOARDS[board].ds1);
+const isReady = (brand, m, r) => r;
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],
   "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
   "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["RAD 390"], ["DualPro 360"]],
   "Valentine One": [["V1 Gen2", false, "Bluetooth 5.0, V1Connection"]],
-  "Radenso": [["DS1"], ["XP"]],
+  "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"], ["XP"]],
 };
 let detBrand = null, detModel = null;
 try { const d = JSON.parse(localStorage.getItem("easyscreen-detector") || "null"); if (d && DETECTORS[d.brand]) { detBrand = d.brand; detModel = d.model; } } catch (e) {}
