@@ -3,7 +3,7 @@
 ## What you need
 
 - A **Uniden radar detector** that works with the R/Tach app (R4, R4W, R8, R8W, R9, or R9W), or a **Radenso DS1** (T4-S3
-  only, early support). All but the R9 have been tested on a T4-S3.
+  and CYD, early support). All but the R9 have been tested on a T4-S3; the DS1 on the CYD has not been tested yet.
 - **One display board**, either of these:
   - **LilyGO T4-S3** (2.41" AMOLED, the sharper and brighter screen). Sold by LilyGO's official store and by the usual
     online electronics shops. Search for "LilyGO T4-S3 2.41 AMOLED".
@@ -68,7 +68,7 @@ your phone's Bluetooth settings and pair the phone again (Menu > Pair phone).
 
 Pair the DS1 like a Uniden: BT pairing mode on the DS1, then pick it in Menu > Detector. The display shows up as
 "DS1@Display" in the Radenso Nexus app. Laser alerts, mute, and the Nexus app connection have been tested. Radar alerts,
-LOCK OUT, and changing settings from Nexus have not.
+LOCK OUT, and changing settings from Nexus have not. The CYD build has the same DS1 support (added in this version) but has not been tried with a DS1 yet. Changing DS1 settings from the display is off on both boards.
 
 ## Switching to a different detector
 
