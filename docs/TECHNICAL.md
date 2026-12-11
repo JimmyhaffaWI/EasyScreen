@@ -208,6 +208,18 @@ Settings writes are off unless built with `-DDS1_WRITES=1`. Not yet seen: radar 
 
 The display uses a random static address of the same `e0:00:01` form, because the phone app only lists devices with it.
 
+### Display address and the Android apps
+Some Android apps pick which devices to list by Bluetooth address, and they disagree (see [R8WLINK_NOTES.md](R8WLINK_NOTES.md)):
+R/Tach lists by name and accepts any address; Radenso Nexus needs `E0:00:01:...`; Highway Radar lists Unidens only at
+`E0:00:00:00:xx:xx` and DS1s only at `E0:00:01:xx:xx:xx` (name ignored). iOS apps can't see addresses.
+The T4-S3 uses one fixed DS1-style address (`DETECTOR_ADDR_DS1=1`, default): R/Tach, Nexus and Highway Radar's DS1 mode work; Highway
+Radar's Uniden mode doesn't list it. `-DDETECTOR_ADDR_DS1=0` uses a Uniden-style address instead (the reverse), and changing the address
+clears all pairings once. Changing the address per linked detector is avoided because phones would have to re-pair after every switch.
+Options: (1) ask the Highway Radar developer to also list `*@Display`; (2) advertise two fixed identities at once using the
+ESP32-S3's multiple advertising sets (needs bonding tests); (3) keep the build option and document the tradeoff.
+CYD note: on the classic ESP32, `BLE_OWN_ADDR_RANDOM` also turns on rotating private addresses, so phones may fail to reconnect;
+the detector-style address is therefore T4-S3 only.
+
 ## Protocol notes
 
 Parser follows <https://github.com/JeremyWhittaker/unidenr8_bluetooth/blob/main/docs/PROTOCOL.md>.
