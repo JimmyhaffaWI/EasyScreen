@@ -2,6 +2,24 @@
 
 # EasyScreen: a simple display for your radar detector
 
+## Repository folders and building
+The two screens are separate projects, so each can be changed without touching the other:
+
+| Folder | Board | Contains |
+|---|---|---|
+| [`cyd/`](cyd/) | CYD 2.8" (ESP32-2432S028R) | its own firmware source, `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `cyd/dist/` |
+| [`t4s3/`](t4s3/) | LilyGO T4-S3 (2.41" AMOLED) | its own firmware source (native LVGL screen), `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `t4s3/dist/` |
+
+Open `dist/EasyScreen-1.02.html` (Chrome or Edge), plug the display in, pick your board in step 3 and follow the steps. One page serves both screens.
+Shared notes live in `docs/`.
+
+### For developers
+Run PlatformIO from inside the folder of the board you are working on (`cd cyd` or `cd t4s3`). Build instructions, how it
+works and the Bluetooth details are in [docs/TECHNICAL.md](docs/TECHNICAL.md) (paths there are relative to the board folder).
+To rebuild the tool page (from the repo root): `python tools/make_tool.py`. It reads each board's own `<board>/tools/board.json`, `board_info.html` and `<board>/dist/*.bin`, so a board can be changed without touching the other.
+
+
+
 A small touch-screen display for radar detectors (Uniden R4 / R4W / R8 / R8W / R9 / R9W and, early, the Radenso DS1), over Bluetooth LE. It shows the detector's
 alerts in a layout modelled on the detector's own screen, and can relay the detector to a phone app (for example HighwayRadar)
 at the same time. Runs on the 2.8" "CYD" (ESP32-2432S028R) and, as an experimental port, the LilyGO T4-S3 AMOLED.

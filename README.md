@@ -17,8 +17,6 @@ Boards: **CYD 2.8"** (ESP32-2432S028R), and the **LilyGO T4-S3** (1.1 Preview, t
 
 ![LilyGO T4-S3 screens: idle, laser, K band, Ka multi-alert, locked-out X band, speed camera](docs/images/vortex-theme/contact-sheet.png)
 
-More screens (menu, portrait) in [docs/THEMES.md](docs/THEMES.md).
-
 ## How to install
 1. Open the **[EasyScreen web installer](https://jimmyhaffawi.github.io/EasyScreen/)** in Chrome or Edge on a computer.
 2. In step 1 (**Supported Detectors**), check that your detector is on the list.
@@ -30,10 +28,19 @@ That's it. Nothing to download.
 
 Tip: the **demo** builds show fake alerts, so you can try the screen without a detector.
 
+## First time using it
+1. Put your detector in Bluetooth pairing mode and power on the display.
+2. The display finds the detector and pairs. Tap the screen to open the menu for brightness, colors, layout, and more.
+3. Using the R/Tach phone app too? Connect the phone to the **display** (the entry ending in "@Display"), never straight
+   to the detector: the detector only accepts one Bluetooth connection at a time.
+
 ## Updating the CYD over Wi-Fi (no USB cable)
 Do the USB install above once with this version; it sets up the two firmware slots that Wi-Fi updates need. After that you have two ways:
 
 **On the display itself (no phone or computer):** Menu > **Software Update** > Wi-Fi network: pick your home Wi-Fi and type the password on the touch keyboard (saved on the display). Then tap **Install latest update**. The display pauses Bluetooth, downloads the newest version from this repository, checks it and restarts into it. The repository has to be public for this. Tap BOOT to cancel.
+
+<details>
+<summary><b>Backup: update from a phone or computer</b></summary>
 
 **From a phone or computer (backup, works without internet at the display):** the address below is the display's own, not a GitHub or internet address. It only works while your phone or computer is joined to the display's Wi-Fi, and that Wi-Fi has no internet, so **download the update file first**.
 1. While you still have internet, open the installer page, pick **Cheap Yellow Display** in step 3 and click **Download update file** (it matches the Real or Demo choice). You can also take `cyd-update.bin` or `cyd_demo-update.bin` from `cyd/dist/` here on GitHub.
@@ -41,36 +48,21 @@ Do the USB install above once with this version; it sets up the two firmware slo
 3. On your phone or computer join the Wi-Fi network **R8CYD-LOG** (password `update123`) in your Wi-Fi settings, then open **http://192.168.4.1/update** in the browser. If the page doesn't load, turn mobile data off and make sure you are still on R8CYD-LOG.
 4. Choose the downloaded file and press **Upload and update**. The display shows a progress bar and restarts by itself; your settings are kept.
 
-Use the update file here, never the `-full-0x0.bin` image. Wi-Fi turns itself off after 20 minutes. The T4-S3 is still updated over USB.
+Use the update file here, never the `-full-0x0.bin` image. Wi-Fi turns itself off after 20 minutes.
 
-## First time using it
-1. Put your detector in Bluetooth pairing mode and power on the display.
-2. The display finds the detector and pairs. Tap the screen to open the menu for brightness, colors, layout, and more.
-3. Using the R/Tach phone app too? Connect the phone to the **display** (the entry ending in "@Display"), never straight
-   to the detector: the detector only accepts one Bluetooth connection at a time.
+</details>
 
-Step-by-step guide with what to buy and how it all connects: [docs/SETUP.md](docs/SETUP.md).
+The T4-S3 is updated over USB.
 
 ## Notes
 * **Unofficial.** Not made or supported by Uniden, Radenso or any other detector maker.
 * Use at your own risk. Radar detectors are restricted in some places. Don't let a screen distract you from driving.
 * Car brand logos belong to their owners and are only for personal use. Delete `src/brands.h` to build without them.
 
-## Folders
-The two screens are separate projects, so each can be changed without touching the other:
-
-| Folder | Board | Contains |
-|---|---|---|
-| [`cyd/`](cyd/) | CYD 2.8" (ESP32-2432S028R) | its own firmware source, `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `cyd/dist/` |
-| [`t4s3/`](t4s3/) | LilyGO T4-S3 (2.41" AMOLED) | its own firmware source (native LVGL screen), `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `t4s3/dist/` |
-
-Open `dist/EasyScreen-1.02.html` (Chrome or Edge), plug the display in, pick your board in step 3 and follow the steps. One page serves both screens.
-Shared notes live in `docs/`.
-
-## For developers
-Run PlatformIO from inside the folder of the board you are working on (`cd cyd` or `cd t4s3`). Build instructions, how it
-works and the Bluetooth details are in [docs/TECHNICAL.md](docs/TECHNICAL.md) (paths there are relative to the board folder).
-To rebuild the tool page (from the repo root): `python tools/make_tool.py`. It reads each board's own `<board>/tools/board.json`, `board_info.html` and `<board>/dist/*.bin`, so a board can be changed without touching the other.
+## More
+* Step-by-step guide with what to buy and how it connects: [docs/SETUP.md](docs/SETUP.md)
+* How it works, building from source and the folder layout: [docs/TECHNICAL.md](docs/TECHNICAL.md)
+* More screenshots: [docs/THEMES.md](docs/THEMES.md)
 
 ## License
 GNU General Public License v3.0. See `LICENSE`.
