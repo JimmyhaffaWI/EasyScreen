@@ -720,7 +720,11 @@ static void menuItemTap(int i) {
   }
 }
 static void menuScreen(const View& v, const r8::DetSettings& d) {
-  const uint16_t acc = u565(accentRGB(d));
+  // The accent colour is taken once, when the menu opens. It follows the detector's own setting, which is re-read every
+  // couple of seconds; if that value ever changed while the menu was open, the whole menu would repaint.
+  static uint16_t accM = 0;
+  if (!ck[14][0]) accM = u565(accentRGB(d));
+  const uint16_t acc = accM;
   char val[I_N][28];
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
@@ -738,9 +742,9 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
                                       "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
   // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
   // whole menu every time made the screen flicker.
-  char fk[16]; snprintf(fk, sizeof fk, "m%u", (unsigned)acc);
-  const bool frame = chg(14, fk);
+  const bool frame = chg(14, "menu");
   if (frame) {
+    Serial.printf("[ui] menu frame painted (accent %04x)\n", (unsigned)acc);
     tft.fillScreen(K_BLACK);
     pageTitle("MENU", acc);
     hitClear();
@@ -1350,6 +1354,7 @@ static void loop(const View& v) {
   // switching page or orientation: new rotation, clear, repaint everything
   const int wantRot = rotFor(page);
   if (page != drawn || wantRot != drawnRot || needRepaint || needFull) {
+    Serial.printf("[ui] full repaint: page %d (drawn %d) rot %d (drawn %d) needRepaint %d needFull %d\n", (int)page, (int)drawn, wantRot, drawnRot, (int)needRepaint, (int)needFull);
     tft.setRotation(wantRot); drawnRot = wantRot;
     tft.fillScreen(C_BG);
     resetKeys(); hitClear();
