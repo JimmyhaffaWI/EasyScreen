@@ -796,7 +796,7 @@ static void diagScreen(const View& v, const r8::DetSettings& d) {
   drawT(b, 6, y, TL_DATUM, K_WHITE, F2); y += 16;
   snprintf(b, sizeof b, "Boot #%u  up %lus  heap %uk (min %uk)", dg::rBoot, (unsigned long)(millis() / 1000), (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
   drawT(b, 6, y, TL_DATUM, K_WHITE, F2); y += 16;
-  if (dg::wifiOn) { snprintf(b, sizeof b, "Wi-Fi R8CYD-LOG pw r8cyd-diag  http://192.168.4.1 (update: /update) %s", dg::staIp); drawT(b, 6, y, TL_DATUM, K_PHONE, F1); y += 12; }
+  if (dg::wifiOn) { snprintf(b, sizeof b, "Wi-Fi R8CYD-LOG pw update123  http://192.168.4.1 (update: /update) %s", dg::staIp); drawT(b, 6, y, TL_DATUM, K_PHONE, F1); y += 12; }
   y += 2;
   const int maxLines = (238 - y) / 9;
   for (int i = dg::lineCount() - 1, shown = 0; i >= 0 && shown < maxLines; i--) {

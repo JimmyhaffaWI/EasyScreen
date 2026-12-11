@@ -132,7 +132,7 @@ button.pri{color:#1a1100}
  <ol class="mu" style="margin:6px 0 6px 18px;padding:0">
   <li>Click <b>Download update file</b> (it matches the Real/Demo choice above).</li>
   <li>On the display: Menu &gt; Diagnostics &gt; <b>Wi-Fi</b>, or click <b>Start Wi-Fi update mode</b> here while connected.</li>
-  <li>Join the Wi-Fi network <b>R8CYD-LOG</b> (password <b>r8cyd-diag</b>) with your phone or computer and open <b>http://192.168.4.1/update</b>.</li>
+  <li>Join the Wi-Fi network <b>R8CYD-LOG</b> (password <b>update123</b>) with your phone or computer and open <b>http://192.168.4.1/update</b>.</li>
   <li>Choose the file you downloaded and press <b>Upload and update</b>. The display shows progress and restarts by itself. Settings are kept.</li>
  </ol>
  <div class="row"><button id="bUpd">Download update file</button><button id="bWifi">Start Wi-Fi update mode</button><span class="mu" id="updMsg"></span></div>
@@ -406,7 +406,7 @@ $("bUpd").onclick = async () => {
   $("updMsg").textContent = "Saved " + a.download + ".";
 };
 $("bWifi").onclick = async () => {
-  try { await cmd("wifi 1"); $("updMsg").textContent = "The display's Wi-Fi is on for 20 minutes: join R8CYD-LOG (password r8cyd-diag), open http://192.168.4.1/update"; }
+  try { await cmd("wifi 1"); $("updMsg").textContent = "The display's Wi-Fi is on for 20 minutes: join R8CYD-LOG (password update123), open http://192.168.4.1/update"; }
   catch (e) { $("updMsg").textContent = "Connect to the display first (step 2), or use Menu > Diagnostics > Wi-Fi on the display."; }
 };
 async function loadLib() {
