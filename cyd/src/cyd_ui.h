@@ -587,15 +587,29 @@ static void alertScreen(const View& v, const Snap& s) {
 // ------------------------------------------------------------------ Valentine One look
 // Modelled on the front of a Valentine One Gen2: a red 7-segment alert count, the band list (L, Ka, K, X), a stack of signal
 // bars, the Bluetooth symbol and three big arrows (front, side, rear). It replaces both the idle and the alert screen.
+static void v1Hex(int x1, int y1, int x2, int y2, int t, uint16_t c) {   // one segment: a bar with pointed ends, (x1,y1)-(x2,y2) is its centre line
+  const int r = t / 2;
+  if (y1 == y2) {                                                         // horizontal
+    tft.fillRect(x1 + r, y1 - r, x2 - x1 - 2 * r + 1, t, c);
+    tft.fillTriangle(x1, y1, x1 + r, y1 - r, x1 + r, y1 + r, c); tft.fillTriangle(x2, y2, x2 - r, y2 - r, x2 - r, y2 + r, c);
+  } else {                                                                // vertical
+    tft.fillRect(x1 - r, y1 + r, t, y2 - y1 - 2 * r + 1, c);
+    tft.fillTriangle(x1, y1, x1 - r, y1 + r, x1 + r, y1 + r, c); tft.fillTriangle(x2, y2, x2 - r, y2 - r, x2 + r, y2 - r, c);
+  }
+}
 static void v1Digit(int x0, int y0, int w, int h, int t, int n, uint16_t on, uint16_t off) {
   static const uint8_t PAT[10] = {0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B};   // bits a..g = 6..0
-  const int half = (h - 3 * t) / 2;
-  const int sx[7] = {x0 + t, x0 + w - t, x0 + w - t, x0 + t, x0, x0, x0 + t};
-  const int sy[7] = {y0, y0 + t, y0 + 2 * t + half, y0 + h - t, y0 + 2 * t + half, y0 + t, y0 + t + half};
-  const int sw[7] = {w - 2 * t, t, t, w - 2 * t, t, t, w - 2 * t};
-  const int sh[7] = {t, half, half, t, half, half, t};
+  const int g = 3, xl = x0 + t / 2, xr = x0 + w - t / 2, yt = y0 + t / 2, ym = y0 + h / 2, yb = y0 + h - t / 2;
   const uint8_t bits = (n >= 0 && n <= 9) ? PAT[n] : 0;
-  for (int i = 0; i < 7; i++) tft.fillRect(sx[i], sy[i], sw[i], sh[i], (bits & (0x40 >> i)) ? on : off);
+  const uint16_t c[7] = {(bits & 0x40) ? on : off, (bits & 0x20) ? on : off, (bits & 0x10) ? on : off, (bits & 0x08) ? on : off,
+                         (bits & 0x04) ? on : off, (bits & 0x02) ? on : off, (bits & 0x01) ? on : off};
+  v1Hex(xl + g, yt, xr - g, yt, t, c[0]);              // a  top
+  v1Hex(xr, yt + g, xr, ym - g, t, c[1]);              // b  upper right
+  v1Hex(xr, ym + g, xr, yb - g, t, c[2]);              // c  lower right
+  v1Hex(xl + g, yb, xr - g, yb, t, c[3]);              // d  bottom
+  v1Hex(xl, ym + g, xl, yb - g, t, c[4]);              // e  lower left
+  v1Hex(xl, yt + g, xl, ym - g, t, c[5]);              // f  upper left
+  v1Hex(xl + g, ym, xr - g, ym, t, c[6]);              // g  middle
 }
 static void v1Panel(const View& v, const Snap& s) {
   const bool alert = v.mode == M_ALERT;
@@ -618,7 +632,7 @@ static void v1Panel(const View& v, const Snap& s) {
   const uint16_t lit = muted ? dim565(RED, 45) : RED;
   tft.fillRoundRect(4, 34, 312, 162, 14, RGB(6, 6, 8));
   tft.drawRoundRect(4, 34, 312, 162, 14, RGB(60, 60, 66));
-  v1Digit(14, 50, 64, 112, 11, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
+  v1Digit(12, 48, 70, 116, 14, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
   for (int i = 0; i < 4; i++) drawT(LBL[i], 114, 62 + i * 32, MC_DATUM, bandOn[i] ? lit : LBL_OFF, FB18);
   for (int i = 0; i < 8; i++) tft.fillRect(150, 158 - i * 16, 42, 11, i < str ? lit : GHOST);   // bar 0 is the bottom one
@@ -630,7 +644,7 @@ static void v1Panel(const View& v, const Snap& s) {
   tft.fillTriangle(272, 44, 308, 86, 236, 86, aF);
   tft.fillTriangle(236, 114, 256, 102, 256, 126, aS); tft.fillTriangle(308, 114, 288, 102, 288, 126, aS); tft.fillRect(256, 110, 32, 8, aS);
   tft.fillTriangle(236, 142, 308, 142, 272, 184, aR);
-  if (fq[0]) drawT(fq, 160, 186, MC_DATUM, K_GREY, FB9);
+  if (fq[0]) drawT(fq, 160, 184, MC_DATUM, K_WHITE, FB12);
 }
 static void v1Screen(const View& v, const Snap& s) {
   const uint16_t acc = u565(accentRGB(s.det));
