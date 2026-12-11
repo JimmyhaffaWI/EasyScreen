@@ -21,9 +21,16 @@ More screens (menu, portrait) in [docs/THEMES.md](docs/THEMES.md).
 
 That's it. Nothing to download.
 
-Later updates need no USB cable: the installer page can download an update file, and the display accepts it over Wi-Fi (see `cyd/dist/README.md`).
-
 Tip: the **demo** builds show fake alerts, so you can try the screen without a detector.
+
+## Updating the CYD over Wi-Fi (no USB cable)
+Do the USB install above once with this version; it sets up the two firmware slots that Wi-Fi updates need. After that:
+1. Open the installer page, pick **Cheap Yellow Display** in step 3 and click **Download update file** (it matches the Real or Demo choice).
+2. On the display open Menu > Diagnostics > **Wi-Fi** (or click **Start Wi-Fi update mode** in the installer while connected).
+3. On your phone or computer join the Wi-Fi network **R8CYD-LOG** (password `r8cyd-diag`) and open **http://192.168.4.1/update**.
+4. Choose the downloaded file and press **Upload and update**. The display shows a progress bar and restarts by itself; your settings are kept.
+
+Use the update file here, never the `-full-0x0.bin` image. Wi-Fi turns itself off after 20 minutes. The T4-S3 is still updated over USB.
 
 ## First time using it
 1. Put your detector in Bluetooth pairing mode and power on the display.

@@ -55,6 +55,9 @@ with the detector itself.
    also after the display restarts. Up to 4 phones can be paired (iPhone or Android). Pairing a fifth phone removes the
    one paired longest ago.
 
+## Updating the CYD over Wi-Fi
+After one USB install of this version, the CYD can be updated without a cable. In the installer (step 3, CYD) click **Download update file**, then on the display open Menu > Diagnostics > **Wi-Fi**. Join the Wi-Fi network `R8CYD-LOG` (password `r8cyd-diag`), open `http://192.168.4.1/update`, choose the file and press **Upload and update**. The display restarts by itself and keeps your settings. If the page says "not an app update file", you picked the full `-full-0x0.bin` image: use the file from the download button instead.
+
 ## Updating from an earlier 1.1 Preview (T4-S3)
 
 This update gives the display a new Bluetooth address (the Radenso app and iPhones need it). After updating, pair once
