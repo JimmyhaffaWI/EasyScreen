@@ -1,5 +1,5 @@
 // v1_protocol.h
-// Valentine One Gen2 (with the V1connection LE adapter) over BLE: the Valentine "ESP" binary protocol.
+// Valentine One Gen2 (built-in Bluetooth) over BLE: the Valentine "ESP" binary protocol.
 // Pure C++ (no Arduino dependencies) so it can be unit-tested on a PC. Written from the published protocol facts
 // (frame layout, packet ids, bit masks); the results are converted into the r8:: structs the UI already uses.
 //
