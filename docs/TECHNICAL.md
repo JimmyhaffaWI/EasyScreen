@@ -274,7 +274,7 @@ This is a convenience display; the detector itself is the safety device.
 
 ## Valentine One Gen2 (CYD, `src/v1_protocol.h`)
 
-The CYD (build flag `-DDETECTOR_V1=1`) can link to a Valentine One Gen2 over its built-in Bluetooth (the V1connection LE adapter is only for the Gen1; it speaks the same protocol but has not been tried). It is found by name
+The CYD (build flag `-DDETECTOR_V1=1`) can link to a Valentine One Gen2 over its built-in Bluetooth. It is found by name
 (V1G2, "V1 Gen2", Valentine, V1connection, V1C, "V1 ...") or by the advertised service `92A0AFF4-9E05-11E2-AA59-F23C91AEC05E`. No pairing.
 The display subscribes to the two notify characteristics (`92A0B2D4...` short, `92A0B4E0...` long), writes to `92A0B6D4...`, and sends
 `reqVersion` (0x01) and `reqStartAlertData` (0x41). Frames are `AA dest orig id len payload checksum AB`; `len` includes the checksum, which
