@@ -1297,6 +1297,10 @@ static void pollTouch(const View& v) {
   const uint32_t now = millis();
   if (down) lastSeen = now;
   if (!down) { if (now - lastSeen > 60) wasDown = false; return; }
+  // first touch on a freshly flashed board (no saved calibration): go straight into calibration. Offered once per power-up,
+  // so cancelling with BOOT does not trap the user in it.
+  { static bool autoCalTried = false;
+    if (!xt::calValid() && !autoCalTried && !wasDown) { autoCalTried = true; calibrateAndRepaint(); wasDown = true; lastAct = millis(); lastSeen = lastAct; return; } }
   if (wasDown || now - lastAct < (page == PG_KEYS ? 110u : 250u)) return;
   wasDown = true; lastAct = now;
   toDrawn(drawnRot, x, y);
