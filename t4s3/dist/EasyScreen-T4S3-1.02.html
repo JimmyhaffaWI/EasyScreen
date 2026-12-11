@@ -34,7 +34,7 @@ label.radio{display:flex;gap:7px;align-items:center;margin:4px 0}
 .top .in{position:relative}
 .theme{position:absolute;top:12px;right:18px;padding:5px 11px;font-size:13px;border-radius:99px}
 .logo text{fill:var(--tx)}
-/* ---------- step 2: choose your detector ---------- */
+/* ---------- step 3: choose your detector ---------- */
 .models{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:10px 0 4px}
 .models:empty{display:none}
 .models button{text-align:left;display:flex;flex-direction:column;gap:2px}
@@ -109,14 +109,7 @@ button.pri{color:#1a1100}
  <div id="noSerial" class="mu" style="color:var(--bad);display:none">This browser can't talk to USB serial ports. Open this file in Chrome or Edge on a computer.</div>
 </div>
 
-<div class="card" id="detCard"><h2><i>2</i> Choose your Detector</h2>
- <div class="mu">Pick the brand, then your model. Only Bluetooth detectors are listed.</div>
- <div class="row" id="gBrand"></div>
- <div id="gModels" class="models"></div>
- <div class="row"><span id="pDet" class="pill">no detector chosen</span><span class="mu" id="detMsg"></span></div>
-</div>
-
-<div class="card"><h2><i>3</i> Flash firmware</h2>
+<div class="card"><h2><i>2</i> Flash firmware</h2>
  <div class="row"><b style="width:120px">Board</b><span class="pill ok">LilyGO T4-S3 (2.41" AMOLED)</span><input type="radio" name="bd" value="t4s3" checked hidden></div>
  <label class="radio"><input type="radio" name="fw" value="real" checked> Real build (talks to your detector) — built 2026-12-11 05:18</label>
  <label class="radio"><input type="radio" name="fw" value="demo"> Demo build (fake alerts, no detector needed) — built 2026-12-11 05:18</label>
@@ -125,8 +118,15 @@ button.pri{color:#1a1100}
  <div class="bar"><div id="pbar"></div></div><div class="mu" id="pTxt"></div>
 </div>
 
+<div class="card" id="detCard"><h2><i>3</i> Choose your Detector</h2>
+ <div class="mu">Pick the brand, then your model. Only Bluetooth detectors are listed.</div>
+ <div class="row" id="gBrand"></div>
+ <div id="gModels" class="models"></div>
+ <div class="row"><span id="pDet" class="pill">no detector chosen</span><span class="mu" id="detMsg"></span></div>
+</div>
+
 <div class="card" id="setCard"><h2><i>4</i> Settings</h2>
- <div class="mu" id="setMsg">Connect to the display (with the firmware from step 3 on it) to read and change settings. Changes apply immediately and are saved on the display.</div>
+ <div class="mu" id="setMsg">Connect to the display (with the firmware from step 2 on it) to read and change settings. Changes apply immediately and are saved on the display.</div>
  <div id="setBody" class="off">
   <div class="row"><b style="width:120px">Brightness</b><span id="gBright"></span></div>
   <div class="row"><b style="width:120px">Screen Layout</b><span id="gLayout"></span></div>
@@ -195,7 +195,7 @@ function onReply(l) {
     case "@CFG": { const m = {}; p.slice(1).forEach(kv => { const i = kv.indexOf("="); m[kv.slice(0, i)] = kv.slice(i + 1); });
       cfg = {bright: +m.bright, info: +m.info, layout: +m.layout, link: +m.link, acol: m.acol.split(",").map(Number)}; showCfg(); break; }
     case "@OK": if (l.indexOf("finished") > 0) { $("calMsg").textContent = "Calibration finished and saved."; cmd("get"); } break;
-    case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 3 and try again."; break;
+    case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 2 and try again."; break;
     default: logLine(l);
   }
 }
@@ -231,7 +231,7 @@ async function connect() {
     await openConsole(); setConn(true, "Connected. Waiting for the display to answer…");
     verOk = false; lists = {B:[],L:[],C:[],A:[],I:[]};
     for (let t = 0; t < 12 && !verOk && writer; t++) { await cmd("ver").catch(() => {}); await new Promise(r => setTimeout(r, 700)); }
-    if (!verOk) { $("connMsg").textContent = "Connected to the port, but the display did not answer. It may be running older firmware: flash the new build in step 3."; return; }
+    if (!verOk) { $("connMsg").textContent = "Connected to the port, but the display did not answer. It may be running older firmware: flash the new build in step 2."; return; }
     $("connMsg").textContent = "Display found.";
     await cmd("list"); await new Promise(r => setTimeout(r, 400)); await cmd("get");
   } catch (e) { setConn(false, "Could not open the port: " + e.message); port = null; }
@@ -293,7 +293,7 @@ $("bSave").onclick = () => { const b = new Blob([$("tLog").value], {type: "text/
   a.href = URL.createObjectURL(b); a.download = "r8cyd-log-" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt"; a.click(); };
 $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 
-// ---------- step 2: choose your detector (the choice is remembered in this browser)
+// ---------- step 3: choose your detector (the choice is remembered in this browser)
 // ready: true = works with the current firmware (Uniden's R4/R8/R9 Bluetooth protocol). The rest are coming.
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],
@@ -329,7 +329,7 @@ function showDetector() {
   const p = $("pDet");
   if (!hit) { p.textContent = "no detector chosen"; p.className = "pill"; $("detMsg").textContent = ""; return; }
   p.textContent = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + detModel; p.className = "pill " + (hit[1] ? "ok" : "");
-  $("detMsg").textContent = hit[1] ? "Works with the firmware in step 3." : "Support for this detector is on the way; the current firmware talks to Uniden R4/R8/R9 detectors.";
+  $("detMsg").textContent = hit[1] ? "Works with the firmware in step 2." : "Support for this detector is on the way; the current firmware talks to Uniden R4/R8/R9 detectors.";
 }
 showBrands();
 
