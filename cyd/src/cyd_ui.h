@@ -977,27 +977,19 @@ static void act(const Hit& h) {
   resetKeys();
 }
 static void pollTouch(const View& v) {
-  static bool wasDown = false; static int sx = 0, sy = 0, lx = 0, ly = 0; static uint32_t downMs = 0, lastAct = 0, lastSeen = 0;
-  static int rot = 0;
+  // Acts once per press (like the original firmware), so a flickery release or a slightly moving finger cannot swallow a tap.
+  static bool wasDown = false; static uint32_t lastAct = 0, lastSeen = 0;
   int x, y;
   const bool down = xt::read(x, y);
   const uint32_t now = millis();
-  if (down) { lastSeen = now; lx = x; ly = y; }
-  if (down && !wasDown) { sx = x; sy = y; downMs = now; wasDown = true; rot = drawnRot; }
-  else if (wasDown && !down && now - lastSeen > 40) {                  // released: a tap unless the finger moved (a swipe)
-    wasDown = false;
-    if (abs(lx - sx) > 30 || abs(ly - sy) > 30 || now - lastAct < 200) return;
-    lastAct = now;
-    int tx = sx, ty = sy; toDrawn(rot, tx, ty);
-    if (page == PG_MAIN) {
-      const Hit* h = hitAt(tx, ty);
-      if (h) { act(*h); return; }
-      if (v.mode == M_IDLE || v.mode == M_NODATA || v.mode == M_SEARCH) { page = PG_MENU; resetKeys(); }       // tap anywhere on the idle screen opens the menu
-      return;
-    }
-    const Hit* h = hitAt(tx, ty);
-    if (h) act(*h);
-  }
+  if (down) lastSeen = now;
+  if (!down) { if (now - lastSeen > 60) wasDown = false; return; }
+  if (wasDown || now - lastAct < 250) return;
+  wasDown = true; lastAct = now;
+  toDrawn(drawnRot, x, y);
+  const Hit* h = hitAt(x, y);
+  if (h) { act(*h); return; }
+  if (page == PG_MAIN && (v.mode == M_IDLE || v.mode == M_NODATA || v.mode == M_SEARCH)) { page = PG_MENU; resetKeys(); }   // tap anywhere on the idle screen opens the menu
 }
 // BOOT button: hold ~0.7 s opens the menu from the main screen, and closes it from the menu (touch is the main way).
 static void pollButton() {
