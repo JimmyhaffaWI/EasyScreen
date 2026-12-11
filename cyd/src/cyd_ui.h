@@ -22,7 +22,7 @@ static bool gAlertBtns = true;       // "btns": MUTE / LOCK OUT buttons (and tap
 static char wifiSsid[40] = "", wifiPass[72] = "";   // home Wi-Fi for software updates (prefs "ssid"/"pass", same keys as the Wi-Fi log page)
 static char updMsg[110] = "";
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_LAYOUT, PG_INFO, PG_BRAND, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_LAYOUT, PG_INFO, PG_BRAND, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_THEME };
 static Page page = PG_MAIN;
 static Page drawn = (Page)255;
 static bool needRepaint = true;
@@ -697,7 +697,7 @@ static void savePrefs() {
   prefs.putUChar("colsrc", (uint8_t)gColSrc); prefs.putUChar("frame", (uint8_t)gFrameCol);
   prefs.putBool("ibmatch", gInfoMatch); prefs.putBool("btns", gAlertBtns); prefs.putUChar("theme", (uint8_t)gTheme);
 }
-enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_EXIT, I_N };
+enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_THEME, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_EXIT, I_N };
 static void openPage(Page p) { page = p; }
 static void calibrateAndRepaint();
 static void goBack() { page = (page == PG_BRAND) ? PG_INFO : (page == PG_WIFI || page == PG_KEYS) ? PG_UPDATE : PG_MENU; }
@@ -707,6 +707,7 @@ static void menuItemTap(int i) {
     case I_BRIGHT: gBright = (gBright + 1) % BR_N; prefs.putUChar("bright", (uint8_t)gBright); applyBrightness(); break;
     case I_LAYOUT: openPage(PG_LAYOUT); break;
     case I_COLORS: openPage(PG_COLORS); break;
+    case I_THEME: openPage(PG_THEME); break;
     case I_INFO: openPage(PG_INFO); break;
     case I_LINK: setLinkEnabled(!gLinkEnabled); break;
     case I_BTNS: gAlertBtns = !gAlertBtns; savePrefs(); dlog("[ui] alert buttons %s", gAlertBtns ? "on" : "off"); break;
@@ -729,6 +730,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
   snprintf(val[I_COLORS], 28, "%s", gColSrc ? "Display only" : "Match detector");
+  snprintf(val[I_THEME], 28, "%s", gTheme == 1 ? "Uniden" : gTheme == 2 ? "Valentine" : (gV1Active ? "Auto: V1" : "Auto: Uniden"));
   snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : infoName(gInfo));
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
@@ -738,7 +740,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_DET], 28, "%s", v.connected && gModelTxt[0] ? gModelTxt : "Find new");
   if (wifiSsid[0]) snprintf(val[I_UPDATE], 28, "%s", wifiSsid); else strcpy(val[I_UPDATE], "set up Wi-Fi");
   strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], "");
-  static const char* const T[I_N] = {"Brightness", "Screen Layout", "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
+  static const char* const T[I_N] = {"Brightness", "Screen Layout", "Color Settings", "Detector Theme", "Info Box", "Radar Link", "Alert Buttons",
                                       "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
   // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
   // whole menu every time made the screen flicker.
@@ -776,6 +778,11 @@ static void layoutScreen(const r8::DetSettings& d) {
 }
 static void layoutPick(int i) { gLayout = i; prefs.putUChar("layout", (uint8_t)gLayout); drawn = (Page)255; needRepaint = true; }
 
+static void themeScreen(const r8::DetSettings& d) {
+  static const char* const nm[3] = {"Auto (by detector)", "Uniden", "Valentine One"};
+  optionScreen("DETECTOR THEME", nm, 3, gTheme, u565(accentRGB(d)), "");
+}
+static void themePick(int i) { gTheme = i; savePrefs(); drawn = (Page)255; needRepaint = true; resetKeys(); }
 static void infoScreen(const r8::DetSettings& d) {
   const uint16_t acc = u565(accentRGB(d));
   static const char* nm[6]; int n = 0, cur = -1;
@@ -1269,6 +1276,7 @@ static void act(const Hit& h) {
     case A_ITEM: menuItemTap(h.arg); break;
     case A_OPT:
       if (page == PG_LAYOUT) layoutPick(h.arg);
+      else if (page == PG_THEME) themePick(h.arg);
       else if (page == PG_INFO) infoPick(h.arg);
       else if (page == PG_COLORS) colorsPick(h.arg);
       break;
@@ -1404,6 +1412,7 @@ static void loop(const View& v) {
     switch (page) {
       case PG_MENU: menuScreen(v, s.det); break;
       case PG_LAYOUT: layoutScreen(s.det); break;
+      case PG_THEME: themeScreen(s.det); break;
       case PG_INFO: infoScreen(s.det); break;
       case PG_BRAND: brandScreen(s.det); break;
       case PG_COLORS: colorsScreen(s.det); break;
