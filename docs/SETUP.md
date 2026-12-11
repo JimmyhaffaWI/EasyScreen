@@ -2,8 +2,8 @@
 
 ## What you need
 
-- A **Uniden radar detector** that works with the R/Tach app (R4, R4W, R8, R8W, R9, or R9W), or a **Radenso DS1** (T4-S3
-  and CYD, early support). All but the R9 have been tested on a T4-S3; the DS1 on the CYD has not been tested yet.
+- A **radar detector** from the supported list: a Uniden that works with the R/Tach app (R4, R4W, R8, R8W, R9, or R9W), or a **Radenso DS1** (T4-S3
+  and CYD, early support). More brands are on the way. All but the R9 have been tested on a T4-S3; the DS1 on the CYD has not been tested yet.
 - **One display board**, either of these:
   - **LilyGO T4-S3** (2.41" AMOLED, the sharper and brighter screen). Sold by LilyGO's official store and by the usual
     online electronics shops. Search for "LilyGO T4-S3 2.41 AMOLED".

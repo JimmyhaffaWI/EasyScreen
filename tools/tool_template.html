@@ -167,7 +167,7 @@ button.pri{color:#1a1100}
  <textarea id="tLog" readonly placeholder="Click “Get full log” to read the event log and the last raw packets. Everything the display prints over USB also appears below."></textarea>
  <div class="row"><input id="iCmd" class="grow" placeholder="Advanced: type a command, e.g. !get  or  !set bright 3  or  l"><button id="bSend" disabled>Send</button></div>
 </div>
-<div class="foot">Unofficial: not made or supported by Uniden. Use at your own risk. · EasyScreen 1.02</div>
+<div class="foot">Unofficial: not made or supported by Uniden, Radenso or any other detector maker. Use at your own risk. · EasyScreen 1.02</div>
 </div>
 <script>
 "use strict";
@@ -378,7 +378,7 @@ function showDetector() {
   const p = $("pDet");
   if (!hit) { p.textContent = "no detector chosen"; p.className = "pill"; $("detMsg").textContent = ""; return; }
   p.textContent = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + detModel; const rdy = isReady(detBrand, detModel, hit[1]); p.className = "pill " + (rdy ? "ok" : "");
-  $("detMsg").textContent = rdy ? "Works with the firmware in step 3." : "Support for this detector is on the way; the current firmware talks to Uniden R4/R8/R9 detectors.";
+  $("detMsg").textContent = rdy ? "Works with the firmware in step 3." : "Support for this detector is on the way. See the ones marked “Works now”.";
 }
 showBrands();
 
