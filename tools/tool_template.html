@@ -126,6 +126,16 @@ button.pri{color:#1a1100}
  <label class="radio"><input type="radio" name="fw" value="file"> A .bin file I choose: <input type="file" id="fFile" accept=".bin"></label>
  <div class="row"><button id="bFlash" class="pri">Flash to display</button><span class="mu" id="flashMsg">Writes the whole image at address 0x0. Saved settings may reset. Needs an internet connection the first time (downloads the flashing library).</span></div>
  <div class="bar"><div id="pbar"></div></div><div class="mu" id="pTxt"></div>
+<div data-bd="cyd" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bd,#ddd)">
+ <div class="row"><b>Update over Wi-Fi</b><span class="mu">No USB cable needed once this version is on the display (flash it with the button above one time first).</span></div>
+ <ol class="mu" style="margin:6px 0 6px 18px;padding:0">
+  <li>Click <b>Download update file</b> (it matches the Real/Demo choice above).</li>
+  <li>On the display: Menu &gt; Diagnostics &gt; <b>Wi-Fi</b>, or click <b>Start Wi-Fi update mode</b> here while connected.</li>
+  <li>Join the Wi-Fi network <b>R8CYD-LOG</b> (password <b>r8cyd-diag</b>) with your phone or computer and open <b>http://192.168.4.1/update</b>.</li>
+  <li>Choose the file you downloaded and press <b>Upload and update</b>. The display shows progress and restarts by itself. Settings are kept.</li>
+ </ol>
+ <div class="row"><button id="bUpd">Download update file</button><button id="bWifi">Start Wi-Fi update mode</button><span class="mu" id="updMsg"></span></div>
+</div>
  </div>
 </div>
 
@@ -171,7 +181,7 @@ function selectBoard(b) {
   $("bdOpts").hidden = false; $("bdHint").textContent = "";
   $("tReal").textContent = BOARDS[b].realTime; $("tDemo").textContent = BOARDS[b].demoTime;
   if (typeof showModels === "function") showModels();
-  document.querySelectorAll("#setBody [data-bd]").forEach(x => { x.hidden = x.dataset.bd !== b; });
+  document.querySelectorAll("#setBody [data-bd], #bdOpts [data-bd]").forEach(x => { x.hidden = x.dataset.bd !== b; });
 }
 document.querySelectorAll(".bdb").forEach(x => { x.onclick = () => selectBoard(x.dataset.bd); });
 const $ = id => document.getElementById(id);
@@ -386,6 +396,18 @@ async function fwBytes(b64) {
   const ds = new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream("deflate-raw")));
   return new Uint8Array(await ds.arrayBuffer());
 }
+$("bUpd").onclick = async () => {
+  const which = document.querySelector("input[name=fw]:checked").value;
+  if (!board || which === "file") { $("updMsg").textContent = "Choose the Real or Demo build above first."; return; }
+  const all = await fwBytes(FW[board][which]);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([all.slice(0x10000)], {type: "application/octet-stream"}));
+  a.download = board + (which === "demo" ? "_demo" : "") + "-update.bin"; a.click();
+  $("updMsg").textContent = "Saved " + a.download + ".";
+};
+$("bWifi").onclick = async () => {
+  try { await cmd("wifi 1"); $("updMsg").textContent = "The display's Wi-Fi is on for 20 minutes: join R8CYD-LOG (password r8cyd-diag), open http://192.168.4.1/update"; }
+  catch (e) { $("updMsg").textContent = "Connect to the display first (step 2), or use Menu > Diagnostics > Wi-Fi on the display."; }
+};
 async function loadLib() {
   let err;
   for (const u of CDNS) { try { const m = await import(u); if (m.ESPLoader && m.Transport) return m; } catch (e) { err = e; } }
