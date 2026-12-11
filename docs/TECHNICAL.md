@@ -1,3 +1,5 @@
+> **Folder layout:** the CYD and the T4-S3 are separate projects (`cyd/` and `t4s3/`). Paths below such as `src/`, `tools/` and `platformio.ini` are relative to the folder of the board you are working on.
+
 # Jimmy's Simple Uniden Screen
 
 A small touch-screen display for Uniden R4 / R4W / R8 / R8W / R9 / R9W radar detectors, over Bluetooth LE. It shows the detector's
