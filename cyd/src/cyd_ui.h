@@ -654,23 +654,22 @@ static void v1Panel(const View& v, const Snap& s) {
 static void v1Screen(const View& v, const Snap& s) {
   const uint16_t acc = u565(accentRGB(s.det));
   const bool alert = v.mode == M_ALERT;
-  if (!alert) {                                                            // idle: the menu button, like the normal idle screen
-    const int MBX = 320 - 46, MBY = 1, MBW = 42, MBH = 28;
+  const int MBX = 320 - 46, MBY = 1, MBW = 42, MBH = 28;                   // menu button, top right, same tile as the Uniden look
+  char mk[24]; snprintf(mk, sizeof mk, "mb%u", (unsigned)acc);
+  if (chg(2, mk)) { tile(MBX, MBY, MBW, MBH, dim565(acc, 75), false, 2); menuIcon(MBX, MBY, MBW, MBH, K_WHITE); }
+  statusBar(v, MBX - 22, acc);
+  if (!alert) {
     if (chg(1, "menubtn")) hitAdd(MBX, MBY, MBW, MBH, A_MENU);
-    char mk[24]; snprintf(mk, sizeof mk, "mb%u", (unsigned)acc);
-    if (chg(2, mk)) { tile(MBX, MBY, MBW, MBH, dim565(acc, 75), false, 2); menuIcon(MBX, MBY, MBW, MBH, K_WHITE); }
-    statusBar(v, MBX - 22, acc);
     v1Panel(v, s);
     return;
   }
-  statusBar(v, 320, acc);
   v1Panel(v, s);
   if (gAlertBtns != btnsOn) { btnsOn = gAlertBtns; ck[7][0] = 0; }
   bool isMuted = v.muted;
   if (gMutePend >= 0) { if ((gMutePend == 1) == isMuted || millis() - gMutePendMs > 8000) gMutePend = -1; else isMuted = gMutePend == 1; }
   strcpy(muteCmd, isMuted ? "BTreqMUTE:0" : "BTreqMUTE:1"); lockCmd[0] = 0;
   char key[64]; snprintf(key, sizeof key, "v1b|%d|%u|%d", (int)isMuted, (unsigned)acc, (int)gAlertBtns);
-  if (chg(7, key)) paintButtons(false, isMuted ? "UNMUTE" : "MUTE", "", acc, isMuted, acc);
+  if (chg(7, key)) { paintButtons(false, isMuted ? "UNMUTE" : "MUTE", "", acc, isMuted, acc); hitAdd(MBX, MBY, MBW, MBH, A_MENU); }   // added last = tested first
 }
 
 struct Tile { const char* title; char value[28]; };
@@ -1335,7 +1334,12 @@ static void loop(const View& v) {
   pollButton();
   if (brightSaveAt && millis() > brightSaveAt) brightSaveAt = 0;
 #if MENU_CLOSE_ON_ALERT
-  if (page != PG_MAIN && (v.mode == M_ALERT || v.mode == M_CAM)) { page = PG_MAIN; }              // never hide a warning
+  {                                                                                                 // never hide a warning
+    static size_t lastN = 0; const size_t nowN = v1Look() ? snap().alerts.alerts.size() : 0;
+    const bool newer = nowN > lastN; lastN = nowN;
+    // Valentine look: the menu may stay open over a steady alert (the V1 alerts for minutes in traffic); it closes when a new one arrives
+    if (page != PG_MAIN && (v.mode == M_ALERT || v.mode == M_CAM) && (!v1Look() || v.mode == M_CAM || newer)) page = PG_MAIN;
+  }
 #endif
   menuOpen = page != PG_MAIN;
   if (page != PG_FINDDET) pOpenMs = 0;
