@@ -24,7 +24,7 @@ One firmware for every supported display: a shared core, a thin layer per board,
 | `lib/`, `lib_t4s3/` | NimBLE-Arduino 1.4.3 (vendored, pinned, with bounded GATT waits), LilyGO AMOLED driver (vendored) |
 | `test/` | host-side tests of the core (`test/host_test.cpp`) |
 | `tools/` | installer page builder, release image and manifest scripts, PC-side tools |
-| `cyd/`, `t4s3/` | release files only: `dist/` (ready-to-flash images, the Wi-Fi update files and `latest.json`) and `tools/` (the installer page's board entry). No source |
+| `cyd/`, `cyd_classic/`, `cyd_vortex/`, `t4s3/` | release files only: `dist/` (ready-to-flash images, the Wi-Fi update files and `latest.json`) and `tools/` (the installer page's board entry). No source |
 | `.github/workflows/` | CI (build every board, run the host tests) and the release workflow |
 
 Open `dist/EasyScreen-1.02.html` (Chrome or Edge), plug the display in, pick your board in step 3 and follow the steps. One page serves both screens.
@@ -42,7 +42,9 @@ Pushing a tag `v*` runs `.github/workflows/release.yml`: it builds every board a
 `<board>-full-0x0.bin`, `<board>_demo-full-0x0.bin`, `<board>-update.bin`, `<board>_demo-update.bin` and `<board>-latest.json`.
 For a plain `vX.Y.Z` tag (no `-rc1` suffix) it also commits the same files to `<board>/dist/` on `main` (and rebuilds the installer page).
 CYDs in the field read `https://raw.githubusercontent.com/<owner>/EasyScreen/main/cyd/dist/latest.json` and the `-update.bin`
-next to it, so `cyd/dist/` stays where it is and keeps its format; that commit is how it stays current. Run
+next to it, so `cyd/dist/` stays where it is and keeps its format; that commit is how it stays current. The Classic and
+Vortex CYD builds report `cyd_classic` and `cyd_vortex` and read `cyd_classic/dist/` and `cyd_vortex/dist/`, which the release
+fills the same way (until the first release there is no manifest there and Software Update says so). Run
 `python tools/make_manifest.py <board>` by hand to do the same for a local build (copy the four files into `<board>/dist/` first).
 
 ## License and credits
