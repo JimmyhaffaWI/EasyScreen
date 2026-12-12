@@ -19,11 +19,21 @@ custom_usb_serial = ${local.t4s3_serial}
 custom_protected_serials = ${local.protected_serials}
 monitor_port = hwgrep://SER=${local.t4s3_serial}
 
+[env:t4s3_classic]
+custom_usb_serial = ${local.t4s3_serial}
+custom_protected_serials = ${local.protected_serials}
+monitor_port = hwgrep://SER=${local.t4s3_serial}
+
+[env:t4s3_classic_demo]
+custom_usb_serial = ${local.t4s3_serial}
+custom_protected_serials = ${local.protected_serials}
+monitor_port = hwgrep://SER=${local.t4s3_serial}
+
 ; Pin the detector by its Bluetooth address (optional; normally the display remembers the first detector it pairs
 ; with). Either set it here, which replaces the env's build_flags, so repeat them:
 ;
 ; [env:t4s3]
-; build_flags = ${t4.build_flags}
+; build_flags = ${board_t4s3.build_flags}
 ;     -DDEMO_MODE=0
 ;     -DR8_ADDRESS=\"AA:BB:CC:DD:EE:FF\"
 ;

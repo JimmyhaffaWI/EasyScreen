@@ -11,7 +11,7 @@ A small touch-screen display for your radar detector. It connects to the detecto
 
 Works with: Uniden R4, R4W, R8, R8W, R9, and R9W, and the Radenso DS1 (LilyGO T4-S3 and the CYD, early support; tested on the T4-S3 only). The R9 (non-W) has not been tested. On the CYD only, there is also early support for the Valentine One Gen2 over its built-in Bluetooth (alerts, mute and phone relay; not tested on a real V1 yet).
 
-Boards: **CYD 2.8"** (ESP32-2432S028R), and the **LilyGO T4-S3** (1.1 Preview, tested by one person so far).
+Boards: **CYD 2.8"** (ESP32-2432S028R), and the **LilyGO T4-S3** (version 1.2, tested by one person so far).
 
 ## Theme preview
 
@@ -29,10 +29,11 @@ That's it. Nothing to download.
 Tip: the **demo** builds show fake alerts, so you can try the screen without a detector.
 
 ## First time using it
-1. Put your detector in Bluetooth pairing mode and power on the display.
-2. The display finds the detector and pairs. Tap the screen to open the menu for brightness, colors, layout, and more.
-3. Using the R/Tach phone app too? Connect the phone to the **display** (the entry ending in "@Display"), never straight
+1. Put your detector in Bluetooth pairing mode and power on the display. The display finds the detector and pairs. Do this first, before the phone.
+2. Tap the screen to open the menu for brightness, colors, layout, and more. With several detectors, use **Detector** in the menu to switch between them (it takes about 4 to 7 seconds).
+3. Using the R/Tach phone app too? Pair the phone with the **display** last (Menu > **Pair phone**, then pick the entry ending in "@Display"), never straight
    to the detector: the detector only accepts one Bluetooth connection at a time.
+4. Ran an earlier T4-S3 build? After installing, remove the old "...@Display" entry from the phone's Bluetooth settings, and put each detector in pairing mode once so the display can pair with it again. See [docs/SETUP.md](docs/SETUP.md).
 
 ## Updating the CYD over Wi-Fi (no USB cable)
 Do the USB install above once with this version; it sets up the two firmware slots that Wi-Fi updates need. After that you have two ways:
@@ -52,7 +53,7 @@ Use the update file here, never the `-full-0x0.bin` image. Wi-Fi turns itself of
 
 </details>
 
-The T4-S3 is updated over USB.
+The T4-S3 is updated over USB, with the installer page above. Its 1.2 firmware has no Wi-Fi update yet.
 
 ## Notes
 * **Unofficial.** Not made or supported by Uniden, Radenso or any other detector maker.

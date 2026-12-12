@@ -102,20 +102,25 @@ The status line shows `+PHONE` while a phone is connected.
   also what makes the automatic reconnect work. Details: [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
 ## LilyGO T4-S3 build (2.41" AMOLED)
-Environments `t4s3` (real) and `t4s3_demo` (fake alerts). Same BLE / relay / parser core as the CYD; the T4-S3 has its own
-native LVGL 8.4 UI drawn at the panel's resolution (600x450 landscape or 450x600 portrait), no scaling:
+`t4s3/` is a self-contained PlatformIO project. Environments: `t4s3` and `t4s3_demo` (the Vortex look, real and fake alerts),
+`t4s3_classic` and `t4s3_classic_demo` (the Classic look, the CYD's original idle and alert screens). The shared core (BLE,
+relay, parser, diagnostics) is in `src/core/`, the display layer in `src/boards/t4s3/`, the vendored NimBLE in `lib/`. The T4-S3
+has its own native LVGL 8.4 UI drawn at the panel's resolution (600x450 landscape or 450x600 portrait), no scaling.
+Checks: `c++ -std=c++17 -Isrc/core -Isrc -o /tmp/t test/host_test.cpp && /tmp/t` runs the protocol and logic tests, and
+`test/t4s3_ui_sim/build.sh` renders the screens on the computer (needs one `pio run -e t4s3_demo` first, for LVGL).
+Each build also writes `<env>-full-0x0.bin` (flash at 0x0) and `<env>-update.bin` (app only) next to `firmware.bin`.
 
-- `src/t4s3_lvgl.*`: panel, touch and flush glue, adapted from kennygarreau/v1g2-t4s3 `LV_Helper` (MIT). All four rotations
+- `src/boards/t4s3/t4s3_lvgl.*`: panel, touch and flush glue, adapted from kennygarreau/v1g2-t4s3 `LV_Helper` (MIT). All four rotations
   (the LilyGO library's `setRotation` also turns the touch controller), HUD mirror done in the flush callback.
-- `src/t4s3_ui.h`: separate LVGL screens (idle, alert, menu, orientation, colours, diagnostics). A screen switch builds the
+- `src/boards/t4s3/t4s3_ui.h`: separate LVGL screens (idle, alert, menu, orientation, colours, diagnostics). A screen switch builds the
   new screen and deletes the old one. Buttons act on a tap only: a press that moved more than 30 px (a swipe) is ignored.
-- `src/uniden_settings.h`: the detector's own display settings from Settings1 (frame colour, arrow / band colours, idle
+- `src/core/uniden_settings.h`: the detector's own display settings from Settings1 (frame colour, arrow / band colours, idle
   display Scan / Mode / Time, Scan Icon heart, left box, mph / km/h, Laser Gun ID, mute-memory bands, GPS). The last read
   is kept in flash so the screen matches the detector from power-up. Colours can be set manually instead (menu > Colours).
 - Alerts: band, frequency, arrow, 8-segment bar, up to 4 alerts as rows, held 1.5 s after they end. MUTE / UNMUTE and
   LOCK OUT / UNLOCK (LOCK OUT only where the detector can lock out: X/K, Ka and MRCD only with Mute Memory = X,K,Ka, needs
   GPS). The buttons only log the command unless built with `-DUI_DETECTOR_WRITES=1`. Locked-out alerts are grey.
-- Fonts: Montserrat (LVGL built-ins plus Montserrat Bold 32 / 56 / 100 generated with lv_font_conv, OFL, `src/fonts/`).
+- Fonts: Montserrat (LVGL built-ins plus Montserrat Bold 32 / 56 / 100 generated with lv_font_conv, OFL, `src/boards/t4s3/fonts/`).
 
 USB commands added on the T4-S3: `!shot` + `!shotrows a b` (screenshot; `python tools/shot.py out.png [--ui menu]` makes a
 PNG, re-requesting rows the USB serial dropped), `!touchlog 1` (prints every touch: raw and LVGL coordinates, TAP / swipe
@@ -203,7 +208,7 @@ Built in with `-DDETECTOR_DS1=1` (on in the T4-S3 builds). From our own captures
 random static address starting `e0:00:01`, uses the same GATT services and characteristics as the Uniden detectors,
 pairs the same way (BT pairing mode, "just works"), and sends the same text formats. A laser alert looks like
 `1,00,LASER,5,0,00.0000,0,1&0&0&0` (mute field 2 when muted) and idle telemetry like `00.0&0&0,0,0,D&0&14`. It doesn't
-notify, so the display reads it once a second. `BTreqMUTE:0/1` works. Packets are parsed in `src/ds1_protocol.h`.
+notify, so the display reads it once a second. `BTreqMUTE:0/1` works. Packets are parsed in `src/core/ds1_protocol.h`.
 Settings writes are off unless built with `-DDS1_WRITES=1`. Not yet seen: radar alerts, lock-out (`BTreqMMEM`), GPS data.
 
 The display uses a random static address of the same `e0:00:01` form, because the phone app only lists devices with it.

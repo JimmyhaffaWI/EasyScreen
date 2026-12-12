@@ -31,3 +31,20 @@ the screen looks like real use: the detector model and a connected phone in the 
 a steady speed. Each alert is a real packet run through the same parser, for example
 `!alert 1,01,LASER,8,0,15,0,1&0&0&0` for the laser shot (field 5 is the gun ID). See [TECHNICAL.md](TECHNICAL.md) for
 the other USB commands.
+
+## Classic theme (T4-S3)
+
+The T4-S3 can also be built with the Classic look of the original CYD firmware (builds `t4s3_classic` and `t4s3_classic_demo`,
+flag `-DTHEME_CLASSIC=1`, code in `src/boards/t4s3/t4s3_classic.h`). It replaces the idle and alert screens only. The menu,
+colors, detector picker, and diagnostics pages are the Vortex ones. The installer flashes the Vortex look. The Classic firmware files are in `t4s3/dist/`.
+
+| | |
+|---|---|
+| ![Idle](images/t4s3-classic-theme/idle.png) | ![Ka with more alerts](images/t4s3-classic-theme/ka-multi-alert.png) |
+| Idle: speed box framed in the detector's color, "CLEAR", the amber scanning bar, and the sensitivity mode. | Ka with more alerts: arrow, band, frequency, slanted signal bar, with K and X listed in the strip. |
+| ![Laser](images/t4s3-classic-theme/laser.png) | ![Locked out](images/t4s3-classic-theme/locked-out.png) |
+| Laser with the gun named. | A locked-out (mute memory) X alert is grey and offers UNLOCK. |
+
+These images come from a host simulator, not from a display: `test/t4s3_ui_sim/build.sh <outdir> classic|vortex land|port`
+builds the real UI code against LVGL 8.4 and the real fonts on a computer and renders every screen to PNG (needs one
+`pio run -e t4s3_demo` first, to fetch LVGL).
