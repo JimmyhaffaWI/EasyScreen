@@ -477,11 +477,22 @@ $("bFlash").onclick = async () => {
     try { await loader.after("hard_reset"); } catch (e) {}
     try { await transport.disconnect(); } catch (e) {}
     await new Promise(r => setTimeout(r, 1500));
-    say("Flashed OK. Reconnecting…"); flashing = false;
-    port = null;                                       // the board restarts; the USB port may re-appear as a new one
-    $("connMsg").textContent = "Flashed. Click Connect (and pick the port again if asked) to read the display.";
-    setConn(false);
-    say("Flashed OK.");
+    // Reconnect to the display by itself. The board restarts and, on the T4-S3 (native USB), its port disappears and comes
+    // back, so look for the same USB device among the ports this page already has permission for.
+    const pinfo = port && port.getInfo ? port.getInfo() : {};
+    port = null; setConn(false);
+    $("connMsg").textContent = "Flashed. Reconnecting to the display…"; say("Flashed OK. Reconnecting to the display…");
+    for (let t = 0; t < 15 && !(writer && verOk); t++) {
+      await new Promise(r => setTimeout(r, t ? 1000 : 2000));
+      let cands = []; try { cands = await navigator.serial.getPorts(); } catch (e) {}
+      const pick = cands.find(c => { const i = c.getInfo ? c.getInfo() : {}; return i.usbVendorId === pinfo.usbVendorId && i.usbProductId === pinfo.usbProductId; })
+        || (cands.length === 1 ? cands[0] : null);
+      if (!pick) continue;
+      if (writer) { await closeConsole(); setConn(false); }        // opened earlier but the display hadn't answered yet: start over
+      port = pick; await connect();
+    }
+    if (writer && verOk) say("Flashed OK. Reconnected to the display.");
+    else { port = null; setConn(false); $("connMsg").textContent = "Flashed. Click Connect (and pick the port again if asked) to read the display."; say("Flashed OK."); }
   } catch (e) {
     say("Flashing failed: " + e.message); try { if (port) await port.close(); } catch (x) {}
     $("flashMsg").textContent = e.wrongBoard ? "Not flashed: " + e.message
