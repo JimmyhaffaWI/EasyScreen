@@ -32,14 +32,14 @@ static void ccFit(const char* s, int x, int y, int maxW, uint16_t col, const CFo
 }
 // A number that changes while it is on screen: drawn off-screen and pushed in one go (no blank between old and new).
 // (x, y) is the draw point, (bx, by, bw, bh) the box that is replaced. Falls back to clear + draw without a buffer.
-static void ccNum(const char* s, int x, int y, int bx, int by, int bw, int bh, uint16_t col, const CFo* o, int n, uint8_t datum) {
+static void ccNum(const char* s, int x, int y, int bx, int by, int bw, int bh, int maxW, uint16_t col, const CFo* o, int n, uint8_t datum) {
 #ifndef NO_TEXT_SPRITE
   gSpr.setColorDepth(16);
   if (gSpr.createSprite(bw, bh)) {
     char t[48]; strlcpy(t, s, sizeof t);
     int i = 0;
-    while (i < n - 1 && ccW(t, o[i]) > bw - 4) i++;
-    for (int k = (int)strlen(t); k > 0 && ccW(t, o[i]) > bw - 4; ) t[--k] = 0;
+    while (i < n - 1 && ccW(t, o[i]) > maxW) i++;
+    for (int k = (int)strlen(t); k > 0 && ccW(t, o[i]) > maxW; ) t[--k] = 0;
     gSpr.fillSprite(K_BLACK);
     gSpr.setTextFont(o[i].font); gSpr.setTextSize(o[i].size); gSpr.setTextColor(col); gSpr.setTextDatum(datum);
     gSpr.drawString(t, x - bx, y - by);
@@ -48,7 +48,7 @@ static void ccNum(const char* s, int x, int y, int bx, int by, int bw, int bh, u
   }
 #endif
   tft.fillRect(bx, by, bw, bh, K_BLACK);
-  ccFit(s, x, y, bw - 4, col, o, n, datum);
+  ccFit(s, x, y, maxW, col, o, n, datum);
 }
 static void ccPara(int x, int y, int w, int h, int sk, uint16_t c) {   // slanted segment: top edge shifted right by sk
   tft.fillTriangle(x + sk, y, x + sk + w, y, x + w, y + h, c);
@@ -110,7 +110,7 @@ static void ccInfoBox(const View& v, const Snap& s, bool alert, uint16_t acc) {
   static const CFo HO[] = {CF4x2, CF4};
   static const CFo NO[] = {CF6, CF4x2, CF4};
   if (!frameNew) {                                                     // only the number changed: repaint just its box
-    if (!logo && left != r8::LD_COMPASS && chg(13, big)) ccNum(big, 52, hasTop ? 88 : 80, 11, hasTop ? 60 : 52, 82, 56, K_WHITE, NO, 3, MC_DATUM);
+    if (!logo && left != r8::LD_COMPASS && chg(13, big)) ccNum(big, 52, hasTop ? 88 : 80, 11, hasTop ? 60 : 52, 82, 56, 82, K_WHITE, NO, 3, MC_DATUM);
     return;
   }
   chg(13, big);
@@ -357,24 +357,22 @@ static void classicAlert(const View& v, const Snap& s) {
   ccInfoBox(v, s, true, acc);
   snprintf(key, sizeof key, "%d|%c|%u", (int)arrow, a.dir, (unsigned)arrow565);
   if (chg(3, key)) ccArrow(arrow, a.dir, arrow565);
-  snprintf(key, sizeof key, "%s|%s|%u|%u|%d", bn.c_str(), st, (unsigned)band565, (unsigned)sc, labelW);
-  if (chg(4, key)) {
-    tft.fillRect(160, 4, 160, 72, K_BLACK);
-    static const CFo LO[] = {CF4x2, CF4};
-    ccFit(bn.c_str(), 164, 6, labelW, band565, LO, 2, TL_DATUM);
-    static const CFo SO[] = {CF2, CF1};
-    ccFit(st, 164, 60, 152, sc, SO, 2, TL_DATUM);
+  // Band label, status, frequency and unit each repaint on their own, drawn off-screen and pushed in one go: a new
+  // strength colour or a drifting frequency no longer blanks the whole right panel.
+  if (chg(15, "panel")) { tft.fillRect(160, 4, 160, 154, K_BLACK); for (int i = 16; i < 21; i++) ck[i][0] = 0; }
+  snprintf(key, sizeof key, "%s|%u|%d", bn.c_str(), (unsigned)band565, labelW);
+  if (chg(16, key)) { static const CFo LO[] = {CF4x2, CF4}; ccNum(bn.c_str(), 164, 6, 160, 4, 160, 54, labelW, band565, LO, 2, TL_DATUM); }
+  snprintf(key, sizeof key, "%s|%u", st, (unsigned)sc);
+  if (chg(17, key)) { static const CFo SO[] = {CF2, CF1}; ccNum(st, 164, 60, 160, 58, 160, 20, 152, sc, SO, 2, TL_DATUM); }
+  if (chg(18, gun ? "gun" : "freq")) { tft.fillRect(160, 78, 160, 80, K_BLACK); ck[19][0] = 0; ck[20][0] = 0; }
+  snprintf(key, sizeof key, "%s|%u", f, (unsigned)fc);
+  if (chg(19, key)) {
+    if (gun) { static const CFo GO[] = {CF4, CF2, CF1}; ccNum(f, 164, 103, 160, 78, 160, 50, 152, fc, GO, 3, TL_DATUM); }
+    else if (f[0]) { static const CFo FO[] = {CF6, CF4x2, CF4}; ccNum(f, 164, 78, 160, 78, 160, 50, 152, fc, FO, 3, TL_DATUM); }
+    else tft.fillRect(160, 78, 160, 50, K_BLACK);
   }
-  snprintf(key, sizeof key, "%s|%s|%u|%d", f, unit, (unsigned)fc, (int)gun);
-  if (chg(6, key)) {
-    tft.fillRect(160, 78, 160, 80, K_BLACK);
-    if (gun) { static const CFo GO[] = {CF4, CF2, CF1}; ccFit(f, 164, 103, 152, fc, GO, 3, TL_DATUM); }
-    else if (f[0]) {
-      static const CFo FO[] = {CF6, CF4x2, CF4};
-      ccFit(f, 164, 78, 152, fc, FO, 3, TL_DATUM);
-      ccPut(unit, 164, 128, TL_DATUM, fc, CF4);
-    }
-  }
+  snprintf(key, sizeof key, "%s|%u", gun ? "" : unit, (unsigned)fc);
+  if (chg(20, key)) { tft.fillRect(160, 128, 160, 30, K_BLACK); if (!gun && f[0]) ccPut(unit, 164, 128, TL_DATUM, fc, CF4); }
   snprintf(key, sizeof key, "%d|%d|%d", a.strength, (int)lockedOut, (int)muted);
   if (chg(8, key)) {                                                   // repaint only the segments whose colour changed
     static uint16_t last[8];

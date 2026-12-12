@@ -159,7 +159,7 @@ static const Fnt* const L_TINY[] = {&FB9, &F2, &F1};
 static const Fnt* const L_2[] = {&F2, &F1};
 
 // per-part change keys: a part is repainted only when its key changes
-static char ck[16][96];
+static char ck[24][96];
 static bool chg(int i, const char* k) { if (!strcmp(ck[i], k)) return false; strlcpy(ck[i], k, sizeof ck[i]); return true; }
 static void resetKeys() { memset(ck, 0, sizeof ck); }
 
@@ -559,18 +559,34 @@ static void alertScreen(const View& v, const Snap& s) {
     char b[16] = "", lim[24] = "";
     if (v.camDist >= 0) snprintf(b, sizeof b, "%d", v.camDist);
     if (v.camLimit > 0) snprintf(lim, sizeof lim, "LIMIT %d", v.camLimit);
-    char key[96]; snprintf(key, sizeof key, "cam|%s|%s|%s|%u", k, b, lim, (unsigned)cc);
-    if (chg(9, key)) {
-      tft.fillRect(0, TOP_H, 320, BTN_Y - TOP_H - 2, K_BLACK);
-      textBox(8, 34, 304, 34, k, cc, L_MID, 3);
+    // Each part repaints on its own (the distance counts down every second): the area is cleared once, never per change.
+    if (chg(15, "camarea")) { tft.fillRect(0, TOP_H, 320, BTN_Y - TOP_H - 2, K_BLACK); for (int i = 16; i < 19; i++) ck[i][0] = 0; }
+    char key[96]; snprintf(key, sizeof key, "%s|%u", k, (unsigned)cc);
+    if (chg(16, key)) textBox(8, 34, 304, 34, k, cc, L_MID, 3);
+    if (chg(17, b)) {
       static const Fnt* const NUM[] = {&FB24x2, &FB24, &FB18};
       const int ftW = 40;
       const Fnt& nf = pick(b, 304 - 2 * ftW, NUM, 3);
-      const int nW = tw(b, nf), nx = 160 - (nW + ftW) / 2;
-      drawT(b, nx, 118, ML_DATUM, K_WHITE, nf);
-      if (b[0]) drawT("ft", nx + nW + 6, 118 + fh(nf) / 2 - 16, ML_DATUM, K_AMBER, FB12);
-      textBox(8, 164, 304, 28, lim, K_WHITE, L_SM, 3);
+      const int nW = tw(b, nf), nx = 160 - (nW + ftW) / 2, ftY = 118 + fh(nf) / 2 - 16;
+      const int bx0 = 6, by0 = 68, bw0 = 308, bh0 = 96;                // the number box, between the label and the limit line
+      bool done = false;
+#ifndef NO_TEXT_SPRITE
+      gSpr.setColorDepth(8);                                           // white and amber only: 8 bit keeps the buffer small
+      if (gSpr.createSprite(bw0, bh0)) {
+        gSpr.fillSprite(K_BLACK);
+        gSpr.setFreeFont(nf.gf); gSpr.setTextSize(nf.sz); gSpr.setTextColor(K_WHITE); gSpr.setTextDatum(ML_DATUM);
+        gSpr.drawString(b, nx - bx0, 118 - by0);
+        if (b[0]) { gSpr.setFreeFont(&FreeSansBold12pt7b); gSpr.setTextSize(1); gSpr.setTextColor(K_AMBER); gSpr.drawString("ft", nx + nW + 6 - bx0, ftY - by0); }
+        gSpr.pushSprite(bx0, by0); gSpr.deleteSprite(); done = true;
+      }
+#endif
+      if (!done) {
+        tft.fillRect(bx0, by0, bw0, bh0, K_BLACK);
+        drawT(b, nx, 118, ML_DATUM, K_WHITE, nf);
+        if (b[0]) drawT("ft", nx + nW + 6, ftY, ML_DATUM, K_AMBER, FB12);
+      }
     }
+    if (chg(18, lim)) textBox(8, 164, 304, 28, lim, K_WHITE, L_SM, 3);
     strcpy(muteCmd, "BTreqMUTE:1"); lockCmd[0] = 0;
     if (chg(7, gAlertBtns ? "cam" : "camoff")) paintButtons(false, "MUTE", "", acc, false, acc);
     return;
@@ -642,19 +658,23 @@ static void alertScreen(const View& v, const Snap& s) {
     else       ML = {BTN_Y - 2, 46, 104, 36, 56, 0, 0, 100, 44, 160, 16};
   }
   char key[200];
-  snprintf(key, sizeof key, "%s|%s|%s|%c|%u|%u|%u|%d|%d", bn.c_str(), st, f, a.dir, (unsigned)arrow565, (unsigned)band565, (unsigned)mc, (int)lockedOut, nr > 0 ? 1 : 0);
-  const bool mainRepainted = chg(9, key);       // the block below is cleared and redrawn, bar included
-  if (mainRepainted) {
-    tft.fillRect(0, TOP_H, 320, ML.bottom - TOP_H, K_BLACK);
-    if (arrow) arrowShape(8, ML.arrowY, 70, ML.arrowH, a.dir, arrow565);
-    // Stacked boxes with clear space between them, so band, status and frequency never touch (ink is fitted to each
-    // box by textBox). The band label is as big as its box allows.
-    static const Fnt* const L_BAND[] = {&FB32, &FB24, &FB18, &FB12, &FB9};
-    textBox(colX, ML.bandY, colW, ML.bandH, bn.c_str(), band565, L_BAND, 5);
-    if (ML.stH) textBox(colX, ML.stY, colW, ML.stH, st, mc, L_TINY, 3);
-    static const Fnt* const FQ[] = {&FB24, &FB18, &FB12, &FB9};
-    textBox(colX, ML.freqY, colW, ML.freqH, f, fc, FQ, 4);
-  }
+  // The block is cleared only when its layout changes. Arrow, band label, status and frequency each repaint on their own
+  // (text is drawn off-screen and pushed in one go), so a new strength colour or frequency no longer wipes the whole block.
+  snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%d", (int)arrow, nr > 0 ? 1 : 0, (int)hasSt, ML.bottom, ML.bandY, ML.freqY);
+  const bool mainRepainted = chg(15, key);
+  if (mainRepainted) { tft.fillRect(0, TOP_H, 320, ML.bottom - TOP_H, K_BLACK); for (int i = 16; i < 20; i++) ck[i][0] = 0; }
+  snprintf(key, sizeof key, "%c|%u|%d|%d", a.dir, (unsigned)arrow565, ML.arrowY, ML.arrowH);
+  if (chg(16, key) && arrow) { tft.fillRect(0, TOP_H, 84, ML.bottom - TOP_H, K_BLACK); arrowShape(8, ML.arrowY, 70, ML.arrowH, a.dir, arrow565); }
+  // Stacked boxes with clear space between them, so band, status and frequency never touch (ink is fitted to each
+  // box by textBox). The band label is as big as its box allows.
+  static const Fnt* const L_BAND[] = {&FB32, &FB24, &FB18, &FB12, &FB9};
+  snprintf(key, sizeof key, "%s|%u|%d|%d", bn.c_str(), (unsigned)band565, colX, colW);
+  if (chg(17, key)) textBox(colX, ML.bandY, colW, ML.bandH, bn.c_str(), band565, L_BAND, 5);
+  snprintf(key, sizeof key, "%s|%u|%d|%d", st, (unsigned)mc, colX, colW);
+  if (ML.stH && chg(18, key)) textBox(colX, ML.stY, colW, ML.stH, st, mc, L_TINY, 3);
+  static const Fnt* const FQ[] = {&FB24, &FB18, &FB12, &FB9};
+  snprintf(key, sizeof key, "%s|%u|%d|%d", f, (unsigned)fc, colX, colW);
+  if (chg(19, key)) textBox(colX, ML.freqY, colW, ML.freqH, f, fc, FQ, 4);
   snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%d", a.strength, (int)lockedOut, (int)muted, colX, colW, ML.barY);
   if (chg(10, key) || mainRepainted) bar8Main(colX, ML.barY, colW, ML.barH, a.strength, lockedOut, muted, 4, mainRepainted);
 
@@ -765,7 +785,8 @@ static void v1Panel(const View& v, const Snap& s) {
   } else {                                                                // later changes: every lit part is drawn over itself, so only text and icons need a clear
     tft.fillRect(100, 22, 44, 160, PANEL);                                // band letters
     tft.fillRect(cxI - 14, 36, 28, 126, PANEL);                           // icon column
-    tft.fillRect(20, 168, 280, 24, PANEL);                                // frequency line
+    tft.fillRect(20, 168, 280, 26, PANEL);                                // frequency line
+    tft.drawRoundRect(4, 4, 312, 190, 14, RGB(60, 60, 66));               // its bottom edge was under that clear
   }
   v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
