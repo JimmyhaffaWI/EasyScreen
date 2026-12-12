@@ -1464,7 +1464,9 @@ static void pollTouch(const View& v) {
 #endif
   const Hit* h = hitAt(x, y);
   if (h) { act(*h); return; }
+#if !CYD_CLASSIC
   if (page == PG_MAIN && (v.mode == M_IDLE || v.mode == M_NODATA || v.mode == M_SEARCH)) { page = PG_MENU; resetKeys(); }   // tap anywhere on the idle screen opens the menu
+#endif                                                                  // Classic: only the menu button (top right) opens the menu
 }
 // BOOT button: hold ~0.7 s opens the menu from the main screen, and closes it from the menu (touch is the main way).
 static void pollButton() {
