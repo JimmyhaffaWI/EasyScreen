@@ -14,7 +14,7 @@ def b64(p):
     c = zlib.compressobj(9, zlib.DEFLATED, -15)          # raw deflate, read in the browser by DecompressionStream
     return base64.b64encode(c.compress(open(p, "rb").read()) + c.flush()).decode()
 stamp = lambda p: time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(p)))
-fw, boards, buttons, infos = {}, {}, [], []
+fw, boards, buttons, infos, themes = {}, {}, [], [], []
 for b in BOARD_ORDER:
     cfg = json.load(open(os.path.join(ROOT, b, "tools", "board.json")))
     real, demo = os.path.join(ROOT, cfg["real"]), os.path.join(ROOT, cfg["demo"])
@@ -23,7 +23,16 @@ for b in BOARD_ORDER:
     buttons.append('<button type="button" class="bdb" data-bd="%s">%s</button>' % (b, cfg["button"].replace("&", "&amp;")))
     info = open(os.path.join(ROOT, b, "tools", "board_info.html"), encoding="utf-8").read().strip()
     infos.append('<div class="mu bdinfo" data-bd="%s" hidden>%s</div>' % (b, info))
-t = t.replace("__BOARD_BUTTONS__", "".join(buttons)).replace("__BOARD_INFO__", "".join(infos))
+    # Preview of what this board's build looks like: the theme entry whose build is the one the page flashes (else the
+    # first). Other themes stay in board.json for later; there is no theme choice on the page for now.
+    ths = cfg.get("themes", [])
+    t_ = next((x for x in ths if x.get("real") == cfg["real"]), ths[0] if ths else None)
+    if t_ and t_.get("shots"):
+        imgs = "".join('<figure><img alt="%s" src="data:image/png;base64,%s"><figcaption>%s</figcaption></figure>'
+                       % (cap, base64.b64encode(open(os.path.join(ROOT, p), "rb").read()).decode(), cap) for p, cap in t_["shots"])
+        themes.append('<div class="thmset" data-bd="%s" hidden><div class="row"><b>How it looks</b></div>'
+                      '<div class="thm"><div class="shots">%s</div></div></div>' % (b, imgs))
+t = t.replace("__BOARD_BUTTONS__", "".join(buttons)).replace("__BOARD_INFO__", "".join(infos) + "".join(themes))
 t = t.replace("__FW__", json.dumps(fw)).replace("__BOARDS__", json.dumps(boards))
 os.makedirs(os.path.dirname(out), exist_ok=True)
 open(out, "w", encoding="utf-8").write(t)

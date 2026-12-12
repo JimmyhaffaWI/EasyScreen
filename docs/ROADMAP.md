@@ -30,3 +30,11 @@
   update check reveals, e.g. IP address to GitHub).
 - Live tests still owed: MUTE / LOCK OUT / UNLOCK against a real alert, GPS features in the car, laser jammers.
 - Release build: hide debug status text on screen (e.g. "not sent", command echoes); keep it in tester builds and the log.
+
+## Shared core, swappable themes (agreed direction)
+- Core features (detector link, relay, picker, mute hold, drive log, Wi-Fi updates) live in the shared core, so a fix by
+  either maintainer reaches every board. Board folders hold only screen and touch code.
+- Themes are interchangeable: the Classic theme (CYD original) and the Vortex theme should each be available on every
+  board, as a build or a setting.
+- Installer: pick your display, see screenshots of each theme for that display, choose one, flash it. It checks the
+  connected chip (and flash size) against the chosen board before writing anything.

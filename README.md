@@ -57,11 +57,12 @@ The T4-S3 is updated over USB.
 ## Notes
 * **Unofficial.** Not made or supported by Uniden, Radenso or any other detector maker.
 * Use at your own risk. Radar detectors are restricted in some places. Don't let a screen distract you from driving.
-* Car brand logos belong to their owners and are only for personal use. Delete `src/brands.h` to build without them.
+* Car brand logos belong to their owners and are only for personal use. Delete `src/boards/cyd/brands.h` to build without them.
 
 ## More
 * Step-by-step guide with what to buy and how it connects: [docs/SETUP.md](docs/SETUP.md)
 * How it works, building from source and the folder layout: [docs/TECHNICAL.md](docs/TECHNICAL.md)
+* One firmware for every board, and how to add a display: [docs/BOARDS.md](docs/BOARDS.md)
 * More screenshots: [docs/THEMES.md](docs/THEMES.md)
 
 ## License
