@@ -79,31 +79,6 @@
    ],
    "real": "cyd_valentine/dist/cyd_valentine-full-0x0.bin",
    "demo": "cyd_valentine/dist/cyd_valentine_demo-full-0x0.bin"
-  },
-  {
-   "name": "Vortex (LVGL)",
-   "by": "Vortex Radar",
-   "shots": [
-    [
-     "docs/images/cyd-vortex-theme/idle.png",
-     "Idle"
-    ],
-    [
-     "docs/images/cyd-vortex-theme/ka-multi-alert.png",
-     "Ka with more alerts"
-    ],
-    [
-     "docs/images/cyd-vortex-theme/laser.png",
-     "Laser"
-    ],
-    [
-     "docs/images/cyd-vortex-theme/locked-out.png",
-     "Locked out"
-    ]
-   ],
-   "real": "cyd_vortex/dist/cyd_vortex-full-0x0.bin",
-   "demo": "cyd_vortex/dist/cyd_vortex_demo-full-0x0.bin",
-   "desc": "The same Vortex look written in LVGL, an alternative build."
   }
  ]
 }
