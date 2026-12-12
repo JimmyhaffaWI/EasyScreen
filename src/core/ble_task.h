@@ -21,7 +21,9 @@ static int directFails = 0;   // direct connects to the saved address that faile
 static uint32_t gBusyN = 0;   // connect attempts in a row refused as busy (err 2 / err 0)
 static void boundedScan(NimBLEScan* scan, uint32_t secs) {
   if (!scan->start(secs, [](NimBLEScanResults) {}, false)) return;
-  for (uint32_t w = 0; w < secs * 10 + 10 && scan->isScanning() && !gPickGo; w++) vTaskDelay(pdMS_TO_TICKS(100));
+  // Also stops as soon as the radar link is turned off (menu, or the update screen pausing Bluetooth before it tears
+  // the BLE stack down): otherwise a scan already under way can run for several more seconds unnoticed.
+  for (uint32_t w = 0; w < secs * 10 + 10 && scan->isScanning() && !gPickGo && gLinkEnabled; w++) vTaskDelay(pdMS_TO_TICKS(100));
   if (scan->isScanning()) scan->stop();
   gBleBeat = millis();
 }
@@ -212,8 +214,10 @@ static void bleTask(void*) {
 #if RELAY
       if (gAdv || gPhone > 0) relayStop();
 #endif
+      gBleStopped = true;          // nothing of ours is touching the BLE stack now: safe for NimBLEDevice::deinit()
       vTaskDelay(pdMS_TO_TICKS(300)); continue;
     }
+    gBleStopped = false;           // about to scan, connect or pair: deinit must wait for us to park again first
 #if RELAY
     // (advertising restarts when the detector links again)
 #endif
