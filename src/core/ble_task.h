@@ -223,14 +223,16 @@ static void bleTask(void*) {
     static bool useDirect = true;
     static uint32_t waitLogMs = 0, waitSince = 0;
     if (gPickGo) {                                   // picker: switch detector, no restart
+      char pAddr[sizeof gPickAddr], pName[sizeof gPickName]; uint8_t pType;
       { Guard gd;                                    // copy the pick, then clear it, so a second tap can't change it mid-copy
-        gSavedAddr = gPickAddr; gSavedType = gPickType;
-        gDetName = gPickName;
+        strlcpy(pAddr, gPickAddr, sizeof pAddr); strlcpy(pName, gPickName, sizeof pName); pType = gPickType;
+        gSavedAddr = pAddr; gSavedType = pType;
+        gDetName = pName;
         gPickGo = false; }
       { std::string m = gDetName.substr(0, gDetName.find('@')); if (m.size() < sizeof gModelTxt) strlcpy(gModelTxt, m.c_str(), sizeof gModelTxt); }
-      { Preferences p; if (p.begin("r8relay", false)) { p.putString("addr", gPickAddr); p.putUChar("atype", gPickType); p.putString("name", gPickName); p.end(); } }
-      dlog("[ble] detector picked: %s %s", gPickName, gPickAddr);
-      { int ki = gAutoSw ? kdFind(gPickAddr) : -1; if (ki >= 0) kdAdopt(ki, gPickType); }   // picked one linked before: relay uses its stored identity
+      { Preferences p; if (p.begin("r8relay", false)) { p.putString("addr", pAddr); p.putUChar("atype", pType); p.putString("name", pName); p.end(); } }
+      dlog("[ble] detector picked: %s %s", pName, pAddr);
+      { int ki = gAutoSw ? kdFind(pAddr) : -1; if (ki >= 0) kdAdopt(ki, pType); }   // picked one linked before: relay uses its stored identity
       useDirect = true; waitLogMs = waitSince = 0; gPairBackoffMs = 0;
     }
     if (gPickOpen && gPickState != 1) { scan->setWindow(97); boundedScan(scan, 2); scan->setWindow(37); scan->clearResults(); }   // fill the picker list

@@ -29,8 +29,8 @@ The detector can only talk to **one** Bluetooth device at a time, so the display
 
 ## Step by step
 
-Pairing happens in this order: **detector to display first, then the phone to the display.** Don't pair the phone
-with the detector itself.
+Pairing happens in this order: **connect the detector, then the display, then the phone.** The phone pairs with the
+display, never with the detector itself.
 
 1. **Install the software on the display** (one time). Follow "How to install" in the [README](../README.md): open the
    installer page in Chrome or Edge, plug in the display, and click **Flash to display**.
@@ -61,11 +61,17 @@ Easiest: on the CYD open Menu > **Software Update**, choose your home Wi-Fi (the
 Backup, from a phone or computer (the address `http://192.168.4.1/update` is the display's own, not a GitHub address: it only works while your phone is joined to the display's `R8CYD-LOG` Wi-Fi, which has no internet, so download the update file first):
 After one USB install of this version, the CYD can be updated without a cable. In the installer (step 3, CYD) click **Download update file**, then on the display open Menu > Diagnostics > **Wi-Fi**. Join the Wi-Fi network `R8CYD-LOG` (password `r8cyd-diag`), open `http://192.168.4.1/update`, choose the file and press **Upload and update**. The display restarts by itself and keeps your settings. If the page says "not an app update file", you picked the full `-full-0x0.bin` image: use the file from the download button instead.
 
-## Updating from an earlier 1.1 Preview (T4-S3)
+## Updating a T4-S3 that already runs an earlier build
 
-This update gives the display a new Bluetooth address (the Radenso app and iPhones need it). After updating, pair once
-more: put the detector in **BT pairing mode** so the display can link to it, then remove the old "...@Display" entry from
-your phone's Bluetooth settings and pair the phone again (Menu > Pair phone).
+Install version 1.2 with the installer page, the same way as the first time. The page skips the display's settings
+area, so the display keeps its settings and its pairings with your detectors and phones, and there's nothing to redo.
+
+Re-pairing is only needed if the display comes back without them, for example when it was flashed with another tool
+that writes the whole memory, or when it ran a build older than 1.1 Preview (its Bluetooth address was different):
+
+1. Put each detector you use in **BT pairing mode** once, so the display can pair with it again.
+2. On your phone, remove the old "...@Display" entry from the Bluetooth settings.
+3. Pair the phone with the display again (Menu > **Pair phone**, then pick the entry ending in "@Display").
 
 ## Valentine One Gen2 (CYD only, early support)
 
@@ -82,7 +88,8 @@ LOCK OUT, and changing settings from Nexus have not. The CYD build has the same 
 
 ## Switching to a different detector
 
-The display remembers the detector it's paired with and always goes back to it. To use another one:
+The display remembers the detector it's paired with and goes back to it. It can keep up to 6 detectors in the
+**Detector** picker, and switching between ones it already knows takes about 4 to 7 seconds. To use another one:
 
 1. On the display, open the menu and tap **Detector**. It lists the detectors it can see, with "connected", "paired
    before" or "needs BT pairing mode" under each name.
@@ -90,7 +97,9 @@ The display remembers the detector it's paired with and always goes back to it. 
 3. Tap it. The display shows "Connecting to R8..." and then "Connected". It doesn't restart.
 4. The display's Bluetooth name changes to match (for example "R8@Display"), so pick that entry in the phone app once.
 
-The list shows up to 4 detectors. With more than that switched on nearby, switch the others off.
+The list shows up to 6 detectors. With more than that switched on nearby, switch the others off.
+
+A mute you tap on the display stays muted, even when the detector's Quiet Ride would unmute it a moment later.
 
 ## What the top of the screen shows
 
@@ -102,6 +111,9 @@ The list shows up to 4 detectors. With more than that switched on nearby, switch
 
 - **The display keeps saying "Searching":** make sure no phone is connected to the detector (step 2), then put the
   detector in pairing mode again (step 3).
+- **Highway Radar (Android) doesn't list the display under its Uniden detectors:** this is a known limit, see issue #2 on
+  GitHub. R/Tach and Radenso Nexus find the display.
+  iPhone apps can't see Bluetooth addresses, so this limit does not apply to them.
 - **R/Tach doesn't show the display:** wait until the display shows the detector's model (it needs to link to the
   detector first), then search again in the app.
 - **R/Tach says "Pairing rejected":** the display isn't in pairing mode. Tap **Pair phone** in the display's menu, then

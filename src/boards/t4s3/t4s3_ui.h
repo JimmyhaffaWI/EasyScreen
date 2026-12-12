@@ -1,3 +1,4 @@
+#include <esp_sleep.h>
 // t4s3_ui.h - native LVGL 8.4 UI for the LilyGO T4-S3 (600x450 landscape / 450x600 portrait AMOLED).
 // Included by board_ui.h, which core/app.cpp includes after the shared core state, so it uses g / Guard / View / buildView / prefs.
 //
@@ -1216,10 +1217,13 @@ static void pickSlot(intptr_t k) {
     for (int i = 0; i < gPickN; i++) if (!strcasecmp(gPick[i].addr, pAddr[k])) {
       strlcpy(gPickAddr, gPick[i].addr, sizeof gPickAddr); strlcpy(gPickName, gPick[i].name, sizeof gPickName);
       gPickType = gPick[i].type; } }
-  if (!gPickAddr[0]) return;
-  if (!strchr(gPickName, '@')) { std::string rn = detNameFor(gPickAddr); if (!rn.empty()) strlcpy(gPickName, rn.c_str(), sizeof gPickName); }
+  char pa[sizeof gPickAddr], pn[sizeof gPickName];
+  { Guard gd; strlcpy(pa, gPickAddr, sizeof pa); strlcpy(pn, gPickName, sizeof pn); }
+  if (!pa[0]) return;
+  if (!strchr(pn, '@')) { std::string rn = detNameFor(pa);       // takes the lock itself, so not inside the Guard
+    if (!rn.empty()) { strlcpy(pn, rn.c_str(), sizeof pn); Guard gd; strlcpy(gPickName, pn, sizeof gPickName); } }   // the BLE task copies the pick under the same lock
   gPickState = 1; gPickGo = true;
-  dlog("[ui] picked detector %s", gPickName);
+  dlog("[ui] picked detector %s", pn);
 #endif
 }
 static void buildFindDet(lv_obj_t* scr, const r8::DetSettings& d) {
@@ -1681,6 +1685,12 @@ static void begin() {
   gColSrc = prefs.getUChar("colsrc", 0) ? 1 : 0;
   gFrameCol = prefs.getUChar("frame", 5) & 7;
   if (!t4::begin(gOrient, gHud)) {
+    // Seen after a crash restart: the panel stayed dark and the display hung here until unplugged. A software restart
+    // doesn't reset the panel bus, a deep-sleep wake does (full system reset), so try that up to 3 times in a row.
+    static RTC_NOINIT_ATTR uint32_t panelTries;
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP) panelTries = 0;
+    dlog("[t4s3] AMOLED panel did not start (try %u)", (unsigned)(panelTries + 1));
+    if (panelTries < 3) { panelTries++; Serial.flush(); esp_sleep_enable_timer_wakeup(300000); esp_deep_sleep_start(); }
     for (;;) { Serial.println("[t4s3] AMOLED panel did not start"); delay(1000); }
   }
   for (lv_indev_t* i = lv_indev_get_next(nullptr); i; i = lv_indev_get_next(i))
