@@ -14,6 +14,9 @@
 #include "board.h"
 
 #define FW_BUILD __DATE__ " " __TIME__
+#ifndef FW_VERSION
+#define FW_VERSION "1.2"   // release number; FW_BUILD (compile date and time) is what the update manifest compares
+#endif
 
 namespace dg {
 
@@ -349,7 +352,7 @@ static void begin() {
 #if DRIVE_LOG
   driveBegin();
 #endif
-  log("=== boot #%u: reset=%s build %s", rBoot, resetName(esp_reset_reason()), FW_BUILD);
+  log("=== boot #%u: reset=%s v%s build %s", rBoot, resetName(esp_reset_reason()), FW_VERSION, FW_BUILD);
   if (fresh) log("(log was empty: power was removed)");
   // A crash leaves a core dump in flash. Log its summary (task, PC, backtrace) so the cause can be found from the log
   // alone, also after a drive with no USB: decode with xtensa-esp32s3-elf-addr2line -e firmware.elf <addresses>.

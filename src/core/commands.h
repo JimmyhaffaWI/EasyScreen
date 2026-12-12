@@ -20,7 +20,7 @@ static inline bool isBtAddr(const char* s) {
 static bool serialCommand(const char* c) {
   char a[16] = "", k[16] = ""; int x = 0, y = 0;
   if (!strcmp(c, "ver")) {
-    Serial.printf("@VER build=%s mode=%s board=%s menu=%d\n", FW_BUILD, DEMO_MODE ? "demo" : "real", BOARD_NAME, (int)menuOpen);
+    Serial.printf("@VER version=" FW_VERSION " build=%s mode=%s board=%s menu=%d\n", FW_BUILD, DEMO_MODE ? "demo" : "real", BOARD_NAME, (int)menuOpen);
     return true;
   }
   if (!strcmp(c, "get")) { cfgReply(); return true; }

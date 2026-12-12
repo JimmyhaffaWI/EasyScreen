@@ -457,7 +457,12 @@ $("bFlash").onclick = async () => {
       }
     }
     say("Found " + chip + ". Writing " + (data.length / 1024 | 0) + " KB…");
-    await loader.writeFlash({fileArray: [{data, address: 0}], flashSize: "keep", flashMode: "keep", flashFreq: "keep",
+    // T4-S3: skip the settings area (NVS, 0x9000 to 0xE000) so an update keeps the display's settings and its pairings
+    // with detectors and phones. Everything else in the image is written as one piece from address 0.
+    const parts = (board === "t4s3" && which !== "file" && data.length > 0xE000)
+      ? [{data: data.slice(0, 0x9000), address: 0}, {data: data.slice(0xE000), address: 0xE000}]
+      : [{data, address: 0}];
+    await loader.writeFlash({fileArray: parts, flashSize: "keep", flashMode: "keep", flashFreq: "keep",
       eraseAll: false, compress: true,
       reportProgress: (i, w, t) => { const p = w / t * 100; $("pbar").style.width = p.toFixed(1) + "%"; say("Writing… " + p.toFixed(0) + "%"); }});
     $("pbar").style.width = "100%"; say("Done. Restarting the display…");
