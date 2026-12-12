@@ -66,6 +66,11 @@ static bool serialCommand(const char* c) {
 #if TEST_HOOKS
   { int m; if (sscanf(c, "advsr %d", &m) == 1) { gNoScanRsp = !m; gAdvSig.clear(); relayAdvStart(); Serial.printf("@OK advsr %d\n", m); return true; } }
   { int m; if (sscanf(c, "advmfr %d", &m) == 1) { gMfrTest = m; Serial.printf("@OK advmfr %d\n", m); return true; } }
+#if DETECTOR_V1
+  if (!strncmp(c, "v1feed ", 7)) {               // feed raw V1 frames (hex) and ignore the real V1 for 30 s
+    strlcpy(gV1Inject, c + 7, sizeof gV1Inject); gV1InjectReq = true; Serial.println("@OK v1feed"); return true;
+  }
+#endif
   if (!strcmp(c, "stall")) { gTestStall = true; Serial.println("@OK stall"); return true; }
   if (!strncmp(c, "relayname", 9)) {             // "!relayname xx" -> R8@xx (test, not saved); "!relayname" = default
     const char* a = c + 9; while (*a == ' ') a++;

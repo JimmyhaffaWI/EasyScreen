@@ -34,16 +34,23 @@ static void boundedScan(NimBLEScan* scan, uint32_t secs) {
 static v1::State gV1;                              // frames in, alert table out (touched by the notification callbacks only)
 static v1::Decoder gV1DecS, gV1DecL;               // one reassembly buffer per notify characteristic
 static volatile uint32_t gV1LastMs = 0;
+static volatile uint32_t gV1HoldMs = 0;           // test hook: ignore the real V1 until this time (screenshots)
 
 static void v1Publish() {
   r8::AlertSnapshot snap = gV1.snapshot();
   Guard gd;
   g.alerts = snap;
   g.telMs = millis();
+  g.tel = r8::Telemetry();                          // a V1 sends no GPS: only its battery voltage
+  if (gV1.volts > 0) { g.tel.hasVoltage = true; g.tel.voltage = gV1.volts; }
+  gV1Mode = gV1.disp.mode;
   g.pktOk++;
   snprintf(g.lastRaw, sizeof g.lastRaw, "V1 %s fr%u al%u", gV1.version.c_str(), (unsigned)gV1.frames, (unsigned)gV1.alertRows);
 }
 static void v1Feed(v1::Decoder& dec, const uint8_t* d, size_t n) {
+#if TEST_HOOKS
+  if (gV1HoldMs) { if ((int32_t)(gV1HoldMs - millis()) > 0) return; gV1HoldMs = 0; }
+#endif
   std::vector<v1::Frame> fr = dec.feed(d, n);
   bool ch = false;
   for (size_t i = 0; i < fr.size(); i++) {
@@ -92,7 +99,9 @@ static NimBLERemoteCharacteristic* v1Char(NimBLEClient* cl, NimBLERemoteService*
 static bool v1Send(NimBLERemoteCharacteristic* w, uint8_t id) {
   if (!w) return false;
   std::vector<uint8_t> f = v1::buildFrame(id);
-  return w->writeValue(f.data(), f.size(), !w->canWriteNoResponse());
+  bool ok = w->writeValue(f.data(), f.size(), false);              // write without response, as the V1 apps do
+  if (!ok) dlog("[v1] send %02x FAILED", id);
+  return ok;
 }
 
 // Runs while a Valentine One is linked. Returns when the link drops, the radar link is switched off or another detector is
@@ -106,10 +115,19 @@ static void v1Session(NimBLEClient* cl) {
   if (!w) w = wl;
   dlog("[v1] svc=%d notify short=%d long=%d write=%d", svc != nullptr, ns != nullptr, nl != nullptr, w != nullptr);
   bool sub = false;
-  if (ns && ns->canNotify()) sub |= ns->subscribe(true, onV1Short);
+  // Like the Valentine library and v1g2-t4s3: subscribe the short V1-out characteristic, then write its CCCD (0x0100)
+  // explicitly with a response, so notifications are on even if the subscribe's own CCCD write didn't stick.
+  gStage = 'N';                                     // subscribe + CCCD write (blocking GATT calls)
+  if (ns && ns->canNotify()) {
+    sub |= ns->subscribe(true, onV1Short);
+    NimBLERemoteDescriptor* cccd = ns->getDescriptor(NimBLEUUID((uint16_t)0x2902));
+    const uint8_t on[2] = {0x01, 0x00};
+    bool wr = cccd && cccd->writeValue(on, 2, true);
+    dlog("[v1] cccd %d write %d", cccd != nullptr, wr);
+  }
   if (nl && nl->canNotify()) sub |= nl->subscribe(true, onV1Long);
   if (!sub || !w) { dlog("[v1] cannot use this device (subscribe=%d write=%d)", sub, w != nullptr); return; }
-  gV1.clear(); gV1DecS.reset(); gV1DecL.reset();
+  gV1.clear(); gV1DecS.reset(); gV1DecL.reset(); gV1HoldMs = 0;
   v1Send(w, v1::PK_REQ_VERSION);
   vTaskDelay(pdMS_TO_TICKS(150));
   v1Send(w, v1::PK_START_ALERTS);
@@ -127,7 +145,7 @@ static void v1Session(NimBLEClient* cl) {
   dg::C.detConnects++; dg::linkUpMs = millis();
   dlog("[v1] Valentine One linked");
   if (gPickState == 1 || gPickState == 3) gPickState = 2;
-  uint32_t tStart = millis(), tKick = millis();
+  uint32_t tStart = millis(), tKick = millis(), tBat = 0;
   gBleBeat = millis(); gDetCl = cl; gDetPolling = false;
   while (cl->isConnected() && gLinkEnabled && !gPickGo) {
     vTaskDelay(pdMS_TO_TICKS(50));
@@ -154,8 +172,24 @@ static void v1Session(NimBLEClient* cl) {
       if (millis() - tPick > 6000) { tPick = millis(); NimBLEScan* sc = NimBLEDevice::getScan(); sc->setWindow(97); sc->start(2, false); sc->setWindow(37); sc->clearResults(); gBleBeat = millis(); } }
     // Silent for 3 s: ask for alert data again (the V1 stops sending after a reset or when another app took over).
     if (millis() - gV1LastMs > 3000 && millis() - tKick > 3000 && millis() - tStart > 1500) { tKick = millis(); gStage = 'C'; v1Send(w, v1::PK_START_ALERTS); }
+#if TEST_HOOKS
+    if (gV1InjectReq) { gV1InjectReq = false;
+      uint8_t b[100]; size_t n = 0;
+      for (const char* p = gV1Inject; p[0] && p[1] && n < sizeof b; p += 2) { unsigned x; if (sscanf(p, "%2x", &x) != 1) break; b[n++] = (uint8_t)x; }
+      gV1HoldMs = millis() + 30000;                 // the real V1's notifications stay out while gV1 is fed here
+      vTaskDelay(pdMS_TO_TICKS(20));                // let a notification already in v1Feed finish
+      v1::Decoder dec; std::vector<v1::Frame> fr = dec.feed(b, n);
+      for (size_t i = 0; i < fr.size(); i++) gV1.onFrame(fr[i]);
+      v1Publish();
+      dlog("[v1] injected %u frames", (unsigned)fr.size());
+    }
+#endif
+    if (millis() - tStart > 2000 && (tBat == 0 || millis() - tBat > 30000)) {   // battery voltage for the idle screen
+      tBat = millis(); gStage = 'C'; v1Send(w, v1::PK_REQ_BATTERY);
+    }
   }
   gV1Active = false;
+  { Guard gd; g.tel = r8::Telemetry(); } gV1Mode = 0;   // no V1 voltage or mode left for the next detector
   gDetCl = nullptr;
   setLink(false);
 #if RELAY

@@ -31,6 +31,10 @@
 #define DETECTOR_V1 0
 #endif
 static volatile bool gV1Active = false;     // linked detector is a Valentine One
+#if TEST_HOOKS
+static char gV1Inject[200]; static volatile bool gV1InjectReq = false;   // "!v1feed <hex frames>" (screenshots)
+#endif
+static volatile uint8_t gV1Mode = 0;       // V1 sweep mode (v1::modeName), for the idle screen
 static volatile int gV1MuteReq = -1;        // -1 none, 0 unmute, 1 mute (UI -> BLE task)
 #if DETECTOR_V1
 static bool v1Name(const std::string& n) { return v1::nameIsV1(n); }

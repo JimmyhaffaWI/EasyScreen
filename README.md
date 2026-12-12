@@ -9,9 +9,9 @@
 
 A small touch-screen display for your radar detector. It connects to the detector over Bluetooth and shows alerts on a bigger screen.
 
-Works with: Uniden R4, R4W, R8, R8W, R9, and R9W, and the Radenso DS1 (LilyGO T4-S3 and the CYD, early support; tested on the T4-S3 only). The R9 (non-W) has not been tested. On the CYD only, there is also early support for the Valentine One Gen2 over its built-in Bluetooth (alerts, mute and phone relay; not tested on a real V1 yet).
+Works with: Uniden R4, R4W, R8, R8W, R9, and R9W, and the Radenso DS1 (LilyGO T4-S3 and the CYD, early support; tested on the T4-S3 only). The R9 (non-W) has not been tested. The Valentine 1 Gen2 works over its built-in Bluetooth: alerts and mute are tested on the LilyGO T4-S3 with a real V1. The CYD has the same V1 code, but it hasn't been tested on a CYD yet.
 
-Boards: **CYD 2.8"** (ESP32-2432S028R), and the **LilyGO T4-S3** (version 1.2.1, tested by one person so far).
+Boards: **CYD 2.8"** (ESP32-2432S028R), and the **LilyGO T4-S3** (version 1.2.2, tested by one person so far).
 
 ## Theme preview
 
@@ -53,7 +53,7 @@ Use the update file here, never the `-full-0x0.bin` image. Wi-Fi turns itself of
 
 </details>
 
-The T4-S3 is updated over USB, with the installer page above. Its 1.2.1 firmware has no Wi-Fi update yet.
+The T4-S3 is updated over USB, with the installer page above. Its 1.2.2 firmware has no Wi-Fi update yet.
 
 ## Notes
 * **Unofficial.** Not made or supported by Uniden, Radenso or any other detector maker.

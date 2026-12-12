@@ -48,6 +48,7 @@ static uint32_t dim(uint32_t c, int pct) {
 static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE = 0x1C1C1C, COL_TEXT = 0xFFFFFF;
 
 static uint32_t segRGB(int i) {           // signal bar segment i (0..7), like the detector: green, yellow, orange, red
+  if (!gColSrc && gV1Active) return 0xFF2A1E;      // a Valentine 1's bar graph is red
   if (i == 0) return 0x3CE65A;
   if (i <= 4) return 0xFFD700;
   if (i == 5) return 0xFF8C00;
@@ -59,18 +60,23 @@ static int abOf(r8::BandGrp b) {
     case r8::BG_GATSO: return AB_CAM; case r8::BG_LASER: return AB_LASER; default: return AB_X;
   }
 }
+// A Valentine 1's own display is red and can't be changed, so in Match-detector mode everything follows that red.
+static const uint32_t V1_RED = 0xFF2A1E;
+static bool v1Look() { return !gColSrc && gV1Active; }
 static uint32_t accentRGB(const r8::DetSettings& d) {
+  if (v1Look()) return V1_RED;
   return r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7];
 }
 static uint32_t arrowRGB(const r8::DetSettings& d, r8::BandGrp b, char dir) {
   if (gColSrc) return r8::ARROW_PALETTE[gArrowCol[abOf(b)] % 7];
+  if (v1Look()) return V1_RED;
   uint8_t v;
   if (b == r8::BG_LASER) v = (dir == 'R' && d.laserArrowR != 0xff) ? d.laserArrowR : d.laserArrowF;
   else v = (dir == 'R' && d.rearArrow[b] != 0xff) ? d.rearArrow[b] : d.arrow[b];
   return r8::ARROW_PALETTE[v % 7];
 }
 static uint32_t bandRGB(const r8::DetSettings& d, r8::BandGrp b, char dir, int strength) {
-  if (gColSrc || b == r8::BG_LASER) return arrowRGB(d, b, dir);
+  if (gColSrc || b == r8::BG_LASER || v1Look()) return arrowRGB(d, b, dir);
   uint8_t v = d.bandCol[b];
   if (v == r8::BANDCOL_SIGNAL) return segRGB(strength > 0 ? strength - 1 : 0);
   if (v == r8::BANDCOL_ARROW) return arrowRGB(d, b, dir);
@@ -481,7 +487,7 @@ static void buildIdle(lv_obj_t* scr, const r8::DetSettings& d) {
   lv_obj_set_style_border_color(I.boxO, C(acc), 0);
   lv_obj_set_style_border_width(I.boxO, 6, 0);
   const int ix = bx + 16, iw = bw - 32;                       // inside the frame
-  const bool hasTop = d.leftDisplay == r8::LD_SPEED_COMPASS;
+  const bool hasTop = d.leftDisplay == r8::LD_SPEED_COMPASS && !gV1Active;
   I.top = slot(scr, ix, by + 10, iw, 40, acc);
   I.unit = slot(scr, ix, by + bh - 50, iw, 40, acc);
   if (hasTop) I.big = slot(scr, ix, by + 52, iw, bh - 104, COL_TEXT);
@@ -527,7 +533,9 @@ static void updateIdle(const View& v, const Snap& s) {
   char big[16] = "---", top[16] = "", unit[16] = "";
   const r8::Telemetry& t = s.tel;
   const bool data = v.connected && v.mode != M_NODATA && v.mode != M_SEARCH;
-  switch (I.left) {
+  // Valentine 1: no GPS, so no speed, heading, or altitude. The box shows its battery voltage instead.
+  const uint8_t leftShown = gV1Active ? (uint8_t)r8::LD_VOLTAGE : I.left;
+  switch (leftShown) {
     case r8::LD_COMPASS:
       strlcpy(big, data && t.hasHeading ? t.heading.c_str() : "--", sizeof big);
       strcpy(unit, "HEADING");
@@ -558,11 +566,16 @@ static void updateIdle(const View& v, const Snap& s) {
   else if (!v.connected) { strcpy(m, "SEARCHING"); mc = COL_GREY; strcpy(sub, "looking for the detector"); }
   else if (v.mode == M_NODATA) { strcpy(m, "NO DATA"); mc = COL_GREY; snprintf(sub, sizeof sub, "linked, waiting  ok:%u bad:%u", (unsigned)v.pktOk, (unsigned)v.pktBad); }
   // DS1: no scanning bar on the display (the sensitivity goes there once its byte is mapped)
-  else if (I.dmode == r8::DM_SCAN && !ds1Now()) { scanOn = true; }
+  else if (I.dmode == r8::DM_SCAN && !ds1Now() && !gV1Active) { scanOn = true; }
   // Time display: the detector sends no clock over Bluetooth, so the sensitivity is shown instead (Mode and Time both
   // land here)
   // DS1: its sensitivity byte isn't mapped yet (a DS1 set to Custom read as "Highway"), so nothing rather than a wrong mode
   else if (ds1Now()) { m[0] = 0; }
+  // Valentine 1: no Uniden settings (scan bar, city mode) exist, so nothing instead of a Uniden default
+#if DETECTOR_V1
+  // Valentine 1: its sweep mode (All Bogeys, Logic, Advanced Logic), as on its own display
+  else if (gV1Active) { strlcpy(m, v1::modeName(gV1Mode), sizeof m); }
+#endif
   else { strlcpy(m, r8::CITY_NAMES[d.cityMode & 3], sizeof m); }
   uint32_t subC = COL_GREY;
   if (!sub[0] && pairingActive() && !::gShot) {      // pairing mode: say so where it's easy to see
@@ -1003,7 +1016,7 @@ static void updateAlert(const View& v, const Snap& s) {
     else strcpy(st, "DISARMED");
     if (muted) strlcat(st, " - MUTED", sizeof st);
   } else strlcpy(st, muteName(a.muteVal), sizeof st);
-  setColor(A.muteTxt.l, jamming ? 0xFF3B30 : lockedOut ? 0x9A9A9A : 0xFFB000);
+  setColor(A.muteTxt.l, jamming ? 0xFF3B30 : lockedOut ? 0x9A9A9A : v1Look() ? V1_RED : 0xFFB000);
   slotText(A.muteTxt, st, &lv_font_montserrat_28, F_MIN, true);
   placeHead(st[0] != 0);
   char f[24] = "";
@@ -1014,7 +1027,8 @@ static void updateAlert(const View& v, const Snap& s) {
   // Laser: field 5 is a gun ID (names as listed in AegisX86/UnidenR8wlink PROTOCOL.md), shown
   // when the detector's Laser Gun ID setting is on. The R8W's laser test sends ID 1.
   if (bg == r8::BG_LASER && d.laserGunId && a.laserId >= 0 && a.laserId < 20) strlcpy(f, guns[a.laserId], sizeof f);
-  setColor(A.freq.l, lockedOut ? LOCK_GREY : muted ? 0x8C6A00 : 0xFFB000);
+  const uint32_t fc = v1Look() ? V1_RED : 0xFFB000;                 // frequency: amber, or V1 red
+  setColor(A.freq.l, lockedOut ? LOCK_GREY : muted ? (v1Look() ? dim(fc, 55) : 0x8C6A00) : fc);
   slotText(A.freq, f, &font_mont_b100);                  // digits use the 100 px font; gun names fall to 56 / 48 / 32
   for (int i = 0; i < 8; i++) {
     show(A.seg[i], true);
@@ -1052,7 +1066,7 @@ static void updateAlert(const View& v, const Snap& s) {
   // LOCK OUT only where the detector can actually do it (X/K; Ka and MRCD only with Mute Memory = X,K,Ka; never
   // laser or Gatso; needs GPS). UNLOCK whenever the alert is already in mute memory.
   const bool locked = a.muteVal == 3 || a.muteVal == 4;
-  const bool lockable = locked || r8::canLockOut(d, a.band);
+  const bool lockable = !gV1Active && (locked || r8::canLockOut(d, a.band));   // a Valentine 1 has no lock-out
   std::string code = lockable ? r8::lockoutCode(a.band, a.freqStr) : std::string();
   if (!code.empty()) snprintf(A.lockCmd, sizeof A.lockCmd, "BTreqMMEM:%d,%s", locked ? 0 : 1, code.c_str());
   else A.lockCmd[0] = 0;
@@ -1286,8 +1300,9 @@ static void updateFindDet() {
   if (ordFor != pOpenMs) { ordFor = pOpenMs; no = 0;
     if (!gSavedAddr.empty()) { { std::string rn = detNameFor(gSavedAddr.c_str());               // switched off or not linked yet: remembered name
         const char* nm = !rn.empty() ? rn.c_str() : gDetName.find('@') != std::string::npos ? gDetName.c_str()
-                       : gModelTxt[0] ? gModelTxt : "Detector";
-        strlcpy(ordName[no], nm, 20); } strlcpy(ord[no++], gSavedAddr.c_str(), 18); } }
+                       : gModelTxt[0] ? gModelTxt : "";
+        // No known name: no tile. A generic "Detector" tile can't tell the user which detector it is (Ariel's rule).
+        if (nm[0]) { strlcpy(ordName[no], nm, 20); strlcpy(ord[no++], gSavedAddr.c_str(), 18); } } } }
   // Order: the current detector first. The others are collected for the first 3 s after the page opens,
   // then placed once: detectors paired before, most recently used first, then new ones (in pairing mode first), then
   // by name. After that a detector found later goes into the next free spot. Tiles never move while the page is open.
@@ -1352,6 +1367,9 @@ static void updateFindDet() {
     strlcpy(pAddr[k], e.addr, sizeof pAddr[k]); strlcpy(pName[k], e.name, sizeof pName[k]); pType[k] = e.type ? e.type : 1;
     char t[24]; strlcpy(t, e.name, sizeof t);
     char* at = strchr(t, '@'); if (at) *at = 0;                     // "R8W@xx" -> "R8W"
+    const bool isV1 = v1Name(e.name);
+    if (isV1) { std::string ln = v1::lower(e.name);                   // "V1G2xxxx" -> "V1 Gen2"; an older V1 -> "V1"
+      strlcpy(t, ln.find("v1g2") != std::string::npos || ln.find("gen2") != std::string::npos ? "V1 Gen2" : "V1", sizeof t); }
     const bool cur = !strcasecmp(e.addr, gSavedAddr.c_str());
     bool known = false;
     for (int b = 0; b < NimBLEDevice::getNumBonds() && !known; b++)
@@ -1360,6 +1378,7 @@ static void updateFindDet() {
     if (cur && linked) snprintf(v, sizeof v, "connected");
     else if (cur) snprintf(v, sizeof v, "selected, connecting");
     else if (millis() - e.seen > 45000) snprintf(v, sizeof v, "not seen lately");
+    else if (isV1) snprintf(v, sizeof v, "tap to connect");          // a Valentine 1 needs no pairing
     else if (e.pairing) snprintf(v, sizeof v, "in pairing mode");
     else if (known) snprintf(v, sizeof v, "paired before");
     else snprintf(v, sizeof v, "needs BT pairing mode");
