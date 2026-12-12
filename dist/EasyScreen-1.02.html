@@ -438,12 +438,14 @@ $("bFlash").onclick = async () => {
   } catch (e) { $("flashMsg").textContent = "Cancelled: " + e.message; return; }
   flashing = true; $("bFlash").disabled = true; $("bConn").disabled = true;
   const say = t => { $("pTxt").textContent = t; };
+  let transport = null;
+  for (let attempt = 0; attempt < 2; attempt++) {          // a dropped byte at the fast speed is the usual cause of "Failed": retry once, slower
   try {
     if (writer || reader) { await closeConsole(); setConn(false); }
-    say("Downloading the flashing library…"); const lib = await loadLib();
+    say(attempt ? "Retrying at a slower speed…" : "Downloading the flashing library…"); const lib = await loadLib();
     const term = {clean() {}, writeLine(d) { say(String(d).slice(0, 90)); }, write(d) {}};
-    const transport = new lib.Transport(port, true);
-    const loader = new lib.ESPLoader({transport, baudrate: 460800, romBaudrate: 115200, terminal: term});
+    transport = new lib.Transport(port, true);
+    const loader = new lib.ESPLoader({transport, baudrate: attempt ? 115200 : 460800, romBaudrate: 115200, terminal: term});
     say("Connecting to the chip… (if this hangs, hold the BOOT button on the display and try again)");
     const chip = await loader.main();
     // Wrong-board guard: the T4-S3 is an ESP32-S3, the CYD a classic ESP32. Writing one board's image to the other
@@ -492,10 +494,16 @@ $("bFlash").onclick = async () => {
     }
     if (writer && verOk) say("Flashed OK. Reconnected to the display.");
     else { port = null; setConn(false); $("connMsg").textContent = "Flashed. Click Connect (and pick the port again if asked) to read the display."; say("Flashed OK."); }
+    break;
   } catch (e) {
-    say("Flashing failed: " + e.message); try { if (port) await port.close(); } catch (x) {}
+    try { if (transport) await transport.disconnect(); } catch (x) {}
+    try { if (port) await port.close(); } catch (x) {}
+    if (!e.wrongBoard && attempt === 0) { say("Flashing hiccup (" + String(e.message).slice(0, 60) + "). Retrying slower…"); $("pbar").style.width = "0%"; await new Promise(r => setTimeout(r, 1500)); continue; }
+    say("Flashing failed: " + e.message);
     $("flashMsg").textContent = e.wrongBoard ? "Not flashed: " + e.message
-      : "Failed. Check the cable and port, close other programs using the display's port, and try again.";
+      : "Failed (" + String(e.message).slice(0, 80) + "). Check the cable and port, close other programs using the display's port, unplug and replug the display, and try again.";
+    break;
+  }
   }
   flashing = false; $("bFlash").disabled = false; if (!writer) $("bConn").disabled = false;
 };
