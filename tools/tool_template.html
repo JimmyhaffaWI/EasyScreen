@@ -356,6 +356,7 @@ $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 
 // ---------- step 1: supported detectors (the choice is remembered in this browser)
 // ready: true = works with the current firmware (Uniden's R4/R8/R9 Bluetooth protocol). The rest are coming.
+// Bluetooth models only: detectors without Bluetooth (Radenso XP, Cobra RAD 390) can't link to a display.
 const isReady = (brand, m, r) => r && !(brand === "Valentine One" && board === "t4s3");   // Valentine One: CYD only
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],

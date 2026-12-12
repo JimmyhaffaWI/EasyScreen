@@ -69,7 +69,7 @@ yourself in the page) writes the whole memory and clears them; the first touch t
 
 ## Updating a T4-S3 that already runs an earlier build
 
-Install version 1.2 with the installer page, the same way as the first time. The page skips the display's settings
+Install version 1.2.1 with the installer page, the same way as the first time. The page skips the display's settings
 area, so the display keeps its settings and its pairings with your detectors and phones, and there's nothing to redo.
 
 Re-pairing is only needed if the display comes back without them, for example when it was flashed with another tool
