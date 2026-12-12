@@ -224,6 +224,11 @@ static void ccButtons(bool lock, const char* muteTxt, const char* lockTxt, bool 
 }
 
 // ------------------------------------------------------------------ idle
+// The menu button, top right. Drawn after the panels of a frame (their clears reset ck 9, so it comes back at once).
+static void ccMenuBtn(uint16_t acc) {
+  char mk[24]; snprintf(mk, sizeof mk, "mb%u", (unsigned)acc);
+  if (chg(9, mk)) { tile(272, 4, 44, 28, dim565(acc, 75), false, 2); menuIcon(272, 4, 44, 28, K_WHITE); }
+}
 static void classicIdle(const View& v, const Snap& s) {
   const r8::DetSettings& d = s.det;
   const uint16_t acc = u565(accentRGB(d));
@@ -247,12 +252,12 @@ static void classicIdle(const View& v, const Snap& s) {
   snprintf(key, sizeof key, "%s|%s|%u|%d", lab, sub, (unsigned)lc, (int)scanOn);
   if (chg(4, key)) {
     tft.fillRect(160, 4, 160, 72, K_BLACK);
-    static const CFo LO[] = {CF4x2, CF4};
-    ccFit(lab, 164, 6, 152, lc, LO, 2, TL_DATUM);
+    static const CFo LO[] = {CF4x2, CF4, CF2};                         // narrower than before: the menu button sits top right
+    ccFit(lab, 164, 6, 102, lc, LO, 3, TL_DATUM);
     static const CFo SO[] = {CF2, CF1};
     ccFit(sub, 164, 60, 152, K_GREY, SO, 2, TL_DATUM);
     tft.fillRect(160, 78, 160, 100, K_BLACK);                          // the scan area starts clean
-    ck[10][0] = 0; ck[11][0] = 0;
+    ck[10][0] = 0; ck[11][0] = 0; ck[9][0] = 0;                        // the clear above also wiped the button
   }
   if (scanOn) {                                                        // a bright head sweeps back and forth with a fading trail
     const int N = 14, x0 = 164, y0 = 92, w = 9, gap = 2, h = 34, period = 2 * (N - 1);
@@ -265,6 +270,7 @@ static void classicIdle(const View& v, const Snap& s) {
     }
     if (chg(11, cap)) { ccPut(cap, 164, 134, TL_DATUM, K_GREY, CF2); }
   }
+  ccMenuBtn(acc);                                                      // the menu button: the only way into the menu by touch
   ccStrip(v, false);
 }
 
@@ -276,8 +282,6 @@ static void classicAlert(const View& v, const Snap& s) {
   if (gAlertBtns != btnsOn) { btnsOn = gAlertBtns; ck[7][0] = 0; }
 #if DEMO_MODE
   if (!::gShot) {                                                      // demo alerts never end: keep the menu reachable
-    char mk[24]; snprintf(mk, sizeof mk, "dm%u", (unsigned)acc);
-    if (chg(9, mk)) { tile(272, 4, 44, 28, dim565(acc, 75), false, 2); menuIcon(272, 4, 44, 28, K_WHITE); }
     labelW = 272 - 164 - 6;
   }
 #endif
@@ -294,7 +298,7 @@ static void classicAlert(const View& v, const Snap& s) {
     if (chg(3, "nocamarrow")) tft.fillRect(104, 4, 56, 188, K_BLACK);
     snprintf(key, sizeof key, "cam|%s|%s|%s|%u|%d", k, b, lim, (unsigned)cc, labelW);
     if (chg(4, key)) {
-      tft.fillRect(160, 4, 160, 184, K_BLACK);
+      tft.fillRect(160, 4, 160, 184, K_BLACK); ck[9][0] = 0;
       static const CFo LO[] = {CF4x2, CF4};
       ccFit(k, 164, 6, labelW, cc, LO, 2, TL_DATUM);
       static const CFo FO[] = {CF6, CF4x2, CF4};
@@ -304,6 +308,9 @@ static void classicAlert(const View& v, const Snap& s) {
     }
     strcpy(muteCmd, "BTreqMUTE:1"); lockCmd[0] = 0;
     ccBtnLayout = gAlertBtns ? 1 : 0;
+#if DEMO_MODE
+    if (!::gShot) ccMenuBtn(acc);                                      // demo alerts never end: keep the menu reachable
+#endif
     ccStrip(v, true);
     if (chg(7, gAlertBtns ? "cam" : "camoff")) ccButtons(false, "MUTE", "", true, CC_AMBER);
     return;
@@ -359,7 +366,7 @@ static void classicAlert(const View& v, const Snap& s) {
   if (chg(3, key)) ccArrow(arrow, a.dir, arrow565);
   // Band label, status, frequency and unit each repaint on their own, drawn off-screen and pushed in one go: a new
   // strength colour or a drifting frequency no longer blanks the whole right panel.
-  if (chg(15, "panel")) { tft.fillRect(160, 4, 160, 154, K_BLACK); for (int i = 16; i < 21; i++) ck[i][0] = 0; }
+  if (chg(15, "panel")) { tft.fillRect(160, 4, 160, 154, K_BLACK); for (int i = 16; i < 21; i++) ck[i][0] = 0; ck[9][0] = 0; }   // ck 9: the demo menu button is inside this area
   snprintf(key, sizeof key, "%s|%u|%d", bn.c_str(), (unsigned)band565, labelW);
   if (chg(16, key)) { static const CFo LO[] = {CF4x2, CF4}; ccNum(bn.c_str(), 164, 6, 160, 4, 160, 54, labelW, band565, LO, 2, TL_DATUM); }
   snprintf(key, sizeof key, "%s|%u", st, (unsigned)sc);
@@ -404,6 +411,9 @@ static void classicAlert(const View& v, const Snap& s) {
     if (jamming) { mt = "DISARM"; mb = K_RED; }
   }
   ccBtnLayout = !gAlertBtns ? 0 : showLock ? 2 : 1;
+#if DEMO_MODE
+  if (!::gShot) ccMenuBtn(acc);
+#endif
   ccStrip(v, true);
   snprintf(key, sizeof key, "%s|%d|%d|%s|%u|%d|%d", mt, (int)showLock, (int)locked, lockCmd, (unsigned)mb, (int)gAlertBtns, (int)isMuted);
   if (chg(7, key)) ccButtons(showLock, mt, locked ? "UNLOCK" : "LOCK OUT", !isMuted || jamming, mb);
