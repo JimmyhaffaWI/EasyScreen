@@ -1,11 +1,13 @@
-// Host-side tests for the protocol parser.
-//   g++ -std=c++11 -Wall -Wextra -I src test/host_test.cpp -o /tmp/r8test && /tmp/r8test
+// Host-side tests for the shared core: protocol parsers, manual mute hold, the Wi-Fi update manifest.
+//   g++ -std=c++11 -Wall -Wextra -I src/core test/host_test.cpp -o /tmp/r8test && /tmp/r8test
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include "r8_protocol.h"
 #include "uniden_settings.h"
 #include "ds1_protocol.h"
+#include "mute_hold.h"
+#include "manifest.h"
 
 static int checks = 0;
 #define CHECK(x) do { checks++; if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); return 1; } } while (0)
@@ -31,6 +33,12 @@ int main() {
   // --- telemetry: no GPS, short packet, garbage
   { Telemetry t; CHECK(parseTelemetry("12.1&0&0&0&12&D&D", t)); CHECK(!t.hasHeading && !t.hasSpeed && !t.gpsLocked); }
   { Telemetry t; CHECK(!parseTelemetry("12.1&0", t)); }   // too short
+  // Test strings from Radar-Auto (Nygman212, GPL-3.0): three slots without a direction field, and a GPS telemetry line.
+  { AlertSnapshot a; CHECK(parseAlerts("1,00,Ka,6,85,34.7120&1,00,K,4,50,24.1500&1,00,X,2,25,10.5250&0", a));
+    CHECK(a.ok && a.alerts.size() == 3); CHECK(a.alerts[0].band == "KA" && a.alerts[0].strength == 6 && a.alerts[0].dir == 'N');
+    CHECK(a.alerts[2].band == "X" && a.alerts[2].hasFreq && a.alerts[2].freqGhz > 10.52f && a.alerts[2].freqGhz < 10.53f); }
+  { Telemetry t; CHECK(parseTelemetry("12.7&1&SE,67,124,C&0&4&N&D", t));
+    CHECK(t.heading == "SE" && t.speed == 67 && t.altitude == 124 && t.gpsLocked); }
   { Telemetry t; CHECK(parseTelemetry("12.1&0&W", t)); CHECK(t.hasVoltage && !t.hasHeading); }   // shorter packets (other models) accepted
   { Telemetry t; CHECK(!parseTelemetry("", t)); }
   { Telemetry t; CHECK(parseTelemetry("nan&0&XX,9,9,C&0&0&D&D", t)); CHECK(!t.hasVoltage && !t.hasHeading); }
@@ -98,7 +106,7 @@ int main() {
   CHECK(lockoutCode("MRCD", "99999999999999999999.9").empty());
 
   // --- Radenso DS1 (laser and idle samples match our captures; the rest are expected forms, not yet seen live)
-  CHECK(ds1::nameIsDs1("DS1") && ds1::nameIsDs1("ds1@3D") && !ds1::nameIsDs1("R8W@3D") && !ds1::nameIsDs1("DS"));
+  CHECK(ds1::nameIsDs1("DS1") && ds1::nameIsDs1("ds1@xx") && !ds1::nameIsDs1("R8W@xx") && !ds1::nameIsDs1("DS"));
   { AlertSnapshot a; CHECK(ds1::parseAlerts("1,00,KA,3,33,33.7850,R,1&0&0&0", a));
     CHECK(a.alerts.size() == 1); const Alert& x = a.alerts[0];
     CHECK(x.band == "KA" && x.strength == 3 && x.hasFreq && fabsf(x.freqGhz - 33.785f) < 0.0005f && x.dir == 'R' && !x.muted); }
@@ -128,6 +136,45 @@ int main() {
   { Telemetry t; CHECK(ds1::parseTelemetry("13.4&0&W,27,364,C&0&19&C&D", t)); CHECK(t.hasVoltage && t.speed == 27 && t.heading == "W"); }   // Uniden form
   { Telemetry t; CHECK(!ds1::parseTelemetry("", t)); }
   { Telemetry t; CHECK(!ds1::parseTelemetry("abc", t)); }
+  // --- manual mute survives Quiet Ride (R8W drive: MRCD 24.0820 muted by hand, value 2, then 1 with no tap)
+  { MuteHold h; const std::string b = "MRCD"; const float f = 24.082f;
+    CHECK(!h.observe(b, true, f, 1, 1000));           // unmuted, nothing remembered: leave it
+    CHECK(!h.observe(b, true, f, 6, 1500));           // Quiet Ride: not a manual mute
+    CHECK(!h.held(b, true, f, 1600));
+    CHECK(!h.observe(b, true, f, 2, 156500));         // manual mute seen
+    CHECK(h.observe(b, true, f, 1, 159100));          // detector unmuted it: mute again
+    CHECK(!h.observe(b, true, f, 1, 159600));         // spaced retries
+    CHECK(h.observe(b, true, 24.0835f, 1, 160700));   // same signal within 3 MHz
+    CHECK(!h.observe("K", true, 24.082f, 1, 160800)); // another band: not held
+    CHECK(h.held(b, true, f, 165000) && !h.held(b, true, f, 160700 + 10001));   // 10 s latch after last seen
+    // a tap while Quiet Ride holds it (value 6, detector refuses MUTE) still counts once Quiet Ride lets go
+    MuteHold q; q.userMute(b, true, f, 2000); CHECK(!q.observe(b, true, f, 6, 2500)); CHECK(q.observe(b, true, f, 1, 4000));
+    // UNMUTE on the display clears it
+    q.userUnmute(b, true, f, 4100); CHECK(!q.observe(b, true, f, 1, 6000));
+    // gives up after 3 tries for one unmute
+    MuteHold g; g.userMute("K", true, 24.15f, 0); int n = 0;
+    for (uint32_t t2 = 100; t2 < 9000; t2 += 1600) n += g.observe("K", true, 24.15f, 1, t2);
+    CHECK(n == 3);
+    // laser has no frequency
+    MuteHold l; CHECK(!l.observe("LASER", false, 0, 2, 100)); CHECK(l.observe("LASER", false, 0, 1, 300)); }
+
+  // --- Wi-Fi update manifest (cyd/dist/latest.json is the format displays in the field already read)
+  { const std::string md5 = "fc1809e7079018486cc90f0ecc626e83", sha = std::string(64, 'a');
+    const std::string j = "{\n \"build_real\": \"Dec 11 2026 07:52:31\",\n \"file_real\": \"cyd-update.bin\",\n \"size_real\": 1830896,\n \"md5_real\": \"" + md5 +
+        "\",\n \"build_demo\": \"Dec 11 2026 07:53:06\",\n \"file_demo\": \"cyd_demo-update.bin\",\n \"size_demo\": 1551232,\n \"md5_demo\": \"5def39f02a8362c0f4d866c71e51d4fc\"}";
+    manifest::Entry e; std::string err;
+    CHECK(manifest::jget(j, "size_real") == "1830896" && manifest::jget(j, "nope").empty());
+    CHECK(manifest::parse(j, false, 0x1F0000, e, err) && e.file == "cyd-update.bin" && e.size == 1830896 && e.md5 == md5 && e.sha256.empty());
+    CHECK(manifest::parse(j, true, 0x1F0000, e, err) && e.file == "cyd_demo-update.bin" && e.build == "Dec 11 2026 07:53:06");
+    CHECK(!manifest::parse(j, false, 1000000, e, err) && !err.empty());                                  // larger than the app slot
+    std::string k = j; k.replace(k.find("1830896"), 7, "99999");  CHECK(!manifest::parse(k, false, 0x1F0000, e, err));      // implausibly small
+    k = j; k.replace(k.find(md5), 32, "zz" + md5.substr(2));      CHECK(!manifest::parse(k, false, 0x1F0000, e, err));      // md5 not hex
+    k = j; k.replace(k.find("cyd-update.bin"), 14, "../x/y.bin");  CHECK(!manifest::parse(k, false, 0x1F0000, e, err));      // not a file next to the manifest
+    k = j.substr(0, j.size() - 1) + ", \"sha256_real\": \"" + sha + "\"}";
+    CHECK(manifest::parse(k, false, 0x1F0000, e, err) && e.sha256 == sha);                              // optional sha256, ignored by older displays
+    k = j.substr(0, j.size() - 1) + ", \"sha256_real\": \"abc\"}";  CHECK(!manifest::parse(k, false, 0x1F0000, e, err));
+    CHECK(!manifest::parse("", false, 0x1F0000, e, err) && !manifest::parse("{}", true, 0x1F0000, e, err)); }
+
   printf("all %d checks passed\n", checks);
   return 0;
 }

@@ -59,6 +59,10 @@ button.pri{color:#1a1100}
 :root[data-theme=dark] .card{box-shadow:none}
 :root[data-theme=dark] textarea{border-color:var(--line)}
 :root[data-theme=dark] .sw{border-color:#fff4}
+.thmset{margin:10px 0}.thm{margin:8px 0}.shots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
+.shots figure{margin:0}.shots img{width:100%;border-radius:8px;border:1px solid var(--line,#ddd);background:#000}
+.shots figcaption{font-size:12px;text-align:center;opacity:.75;margin-top:2px}
+@media (max-width:640px){.shots{grid-template-columns:repeat(2,1fr)}}
 </style>
 <script>
 // Pick the theme before the page draws: the saved choice, otherwise the computer's own light/dark setting.
@@ -179,7 +183,7 @@ let board = null;
 function selectBoard(b) {
   if (!BOARDS[b]) return; board = b;
   document.querySelectorAll(".bdb").forEach(x => x.classList.toggle("sel", x.dataset.bd === b));
-  document.querySelectorAll(".bdinfo").forEach(x => { x.hidden = x.dataset.bd !== b; });
+  document.querySelectorAll(".bdinfo, .thmset").forEach(x => { x.hidden = x.dataset.bd !== b; });
   $("bdOpts").hidden = false; $("bdHint").textContent = "";
   $("tReal").textContent = BOARDS[b].realTime; $("tDemo").textContent = BOARDS[b].demoTime;
   if (typeof showModels === "function") showModels();
@@ -434,8 +438,30 @@ $("bFlash").onclick = async () => {
     const transport = new lib.Transport(port, true);
     const loader = new lib.ESPLoader({transport, baudrate: 460800, romBaudrate: 115200, terminal: term});
     say("Connecting to the chip… (if this hangs, hold the BOOT button on the display and try again)");
-    const chip = await loader.main(); say("Found " + chip + ". Writing " + (data.length / 1024 | 0) + " KB…");
-    await loader.writeFlash({fileArray: [{data, address: 0}], flashSize: "keep", flashMode: "keep", flashFreq: "keep",
+    const chip = await loader.main();
+    // Wrong-board guard: the T4-S3 is an ESP32-S3, the CYD a classic ESP32. Writing one board's image to the other
+    // leaves a display that won't start, so stop here and say which board this is.
+    if (which !== "file" && board) {
+      const got = String(chip).toUpperCase();
+      const isS3 = got.includes("ESP32-S3");
+      const isClassic = got.includes("ESP32") && !/ESP32-(S\d|C\d|H\d|P\d)/.test(got);
+      const ok = board === "t4s3" ? isS3 : isClassic;
+      if (!ok) {
+        try { await loader.after("hard_reset"); } catch (e) {}
+        try { await transport.disconnect(); } catch (e) {}
+        port = null;                                     // reconnect cleanly on the next try
+        throw Object.assign(new Error(isS3 || isClassic
+          ? "wrong display picked. This looks like a " + (isS3 ? "LilyGO T4-S3" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display."
+          : "this display isn't one EasyScreen supports yet. Nothing was changed on it."), {wrongBoard: true});
+      }
+    }
+    say("Found " + chip + ". Writing " + (data.length / 1024 | 0) + " KB…");
+    // T4-S3: skip the settings area (NVS, 0x9000 to 0xE000) so an update keeps the display's settings and its pairings
+    // with detectors and phones. Everything else in the image is written as one piece from address 0.
+    const parts = (board === "t4s3" && which !== "file" && data.length > 0xE000)
+      ? [{data: data.slice(0, 0x9000), address: 0}, {data: data.slice(0xE000), address: 0xE000}]
+      : [{data, address: 0}];
+    await loader.writeFlash({fileArray: parts, flashSize: "keep", flashMode: "keep", flashFreq: "keep",
       eraseAll: false, compress: true,
       reportProgress: (i, w, t) => { const p = w / t * 100; $("pbar").style.width = p.toFixed(1) + "%"; say("Writing… " + p.toFixed(0) + "%"); }});
     $("pbar").style.width = "100%"; say("Done. Restarting the display…");
@@ -448,8 +474,9 @@ $("bFlash").onclick = async () => {
     setConn(false);
     say("Flashed OK.");
   } catch (e) {
-    say("Flashing failed: " + e.message); try { await port.close(); } catch (x) {}
-    $("flashMsg").textContent = "Failed. Check the cable/port, close other programs using COM6, and try again.";
+    say("Flashing failed: " + e.message); try { if (port) await port.close(); } catch (x) {}
+    $("flashMsg").textContent = e.wrongBoard ? "Not flashed: " + e.message
+      : "Failed. Check the cable and port, close other programs using the display's port, and try again.";
   }
   flashing = false; $("bFlash").disabled = false; if (!writer) $("bConn").disabled = false;
 };
