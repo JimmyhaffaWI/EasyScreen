@@ -1,6 +1,6 @@
 # T4-S3 firmware images
 
-Version 1.2 for the LilyGO T4-S3. The installer page for both displays is `../../dist/EasyScreen-1.02.html` (also at
+Version 1.2.1 for the LilyGO T4-S3. The installer page for both displays is `../../dist/EasyScreen-1.02.html` (also at
 https://jimmyhaffawi.github.io/EasyScreen/), rebuilt with `python tools/make_tool.py` from the repo root.
 
 ## Files
