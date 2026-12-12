@@ -180,6 +180,7 @@ button.pri{color:#1a1100}
 const FW = __FW__;            // firmware images per board (raw-deflate + base64)
 const BOARDS = __BOARDS__;    // per-board settings, built from <board>/tools/board.json
 let board = null;
+function fwFor(which) { return FW[board][which]; }
 function selectBoard(b) {
   if (!BOARDS[b]) return; board = b;
   document.querySelectorAll(".bdb").forEach(x => x.classList.toggle("sel", x.dataset.bd === b));
@@ -224,7 +225,7 @@ function onReply(l) {
   switch (p[0]) {
     case "@VER": { const m = {}; l.slice(5).split(" ").forEach(kv => { const i = kv.indexOf("="); if (i > 0) m[kv.slice(0, i)] = kv.slice(i + 1); });
       const el = $("pVer"); el.style.display = ""; el.textContent = (m.board === "t4s3" ? "T4-S3 " : "CYD ") + (m.mode || "?") + " firmware";
-      selectBoard(m.board); el.className = "pill ok"; el.title = l; verOk = true; setCalAvail(m.board !== "t4s3"); break; }
+      selectBoard((m.board || "").split("_")[0]); el.className = "pill ok"; el.title = l; verOk = true; setCalAvail(m.board !== "t4s3"); break; }
     case "@B": lists.B[+p[1]] = p[2]; break;
     case "@L": lists.L[+p[1]] = p.slice(2).join(" "); break;
     case "@C": lists.C[+p[1]] = p.slice(2).join(" "); break;
@@ -352,10 +353,10 @@ $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 const isReady = (brand, m, r) => r && !(brand === "Valentine One" && board === "t4s3");   // Valentine One: CYD only
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],
-  "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
-  "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["RAD 390"], ["DualPro 360"]],
+  "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline Ci 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
+  "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["DualPro 360"]],
   "Valentine One": [["V1 Gen2", true, "CYD only (early support) · alerts, mute and phone relay (early) · Gen2 built-in Bluetooth, no adapter needed", true]],
-  "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"], ["XP"]],
+  "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"]],
 };
 let detBrand = null, detModel = null;
 try { const d = JSON.parse(localStorage.getItem("easyscreen-detector") || "null"); if (d && DETECTORS[d.brand]) { detBrand = d.brand; detModel = d.model; } } catch (e) {}
@@ -407,7 +408,7 @@ async function fwBytes(b64) {
 $("bUpd").onclick = async () => {
   const which = document.querySelector("input[name=fw]:checked").value;
   if (!board || which === "file") { $("updMsg").textContent = "Choose the Real or Demo build above first."; return; }
-  const all = await fwBytes(FW[board][which]);
+  const all = await fwBytes(fwFor(which));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([all.slice(0x10000)], {type: "application/octet-stream"}));
   a.download = board + (which === "demo" ? "_demo" : "") + "-update.bin"; a.click();
   $("updMsg").textContent = "Saved " + a.download + ".";
@@ -426,7 +427,7 @@ $("bFlash").onclick = async () => {
   let data;
   try {
     if (which === "file") { const f = $("fFile").files[0]; if (!f) { $("flashMsg").textContent = "Choose a .bin file first."; return; } data = new Uint8Array(await f.arrayBuffer()); }
-    else { if (!board) throw new Error("choose your board first"); data = await fwBytes(FW[board][which]); }
+    else { if (!board) throw new Error("choose your board first"); data = await fwBytes(fwFor(which)); }
     if (!port) port = await navigator.serial.requestPort();
   } catch (e) { $("flashMsg").textContent = "Cancelled: " + e.message; return; }
   flashing = true; $("bFlash").disabled = true; $("bConn").disabled = true;

@@ -21,4 +21,4 @@ The T4-S3 is updated over USB with the installer page. It writes the whole image
 display keeps its settings and its pairings with detectors and phones. Another flasher writing a `-full-0x0.bin` file at
 0x0 clears them, see [docs/SETUP.md](../../docs/SETUP.md). Wi-Fi updates aren't in the T4-S3 firmware yet.
 
-Built from the `t4s3/` project in this repository with PlatformIO. The checks are described in [docs/TECHNICAL.md](../../docs/TECHNICAL.md).
+Built from this repository with PlatformIO (envs `t4s3`, `t4s3_demo`, `t4s3_classic`, `t4s3_classic_demo`). The checks are described in [docs/TECHNICAL.md](../../docs/TECHNICAL.md).

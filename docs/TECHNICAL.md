@@ -1,4 +1,4 @@
-> **Folder layout:** the CYD and the T4-S3 are separate projects (`cyd/` and `t4s3/`). Paths below such as `src/`, `tools/` and `platformio.ini` are relative to the folder of the board you are working on.
+> **Folder layout:** one firmware tree for every board: shared code in `src/core/`, one folder per display in `src/boards/<board>/`, one PlatformIO environment per board, all built from the repository root. See "Repository folders and building" below and [BOARDS.md](BOARDS.md).
 
 # EasyScreen: a simple display for your radar detector
 
@@ -13,28 +13,48 @@ A browser-based tool (`tools/`, built into `R8-CYD-Tool.html`) flashes the firmw
 > The R9/R9W and T4-S3 support is untested on real hardware.
 
 ## Repository folders and building
-The two screens are separate projects, so each can be changed without touching the other:
+One firmware for every supported display: a shared core, a thin layer per board, and one PlatformIO environment per board
+(the layout and the interface between the two are in [BOARDS.md](BOARDS.md)).
 
-| Folder | Board | Contains |
-|---|---|---|
-| [`cyd/`](../cyd/) | CYD 2.8" (ESP32-2432S028R) | its own firmware source, `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `cyd/dist/` |
-| [`t4s3/`](../t4s3/) | LilyGO T4-S3 (2.41" AMOLED) | its own firmware source (native LVGL screen), `platformio.ini`, EasyScreen HTML tool, ready-to-flash files in `t4s3/dist/` |
+| Folder | Contains |
+|---|---|
+| `src/core/` | everything that is not display or touch code: BLE link, phone relay, protocol parsers, settings, drive log, diagnostics, USB console, Wi-Fi update (`app.cpp` is the entry point) |
+| `src/boards/cyd/` | CYD 2.8" (ESP32-2432S028R): `board.h`, TFT_eSPI screens (`cyd_ui.h`), resistive touch, car-brand and Dodge pictures, the two-slot partition table |
+| `src/boards/t4s3/` | LilyGO T4-S3 (2.41" AMOLED): `board.h`, native LVGL screens (`t4s3_ui.h`), panel/touch glue, LVGL config and fonts |
+| `lib/`, `lib_t4s3/` | NimBLE-Arduino 1.4.3 (vendored, pinned, with bounded GATT waits), LilyGO AMOLED driver (vendored) |
+| `test/` | host-side tests of the core (`test/host_test.cpp`) |
+| `tools/` | installer page builder, release image and manifest scripts, PC-side tools |
+| `cyd/`, `cyd_classic/`, `cyd_vortex/`, `t4s3/` | release files only: `dist/` (ready-to-flash images, the Wi-Fi update files and `latest.json`) and `tools/` (the installer page's board entry). No source |
+| `.github/workflows/` | CI (build every board, run the host tests) and the release workflow |
 
 Open `dist/EasyScreen-1.02.html` (Chrome or Edge), plug the display in, pick your board in step 3 and follow the steps. One page serves both screens.
 Shared notes live in `docs/`.
 
 ### For developers
-Run PlatformIO from inside the folder of the board you are working on (`cd cyd` or `cd t4s3`). Paths in the rest of this document are relative to that board folder.
-To rebuild the tool page (from the repo root): `python tools/make_tool.py`. It reads each board's own `<board>/tools/board.json`, `board_info.html` and `<board>/dist/*.bin`, so a board can be changed without touching the other.
+Run PlatformIO from the repository root: `pio run -e t4s3_demo` (or `t4s3`, `cyd`, `cyd_demo`, `cyd_test`); add `-t upload` to flash. Every
+build also writes `<env>-full-0x0.bin` (merged image for USB and the installer) and `<env>-update.bin` (app only, for Wi-Fi
+updates) next to `firmware.bin` in `.pio/build/<env>/`. Paths in the rest of this document are relative to the repository root.
+Host tests: `g++ -std=c++11 -Wall -Wextra -I src/core test/host_test.cpp -o /tmp/r8test && /tmp/r8test`.
+To rebuild the tool page: `python tools/make_tool.py`. It reads each board's `<board>/tools/board.json`, `board_info.html` and `<board>/dist/*.bin`.
+
+### Releases and the files displays read
+Pushing a tag `v*` runs `.github/workflows/release.yml`: it builds every board and publishes a GitHub Release with, per board,
+`<board>-full-0x0.bin`, `<board>_demo-full-0x0.bin`, `<board>-update.bin`, `<board>_demo-update.bin` and `<board>-latest.json`.
+For a plain `vX.Y.Z` tag (no `-rc1` suffix) it also commits the same files to `<board>/dist/` on `main` (and rebuilds the installer page).
+CYDs in the field read `https://raw.githubusercontent.com/<owner>/EasyScreen/main/cyd/dist/latest.json` and the `-update.bin`
+next to it, so `cyd/dist/` stays where it is and keeps its format; that commit is how it stays current. The Classic and
+Vortex CYD builds report `cyd_classic` and `cyd_vortex` and read `cyd_classic/dist/` and `cyd_vortex/dist/`, which the release
+fills the same way (until the first release there is no manifest there and Software Update says so). Run
+`python tools/make_manifest.py <board>` by hand to do the same for a local build (copy the four files into `<board>/dist/` first).
 
 ## License and credits
 The project's own code is licensed under the **GNU General Public License v3.0** (see `LICENSE`). Copyright is held by the project author.
 * `lib_t4s3/LilyGo-AMOLED` - LILYGO AMOLED driver, MIT License (see the LICENSE file in that folder).
-* Uses [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) (Bodmer), [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) (h2zero, Apache-2.0)
-  and [SensorLib](https://github.com/lewisxhe/SensorLib) (lewisxhe, MIT), fetched by PlatformIO at build time under their own licenses.
-* The car-brand logos in `src/brands.h` and the Dodge logos in `src/custom_logo*.h` are trademarks of their respective owners. They are
+* Uses [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) (Bodmer) and [SensorLib](https://github.com/lewisxhe/SensorLib) (lewisxhe, MIT), fetched by PlatformIO
+  at build time under their own licenses, and [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) (h2zero, Apache-2.0), vendored in `lib/NimBLE-Arduino` (v1.4.3, with bounded GATT waits).
+* The car-brand logos in `src/boards/cyd/brands.h` and the Dodge logos in `src/boards/cyd/custom_logo*.h` are trademarks of their respective owners. They are
   included only so a driver can show their own car's badge, for personal, non-commercial use, and are **not** covered by the GPL.
-  If you are a rights holder and want a logo removed, open an issue. Delete `src/brands.h` to build without them.
+  If you are a rights holder and want a logo removed, open an issue. Delete `src/boards/cyd/brands.h` to build without them.
 * The thumbs-up mascot in `tools/jimmy_logo.svg` is an original drawing.
 
 # R8W display for the CYD (ESP32-2432S028R)
@@ -96,19 +116,14 @@ The status line shows `+PHONE` while a phone is connected.
 - **Pairing mode.** Phones must pair (bond) with the display, and can only do so while it is in pairing mode: 3 minutes
   at power-up when no phone is paired, 2 minutes from menu > Pair phone or USB `!pair [seconds]` (`!pair 0` ends it).
   Every relay characteristic and CCCD needs an encrypted link; Pairing Requests outside pairing mode are refused in
-  `src/relay_gate.c`; only encrypted, bonded links get notifications, reads and writes, and other links are dropped.
+  `src/core/relay_gate.c`; only encrypted, bonded links get notifications, reads and writes, and other links are dropped.
   Up to 4 phone bonds; detector bonds are never evicted. `!forgetphones` (menu > Forget phones) removes phone bonds,
   `!bonds` lists bonds and links. R/Tach reconnects by itself only to devices the phone has bonded with, so bonding is
   also what makes the automatic reconnect work. Details: [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
 ## LilyGO T4-S3 build (2.41" AMOLED)
-`t4s3/` is a self-contained PlatformIO project. Environments: `t4s3` and `t4s3_demo` (the Vortex look, real and fake alerts),
-`t4s3_classic` and `t4s3_classic_demo` (the Classic look, the CYD's original idle and alert screens). The shared core (BLE,
-relay, parser, diagnostics) is in `src/core/`, the display layer in `src/boards/t4s3/`, the vendored NimBLE in `lib/`. The T4-S3
-has its own native LVGL 8.4 UI drawn at the panel's resolution (600x450 landscape or 450x600 portrait), no scaling.
-Checks: `c++ -std=c++17 -Isrc/core -Isrc -o /tmp/t test/host_test.cpp && /tmp/t` runs the protocol and logic tests, and
-`test/t4s3_ui_sim/build.sh` renders the screens on the computer (needs one `pio run -e t4s3_demo` first, for LVGL).
-Each build also writes `<env>-full-0x0.bin` (flash at 0x0) and `<env>-update.bin` (app only) next to `firmware.bin`.
+Environments `t4s3` (real) and `t4s3_demo` (fake alerts). Same BLE / relay / parser core as the CYD; the T4-S3 has its own
+native LVGL 8.4 UI drawn at the panel's resolution (600x450 landscape or 450x600 portrait), no scaling:
 
 - `src/boards/t4s3/t4s3_lvgl.*`: panel, touch and flush glue, adapted from kennygarreau/v1g2-t4s3 `LV_Helper` (MIT). All four rotations
   (the LilyGO library's `setRotation` also turns the touch controller), HUD mirror done in the flush callback.
@@ -172,7 +187,7 @@ follows your finger so you can check it; press BOOT to finish. BOOT cancels at a
 
 `cyd_test` shows the same magenta dot and prints raw/mapped values on serial, using the stored calibration.
 Before any calibration a default mapping is used; `-DTOUCH_FLIP_X`, `-DTOUCH_FLIP_Y`, `-DTOUCH_SWAP_XY` adjust that
-default (see `src/touch.h`).
+default (see `src/boards/cyd/touch.h`).
 
 ### Info box and idle scan bar
 The left box can show speed (mph), battery voltage, a compass (needle plus the heading text) or a logo. With no alerts the
@@ -180,9 +195,9 @@ right panel shows an animated "SCANNING" bar instead of the voltage; voltage sti
 **Dodge** and **R/T** show (without the outline box) two logo images supplied by the owner (converted with `tools/make_logo.py`, slots 1 and 2).
 To change them: `pip install pillow`, then `python tools/make_logo.py my_image.png 1` (or `2`; optional `--crop x0,y0,x1,y1`),
 rebuild and flash. White or transparent backgrounds become black.
-The car-brand logos come from two collage images cut up by `tools/make_brands.py collage1.jpg collage2.jpg` (writes `src/brands.h`);
+The car-brand logos come from two collage images cut up by `tools/make_brands.py collage1.jpg collage2.jpg` (writes `src/boards/cyd/brands.h`);
 the sharper second collage is used except where its logos had visible errors. With no image in a slot, a generic car icon is shown.
-Rename the labels in `IB_NAME` in `src/main.cpp`.
+Rename the labels in `IB_NAME` in `src/core/core.h`.
 
 ## HUD / mirror mode (windshield reflection)
 
@@ -228,7 +243,7 @@ the detector-style address is therefore T4-S3 only.
 ## Protocol notes
 
 Parser follows <https://github.com/JeremyWhittaker/unidenr8_bluetooth/blob/main/docs/PROTOCOL.md>.
-Test it on a PC: `g++ -std=c++11 -I src test/host_test.cpp -o r8test && ./r8test`.
+Test it on a PC: `g++ -std=c++11 -I src/core test/host_test.cpp -o r8test && ./r8test`.
 
 Not verified on hardware (the source repo's author only has a non-W R8, and active alerts were captured by another project on an R8W):
 - The speed value's unit (assumed mph). Compare against your speedometer.
@@ -260,7 +275,7 @@ Items marked *(other docs)* come from the projects linked above and haven't been
 **Settings**
 - Writing a setting works: `BTreqSETC:<index>=<value>` on the command characteristic, answered with `RDrespACK`.
   Confirmed with byte 53 of Settings1, the display color (0 blue, 1 amber, 5 red).
-- Settings offsets the display reads are listed in `src/uniden_settings.h`. Byte 53 is confirmed by changing the setting
+- Settings offsets the display reads are listed in `src/core/uniden_settings.h`. Byte 53 is confirmed by changing the setting
   and comparing Settings1 before and after; the others are being confirmed the same way.
 - Other replies seen: `RDrptDURL:<firmware url>` (answer to `BTreqGWURL:`), `RDrptWIAP:<Wi-Fi name>` (answer to
   `BTreqGWAP:`).
@@ -277,10 +292,10 @@ Items marked *(other docs)* come from the projects linked above and haven't been
 
 This is a convenience display; the detector itself is the safety device.
 
-## Valentine One Gen2 (CYD, `src/v1_protocol.h`)
+## Valentine One Gen2 (CYD, `src/core/v1_protocol.h`)
 
 The CYD (build flag `-DDETECTOR_V1=1`) can link to a Valentine One Gen2 over its built-in Bluetooth. It is found by name
-(V1G2, "V1 Gen2", Valentine, V1connection, V1C, "V1 ...") or by the advertised service `92A0AFF4-9E05-11E2-AA59-F23C91AEC05E`. No pairing.
+(V1G2, "V1 Gen2", Valentine, V1C, "V1 ...") or by the advertised service `92A0AFF4-9E05-11E2-AA59-F23C91AEC05E`. No pairing.
 The display subscribes to the two notify characteristics (`92A0B2D4...` short, `92A0B4E0...` long), writes to `92A0B6D4...`, and sends
 `reqVersion` (0x01) and `reqStartAlertData` (0x41). Frames are `AA dest orig id len payload checksum AB`; `len` includes the checksum, which
 is the byte sum from `AA` through the payload. A frame is only accepted when length, checksum and end byte agree (payloads can contain `AA`).

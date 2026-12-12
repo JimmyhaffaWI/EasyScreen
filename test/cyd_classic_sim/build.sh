@@ -1,0 +1,37 @@
+#!/bin/bash
+# Builds the host simulator of the CYD screens and writes idle / ka-multi-alert / laser / locked-out PNGs (2x).
+#   build.sh classic [dest]   the Classic theme (-DCYD_CLASSIC=1, src/boards/cyd/cyd_classic.h)  -> docs/images/classic-theme
+#   build.sh vortex  [dest]   the Vortex-look TFT screens of the cyd env (cyd_ui.h)               -> docs/images/cyd-vortex-theme
+#   build.sh                  both
+# SIM_ALL=1 also renders a few more screens into $TMPDIR/cyd_<theme>_sim. Every run also checks the gaps between text and
+# shapes on the rendered pixels (gapcheck.py) and fails if a text touches or is covered by a bar, arrow, frame or button.
+# Needs a C++ compiler and Python 3; the font data comes from the TFT_eSPI package in the PlatformIO libdeps
+# (run `pio run -e cyd_demo` once to fetch it).
+set -e
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$HERE/../.."
+TFT="$ROOT/.pio/libdeps/cyd_demo/TFT_eSPI"
+[ -d "$TFT" ] || { echo "run: pio run -e cyd_demo (to fetch TFT_eSPI)"; exit 1; }
+one() {
+  local theme="$1" dest="$2" def="" out="${TMPDIR:-/tmp}/cyd_${1}_sim"
+  [ "$theme" = classic ] && def="-DCYD_CLASSIC=1"
+  [ -n "$dest" ] || { [ "$theme" = classic ] && dest="$ROOT/docs/images/classic-theme" || dest="$ROOT/docs/images/cyd-vortex-theme"; }
+  mkdir -p "$out"
+  # the real core headers, except diag.h (Wi-Fi log page) and net_update.h (Wi-Fi updater), which are replaced by host stand-ins
+  rm -rf "$out/core"; mkdir -p "$out/core"; cp "$ROOT"/src/core/*.h "$out/core/"
+  cp "$HERE/diag.h" "$HERE/net_update.h" "$out/core/"
+  c++ -std=c++17 -w -O1 $def -DTFT_ESPI_DIR="$TFT" -I"$HERE" -I"$ROOT/src/boards/cyd" -I"$out/core" -I"$TFT" \
+    "$HERE/sim.cpp" "$HERE/tft_sim.cpp" -o "$out/sim"
+  rm -f "$out"/*.ppm "$out"/*.png "$out"/*.layers
+  (cd "$out" && SIM_OUT="$out" ./sim)
+  python3 -I "$HERE/ppm2png.py" "$out"
+  [ "$theme" = classic ] && python3 -I "$HERE/gapcheck.py" "$out" idle ka-multi-alert laser locked-out
+  mkdir -p "$dest"
+  for n in idle ka-multi-alert laser locked-out; do cp "$out/$n.png" "$dest/$n.png"; done
+  echo "wrote $dest/{idle,ka-multi-alert,laser,locked-out}.png"
+}
+case "${1:-both}" in
+  classic) one classic "$2" ;;
+  vortex)  one vortex "$2" ;;
+  both)    one classic; one vortex ;;
+  *) echo "usage: build.sh [classic|vortex] [dest]"; exit 1 ;;
+esac
