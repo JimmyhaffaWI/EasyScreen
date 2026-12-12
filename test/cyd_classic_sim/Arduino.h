@@ -91,4 +91,11 @@ struct WiFiStub { void mode(int) {} int RSSI(int = 0) { return 0; } String SSID(
   void scanDelete() {} int encryptionType(int) { return 0; } void disconnect(bool = false, bool = false) {} };
 static WiFiStub WiFi;
 #define WIFI_AUTH_OPEN 0
+// FreeRTOS task and reset-reason calls of the Software Update page (never reached by the sim)
+typedef void* TaskHandle_t; typedef void (*TaskFunction_t)(void*);
+#define pdPASS 1
+static inline void vTaskDelete(TaskHandle_t) {}
+static inline int xTaskCreatePinnedToCore(TaskFunction_t, const char*, unsigned, void*, int, TaskHandle_t*, int) { return pdPASS; }
+enum { ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_BROWNOUT, ESP_RST_DEEPSLEEP, ESP_RST_POWERON };
+static inline int esp_reset_reason() { return ESP_RST_POWERON; }
 #endif
