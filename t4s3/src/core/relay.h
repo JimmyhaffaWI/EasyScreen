@@ -654,7 +654,10 @@ static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
     }
   }
   {
+    // A DS1 saved by address only ("!det", or a bond with no remembered name) has no name to take the model from:
+    // keep "DS1", or the status line falls back to a generic "Detector".
     std::string mdl = gDetName.substr(0, gDetName.find('@'));
+    if (mdl.empty() && ds1Now()) mdl = "DS1";
     if (mdl.size() < sizeof gModelTxt) strlcpy(gModelTxt, mdl.c_str(), sizeof gModelTxt);
   }
   relayRefreshStatic(false);
