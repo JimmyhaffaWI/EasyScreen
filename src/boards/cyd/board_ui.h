@@ -24,7 +24,11 @@
 #endif
 #define FLIP_ROT ((TFT_ROT) == 1 ? 3 : 1)                    // upside-down version of the normal landscape
 #define HUD_FLIP_ROT ((HUD_MIRROR_ROT) == 7 ? 5 : 7)        // mirrored AND upside down
-static TFT_eSPI tft;                     // the CYD's ILI9341 (pins and driver come from platformio.ini)
+static TFT_eSPI tftHW;                   // the CYD's ILI9341 (pins and driver come from platformio.ini)
+// All drawing goes through `tft`. It is the display itself, except while a whole new screen is composed off-screen in strips
+// (composeStrips in cyd_ui.h): then it points at a strip-sized sprite and the screen is pushed whole, strip by strip.
+static TFT_eSPI* tftP = &tftHW;
+#define tft (*tftP)
 
 static int layoutRotation() {
   switch (gLayout) {

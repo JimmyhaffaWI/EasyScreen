@@ -108,11 +108,15 @@ static void cut(char* s, const Fnt& f, int maxW) {
 // A box that changes while it is on screen (speed, band, frequency) is drawn off-screen and pushed in one go, so the old text
 // is never seen cleared before the new text appears (that blank was the "jerk"). If the buffer can't be had, it is drawn directly.
 #ifndef NO_TEXT_SPRITE
-static TFT_eSprite gSpr(&tft);
+static TFT_eSprite gSpr(&tftHW);
+static TFT_eSprite gStrip(&tftHW);
+static bool gInStrip = false;          // a whole screen is being composed in strips: no nested sprites, draw straight into `tft`
+#else
+static const bool gInStrip = false;
 #endif
 static void textBox(int x, int y, int w, int h, const char* s, uint16_t col, const Fnt* const* opts, int n, uint8_t datum = MC_DATUM, uint16_t bg = K_BLACK) {
 #ifndef NO_TEXT_SPRITE
-  if (s[0] && w * h <= 14000 && w > 0 && h > 0) {
+  if (!gInStrip && s[0] && w * h <= 14000 && w > 0 && h > 0) {
     gSpr.setColorDepth(16);
     if (gSpr.createSprite(w, h)) {
       gSpr.fillSprite(bg);
@@ -571,8 +575,7 @@ static void alertScreen(const View& v, const Snap& s) {
       const int bx0 = 6, by0 = 68, bw0 = 308, bh0 = 96;                // the number box, between the label and the limit line
       bool done = false;
 #ifndef NO_TEXT_SPRITE
-      gSpr.setColorDepth(8);                                           // white and amber only: 8 bit keeps the buffer small
-      if (gSpr.createSprite(bw0, bh0)) {
+      if (!gInStrip && (gSpr.setColorDepth(8), gSpr.createSprite(bw0, bh0))) {   // white and amber only: 8 bit keeps the buffer small
         gSpr.fillSprite(K_BLACK);
         gSpr.setFreeFont(nf.gf); gSpr.setTextSize(nf.sz); gSpr.setTextColor(K_WHITE); gSpr.setTextDatum(ML_DATUM);
         gSpr.drawString(b, nx - bx0, 118 - by0);
@@ -1515,6 +1518,32 @@ static void begin() {
 }
 static void setLayout(int) { needRepaint = true; }
 static void requestRebuild() { needRepaint = true; resetKeys(); }
+// A new screen (page, idle <-> alert <-> camera, theme) is drawn off-screen, 40 rows at a time, and each strip is pushed to the
+// display in one go: the display never shows a cleared or half-drawn screen. The whole screen is drawn once per strip with
+// `tft` pointed at the strip (origin shifted up), so every piece of the UI draws exactly as it does on the display. Parts
+// that use their own sprite draw straight into the strip instead (gInStrip). Returns false when the memory for a strip
+// can't be had, and the caller falls back to clear-then-draw.
+template <class F> static bool composeStrips(F draw) {
+#ifndef NO_TEXT_SPRITE
+  const int W = tft.width(), H = tft.height(), SH = 40;
+  gStrip.setColorDepth(16);
+  if (!gStrip.createSprite(W, SH)) return false;
+  gInStrip = true; tftP = &gStrip;
+  for (int y0 = 0; y0 < H; y0 += SH) {
+    gStrip.setOrigin(0, 0); gStrip.fillSprite(C_BG); gStrip.setOrigin(0, -y0);
+    resetKeys(); hitClear();
+    draw();
+    gStrip.setOrigin(0, 0);
+    tftP = &tftHW;                                        // push to the real display, then back into the strip for the next one
+    gStrip.pushSprite(0, y0);
+    tftP = &gStrip;
+  }
+  tftP = &tftHW; gInStrip = false; gStrip.deleteSprite();
+  return true;
+#else
+  (void)draw; return false;
+#endif
+}
 static bool command(const char* c) {
   int x = 0;
   if (sscanf(c, "set colsrc %d", &x) == 1 && (x == 0 || x == 1)) { gColSrc = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
@@ -1539,52 +1568,58 @@ static void loop(const View& v) {
 #endif
   menuOpen = page != PG_MAIN;
   if (page != PG_FINDDET) pOpenMs = 0;
-  // switching page or orientation: new rotation, clear, repaint everything
+  // switching page or orientation: new rotation, repaint everything
   const int wantRot = rotFor(page);
+  bool newScreen = false;                                  // a whole new screen: composed off-screen in strips (see composeStrips)
   if (page != drawn || wantRot != drawnRot || needRepaint || needFull) {
     Serial.printf("[ui] full repaint: page %d (drawn %d) rot %d (drawn %d) needRepaint %d needFull %d\n", (int)page, (int)drawn, wantRot, drawnRot, (int)needRepaint, (int)needFull);
     tft.setRotation(wantRot); drawnRot = wantRot;
-    tft.fillScreen(C_BG);
-    resetKeys(); hitClear();
+    newScreen = true;
     drawn = page; needRepaint = false; needFull = false;
   }
   static uint8_t lastMode = 255;
   const Snap s = snap();
+  static bool lastLook = false;
   if (page == PG_MAIN) {
-    if (lastMode != (uint8_t)v.mode && ((lastMode == M_ALERT || lastMode == M_CAM) != (v.mode == M_ALERT || v.mode == M_CAM) || v.mode == M_CAM || lastMode == M_CAM)) {
-      tft.fillScreen(C_BG); resetKeys(); hitClear();                  // idle <-> alert <-> camera: a different screen
-    }
+    if (lastMode != (uint8_t)v.mode && ((lastMode == M_ALERT || lastMode == M_CAM) != (v.mode == M_ALERT || v.mode == M_CAM) || v.mode == M_CAM || lastMode == M_CAM)) newScreen = true;   // idle <-> alert <-> camera: a different screen
     lastMode = (uint8_t)v.mode;
-    static bool lastLook = false;
     const bool look = v1Look() && v.mode != M_CAM;
-    if (look != lastLook) { lastLook = look; tft.fillScreen(C_BG); resetKeys(); hitClear(); }       // theme changed: repaint
+    if (look != lastLook) { lastLook = look; newScreen = true; }                                     // theme changed: repaint
+  } else lastMode = 255;
+  auto draw = [&]() {
+    if (page == PG_MAIN) {
+      const bool look = v1Look() && v.mode != M_CAM;
 #if CYD_VALENTINE
-    if (look) v1Screen(v, s); else
+      if (look) v1Screen(v, s); else
 #endif
 #if CYD_CLASSIC
-    if (v.mode == M_ALERT || v.mode == M_CAM) classicAlert(v, s);
-    else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } classicIdle(v, s); }
+      if (v.mode == M_ALERT || v.mode == M_CAM) classicAlert(v, s);
+      else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } classicIdle(v, s); }
 #else
-    if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
-    else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } idleScreen(v, s); }
+      if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
+      else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } idleScreen(v, s); }
 #endif
-  } else {
-    lastMode = 255;
-    switch (page) {
-      case PG_MENU: menuScreen(v, s.det); break;
-      case PG_LAYOUT: layoutScreen(s.det); break;
-      case PG_INFO: infoScreen(s.det); break;
-      case PG_BRAND: brandScreen(s.det); break;
-      case PG_COLORS: colorsScreen(s.det); break;
-      case PG_DIAG: diagScreen(v, s.det); break;
-      case PG_FORGET: forgetScreen(s.det); break;
-      case PG_FINDDET: findDetScreen(v, s.det); break;
-      case PG_UPDATE: updateScreen(s.det); break;
-      case PG_WIFI: wifiScreen(s.det); break;
-      case PG_KEYS: keysScreen(s.det); break;
-      default: break;
+      (void)look;
+    } else {
+      switch (page) {
+        case PG_MENU: menuScreen(v, s.det); break;
+        case PG_LAYOUT: layoutScreen(s.det); break;
+        case PG_INFO: infoScreen(s.det); break;
+        case PG_BRAND: brandScreen(s.det); break;
+        case PG_COLORS: colorsScreen(s.det); break;
+        case PG_DIAG: diagScreen(v, s.det); break;
+        case PG_FORGET: forgetScreen(s.det); break;
+        case PG_FINDDET: findDetScreen(v, s.det); break;
+        case PG_UPDATE: updateScreen(s.det); break;
+        case PG_WIFI: wifiScreen(s.det); break;
+        case PG_KEYS: keysScreen(s.det); break;
+        default: break;
+      }
     }
-  }
+  };
+  if (newScreen) {
+    if (!composeStrips(draw)) { tft.fillScreen(C_BG); resetKeys(); hitClear(); draw(); }       // no memory for a strip: the old way (clear, then draw)
+  } else draw();
 }
 
 }  // namespace ui

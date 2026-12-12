@@ -34,8 +34,7 @@ static void ccFit(const char* s, int x, int y, int maxW, uint16_t col, const CFo
 // (x, y) is the draw point, (bx, by, bw, bh) the box that is replaced. Falls back to clear + draw without a buffer.
 static void ccNum(const char* s, int x, int y, int bx, int by, int bw, int bh, int maxW, uint16_t col, const CFo* o, int n, uint8_t datum) {
 #ifndef NO_TEXT_SPRITE
-  gSpr.setColorDepth(16);
-  if (gSpr.createSprite(bw, bh)) {
+  if (!gInStrip && (gSpr.setColorDepth(16), gSpr.createSprite(bw, bh))) {
     char t[48]; strlcpy(t, s, sizeof t);
     int i = 0;
     while (i < n - 1 && ccW(t, o[i]) > maxW) i++;

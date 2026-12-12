@@ -42,6 +42,8 @@ extern int simOverlaps;                 // text drawn over a shape / a shape dra
 class TFT_eSPI {
  public:
   void init() {}
+  void writecommand(uint8_t) {}
+  void writedata(uint8_t) {}
   void setRotation(uint8_t r) { rot = r; }
   void setSwapBytes(bool s) { swap = s; }
   void setTextSize(uint8_t s) { size = s ? s : 1; }
