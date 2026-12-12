@@ -13,6 +13,11 @@ static std::string gCurBand; static bool gCurHasF = false; static float gCurF = 
 static bool muteObserve(const r8::Alert& a, bool jam) {
   gCurBand = a.band; gCurHasF = a.hasFreq; gCurF = a.freqGhz;
   if (gPhoneUnmuteMs) { gPhoneUnmuteMs = 0; gMuteHold.clear(); }      // a phone app unmuted it through the relay
+#if DETECTOR_V1
+  // A Valentine 1 has no Quiet Ride and one mute for all alerts: show its own mute state and never mute it again on
+  // our own. Otherwise an unmute (from the V1's button or from the display) is undone right away.
+  if (gV1Active) { gMuteHold.clear(); return a.muteVal == 2; }
+#endif
   if (gMuteHold.observe(a.band, a.hasFreq, a.freqGhz, a.muteVal, millis()) && !jam) {
     dlog("[mute] %s %s unmuted by the detector after a manual mute: muting again", a.band.c_str(), a.freqStr.c_str());
     queueDetectorCommand("BTreqMUTE:1");

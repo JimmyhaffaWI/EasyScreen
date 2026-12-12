@@ -73,6 +73,11 @@ int main() {
   s = st.snapshot(); CHECK(s.alerts.size() == 2 && s.alerts[0].band == "K" && s.alerts[1].band == "X");
   // version
   { Frame v; v.id = PK_RESP_VERSION; v.payload = B{'V', '4', '.', '1', '0', '2', '8', 0}; st.onFrame(v); CHECK(st.version == "V4.1028"); }
+  // battery voltage (0x63: whole volts, hundredths) and the sweep mode (aux1 bits 2-3), from a real V1 Gen2 capture
+  { Frame v; v.id = PK_RESP_BATTERY; v.payload = B{0x0B, 0x3C}; CHECK(st.onFrame(v)); CHECK(st.volts > 11.59f && st.volts < 11.61f); }
+  { Decoder dd; B cap = {0xaa,0xd8,0xea,0x31,0x09,0x98,0x98,0x00,0x00,0x00,0x2c,0xc8,0x33,0xfd,0xab};
+    std::vector<Frame> fr = dd.feed(cap.data(), cap.size()); CHECK(fr.size() == 1);
+    Display dp; CHECK(parseDisplay(fr[0].payload, dp)); CHECK(dp.mode == 2); CHECK(std::string(modeName(dp.mode)) == "LOGIC"); CHECK(!dp.muted); }
   // names
   CHECK(nameIsV1("V1connection LE") && nameIsV1("V1C-1234") && nameIsV1("Valentine One") && nameIsV1("V1") && nameIsV1("V1 Gen2"));
   CHECK(!nameIsV1("R8W@3A") && !nameIsV1("DS1@D3") && !nameIsV1("") && !nameIsV1("V10"));

@@ -69,7 +69,7 @@ yourself in the page) writes the whole memory and clears them; the first touch t
 
 ## Updating a T4-S3 that already runs an earlier build
 
-Install version 1.2.1 with the installer page, the same way as the first time. The page skips the display's settings
+Install version 1.2.2 with the installer page, the same way as the first time. The page skips the display's settings
 area, so the display keeps its settings and its pairings with your detectors and phones, and there's nothing to redo.
 
 Re-pairing is only needed if the display comes back without them, for example when it was flashed with another tool
@@ -79,12 +79,17 @@ that writes the whole memory, or when it ran a build older than 1.1 Preview (its
 2. On your phone, remove the old "...@Display" entry from the Bluetooth settings.
 3. Pair the phone with the display again (Menu > **Pair phone**, then pick the entry ending in "@Display").
 
-## Valentine One Gen2 (CYD only, early support)
+## Valentine 1 Gen2
 
-The Gen2 has Bluetooth built in, so no adapter is needed. Turn on Bluetooth on the V1 and pick it in Menu > Detector. There is no pairing step. The display
-shows the V1's alerts (band, frequency, strength, direction, several at once) and the MUTE button works. LOCK OUT and changing V1 settings from the display are not available. The display also relays the V1 to a phone app: it
-shows up as "V1G2 Display" with the V1's own Bluetooth service, you pair the phone the same way as with the Uniden relay (Menu > Pair phone),
-and the app talks to the V1 through the display. This is early and has not been tried with a real V1 or a V1 app yet. Please report what you see.
+The Gen2 has Bluetooth built in, so no adapter is needed. Turn on Bluetooth on the V1, close any V1 phone app (the V1 takes one
+Bluetooth connection at a time), and pick "V1 Gen2" in Menu > Detector. There is no pairing step. The display shows the V1's
+alerts (band, frequency, strength, direction, several at once) in red, like the V1 itself, and MUTE / UNMUTE work. The V1 has no GPS,
+so the idle screen shows its battery voltage and its mode (All Bogeys, Logic, or Advanced Logic) instead of speed, and there is no
+LOCK OUT. The V1's own button mutes an alert but doesn't unmute it. UNMUTE on the display does. Changing V1 settings from the display
+is not available.
+
+Tested on the LilyGO T4-S3 with a real V1 Gen2: Ka, K, and laser alerts, mute, and unmute. Not tested yet: the CYD with a V1, and the
+phone relay with a V1 (the display shows up as "V1G2 Display" for V1 apps). Please report what you see.
 
 ## Radenso DS1 (early support)
 

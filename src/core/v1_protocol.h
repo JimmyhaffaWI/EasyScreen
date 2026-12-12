@@ -28,7 +28,7 @@
 namespace v1 {
 
 static const char* const UUID_SERVICE   = "92a0aff4-9e05-11e2-aa59-f23c91aec05e";
-static const char* const UUID_NOTIFY_SHORT = "92a0b2d4-9e05-11e2-aa59-f23c91aec05e";   // V1 -> client, up to 20 bytes
+static const char* const UUID_NOTIFY_SHORT = "92a0b2ce-9e05-11e2-aa59-f23c91aec05e";   // V1 -> client, up to 20 bytes
 static const char* const UUID_NOTIFY_LONG  = "92a0b4e0-9e05-11e2-aa59-f23c91aec05e";   // V1 -> client, long
 static const char* const UUID_WRITE_SHORT  = "92a0b6d4-9e05-11e2-aa59-f23c91aec05e";   // client -> V1, up to 20 bytes
 static const char* const UUID_WRITE_LONG   = "92a0b8d2-9e05-11e2-aa59-f23c91aec05e";   // client -> V1, long
@@ -38,6 +38,7 @@ enum : uint8_t {
   DEST_V1_CHECKSUM = 0xDA, ORIG_CLIENT = 0xE4,
   PK_REQ_VERSION = 0x01, PK_RESP_VERSION = 0x02, PK_DISPLAY = 0x31, PK_MUTE_ON = 0x34, PK_MUTE_OFF = 0x35,
   PK_START_ALERTS = 0x41, PK_STOP_ALERTS = 0x42, PK_ALERT = 0x43,
+  PK_REQ_BATTERY = 0x62, PK_RESP_BATTERY = 0x63,
   B_LASER = 0x01, B_KA = 0x02, B_K = 0x04, B_X = 0x08, B_KU = 0x10, A_FRONT = 0x20, A_SIDE = 0x40, A_REAR = 0x80,
 };
 
@@ -124,7 +125,12 @@ struct Display {
   bool laser = false;
   char laserDir = 'N';
   uint8_t bars = 0;                        // d2 bar mask
+  uint8_t mode = 0;                        // aux1 bits 2-3: 1 All Bogeys, 2 Logic, 3 Advanced Logic, 0 unknown
 };
+// The V1's sweep mode as its own display spells it out.
+inline const char* modeName(uint8_t m) {
+  switch (m) { case 1: return "ALL BOGEYS"; case 2: return "LOGIC"; case 3: return "ADV LOGIC"; default: return ""; }
+}
 
 struct Row {
   int index = 0, count = 0;
@@ -160,6 +166,7 @@ inline bool parseDisplay(const std::vector<uint8_t>& p, Display& d) {
   if (p.size() < 8) return false;
   d = Display();
   d.muted = (p[5] & 0x01) != 0;
+  d.mode = (p[6] >> 2) & 0x03;
   d.bars = p[2];
   int ba = p[3] | p[4];
   d.laser = (ba & B_LASER) != 0;
@@ -193,6 +200,7 @@ class State {
   Display disp;
   bool haveDisp = false;
   std::string version;
+  float volts = 0;                         // battery voltage (answer to PK_REQ_BATTERY), 0 = not known yet
   uint32_t frames = 0, alertRows = 0, displays = 0;
   std::vector<Row> table;                  // last complete table
 
@@ -203,7 +211,7 @@ class State {
       Display d;
       if (!parseDisplay(f.payload, d)) return false;
       displays++;
-      bool ch = !haveDisp || d.muted != disp.muted || d.laser != disp.laser || d.laserDir != disp.laserDir;
+      bool ch = !haveDisp || d.muted != disp.muted || d.laser != disp.laser || d.laserDir != disp.laserDir || d.mode != disp.mode;
       disp = d; haveDisp = true;
       return ch;
     }
@@ -222,11 +230,15 @@ class State {
       return false;
     }
     if (f.id == PK_RESP_VERSION) { version = parseVersion(f.payload); return false; }
+    if (f.id == PK_RESP_BATTERY && f.payload.size() >= 2) {
+      float v = f.payload[0] + f.payload[1] / 100.0f;
+      bool ch = v != volts; volts = v; return ch;
+    }
     return false;
   }
 
   // The V1 has no alerts at all.
-  void clear() { table.clear(); pending_.clear(); expect_ = 0; haveDisp = false; disp = Display(); }
+  void clear() { table.clear(); pending_.clear(); expect_ = 0; haveDisp = false; disp = Display(); volts = 0; version.clear(); }
 
   r8::AlertSnapshot snapshot() const {
     r8::AlertSnapshot s;
