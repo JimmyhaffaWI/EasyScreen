@@ -349,13 +349,14 @@ $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 
 // ---------- step 1: supported detectors (the choice is remembered in this browser)
 // ready: true = works with the current firmware (Uniden's R4/R8/R9 Bluetooth protocol). The rest are coming.
+// Bluetooth models only: detectors without Bluetooth (Radenso XP, Cobra RAD 390) can't link to a display.
 const isReady = (brand, m, r) => r && !(brand === "Valentine One" && board === "t4s3");   // Valentine One: CYD only
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],
-  "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
-  "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["RAD 390"], ["DualPro 360"]],
+  "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline Ci 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
+  "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["DualPro 360"]],
   "Valentine One": [["V1 Gen2", true, "CYD only (early support) · alerts, mute and phone relay (early) · Gen2 built-in Bluetooth, no adapter needed", true]],
-  "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"], ["XP"]],
+  "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"]],
 };
 let detBrand = null, detModel = null;
 try { const d = JSON.parse(localStorage.getItem("easyscreen-detector") || "null"); if (d && DETECTORS[d.brand]) { detBrand = d.brand; detModel = d.model; } } catch (e) {}
