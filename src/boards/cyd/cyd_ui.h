@@ -16,7 +16,10 @@ namespace ui {
 static int gColSrc = 0;              // "colsrc": 0 = colours follow the detector, 1 = the display's own (per band, "acol" + "frame")
 static int gFrameCol = 5;            // "frame": own frame/accent colour, index into r8::BG_PALETTE
 static bool gInfoMatch = true;       // "ibmatch": the left box follows the detector's own display setting (else Menu > Info Box)
-static bool v1Look() { return gV1Active; }   // a linked Valentine One gets its own look; the look of every other detector is the build you flashed (installer: Look)
+#ifndef CYD_VALENTINE
+#define CYD_VALENTINE 0
+#endif
+static bool v1Look() { return CYD_VALENTINE; }   // the Valentine look is the build you flashed (installer: Look > Valentine One); other builds never use it
 static bool gAlertBtns = true;       // "btns": MUTE / LOCK OUT buttons (and tap-to-mute) send commands to the detector
 
 // Info Box choices beyond Speed / Voltage / Compass: logos and car brands, by name (the core reads these for "!list" and "!set info")
@@ -652,6 +655,7 @@ static void alertScreen(const View& v, const Snap& s) {
 
 // ------------------------------------------------------------------ menu pages
 
+#if CYD_VALENTINE
 // ------------------------------------------------------------------ Valentine One look
 // Modelled on the front of a Valentine One Gen2: a red 7-segment alert count, the band list (L, Ka, K, X), a stack of signal
 // bars, the Bluetooth symbol and three big arrows (front, side, rear). It replaces both the idle and the alert screen.
@@ -741,6 +745,7 @@ static void v1Screen(const View& v, const Snap& s) {
   char key[64]; snprintf(key, sizeof key, "v1b|%d|%u|%d", (int)isMuted, (unsigned)acc, (int)gAlertBtns);
   if (chg(7, key)) { paintButtons(false, isMuted ? "UNMUTE" : "MUTE", "", acc, isMuted, acc); hitAdd(HX, HY, HW, HH, A_MENU); }   // added last = tested first
 }
+#endif  // CYD_VALENTINE
 struct Tile { const char* title; char value[28]; };
 static const int TILE_W = 102, TILE_H = 44, TILE_GX = 4, TILE_GY = 8, TILE_Y0 = 32;
 static void tileAt(int i, int cols, int& x, int& y) { x = 4 + (i % cols) * (TILE_W + TILE_GX); y = TILE_Y0 + (i / cols) * (TILE_H + TILE_GY); }
@@ -1465,12 +1470,14 @@ static void loop(const View& v) {
     static bool lastLook = false;
     const bool look = v1Look() && v.mode != M_CAM;
     if (look != lastLook) { lastLook = look; tft.fillScreen(C_BG); resetKeys(); hitClear(); }       // theme changed: repaint
-    if (look) v1Screen(v, s);
+#if CYD_VALENTINE
+    if (look) v1Screen(v, s); else
+#endif
 #if CYD_CLASSIC
-    else if (v.mode == M_ALERT || v.mode == M_CAM) classicAlert(v, s);
+    if (v.mode == M_ALERT || v.mode == M_CAM) classicAlert(v, s);
     else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } classicIdle(v, s); }
 #else
-    else if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
+    if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
     else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } idleScreen(v, s); }
 #endif
   } else {
