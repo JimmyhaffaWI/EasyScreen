@@ -13,8 +13,9 @@ TFT="$ROOT/.pio/libdeps/cyd_demo/TFT_eSPI"
 [ -d "$TFT" ] || { echo "run: pio run -e cyd_demo (to fetch TFT_eSPI)"; exit 1; }
 one() {
   local theme="$1" dest="$2" def="" out="${TMPDIR:-/tmp}/cyd_${1}_sim"
-  [ "$theme" = classic ] && def="-DCYD_CLASSIC=1"
-  [ "$theme" = valentine ] && def="-DCYD_VALENTINE=1"
+  def="-DNO_TEXT_SPRITE=1"
+  [ "$theme" = classic ] && def="$def -DCYD_CLASSIC=1"
+  [ "$theme" = valentine ] && def="$def -DCYD_VALENTINE=1"
   [ -n "$dest" ] || case "$theme" in classic) dest="$ROOT/docs/images/classic-theme";; valentine) dest="$ROOT/docs/images/cyd-valentine-theme";; *) dest="$ROOT/docs/images/cyd-vortex-theme";; esac
   mkdir -p "$out"
   # the real core headers, except diag.h (Wi-Fi log page) and net_update.h (Wi-Fi updater), which are replaced by host stand-ins

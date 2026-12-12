@@ -105,7 +105,37 @@ static void cut(char* s, const Fnt& f, int maxW) {
 }
 // Fitted, clipped text inside a box (clears the box first). The ink is centred vertically inside the box, so text never
 // spills into the box above or below (FreeFont middle datums centre the font cell, not the ink).
+// A box that changes while it is on screen (speed, band, frequency) is drawn off-screen and pushed in one go, so the old text
+// is never seen cleared before the new text appears (that blank was the "jerk"). If the buffer can't be had, it is drawn directly.
+#ifndef NO_TEXT_SPRITE
+static TFT_eSprite gSpr(&tft);
+#endif
 static void textBox(int x, int y, int w, int h, const char* s, uint16_t col, const Fnt* const* opts, int n, uint8_t datum = MC_DATUM, uint16_t bg = K_BLACK) {
+#ifndef NO_TEXT_SPRITE
+  if (s[0] && w * h <= 14000 && w > 0 && h > 0) {
+    gSpr.setColorDepth(16);
+    if (gSpr.createSprite(w, h)) {
+      gSpr.fillSprite(bg);
+      char t[64]; strlcpy(t, s, sizeof t);
+      const Fnt& f = pick(t, w - 2, opts, n, h);
+      cut(t, f, w - 2);
+      if (f.gf) gSpr.setFreeFont(f.gf); else { gSpr.setFreeFont(nullptr); gSpr.setTextFont(f.font); }
+      gSpr.setTextSize(f.sz); gSpr.setTextColor(col);
+      const bool left = datum == TL_DATUM || datum == ML_DATUM || datum == BL_DATUM, right = datum == TR_DATUM || datum == MR_DATUM || datum == BR_DATUM;
+      const int px = left ? 1 : right ? w - 1 : w / 2;
+      if (f.gf && (datum == ML_DATUM || datum == MC_DATUM || datum == MR_DATUM)) {
+        int top, bottom; inkV(t, f, top, bottom);
+        gSpr.setTextDatum(left ? L_BASELINE : right ? R_BASELINE : C_BASELINE);
+        gSpr.drawString(t, px, (h - (bottom - top)) / 2 - top);
+      } else {
+        gSpr.setTextDatum(datum);
+        gSpr.drawString(t, px, datum == TL_DATUM || datum == TC_DATUM || datum == TR_DATUM ? 0 : h / 2);
+      }
+      gSpr.pushSprite(x, y); gSpr.deleteSprite();
+      return;
+    }
+  }
+#endif
   tft.fillRect(x, y, w, h, bg);
   if (!s[0]) return;
   char t[64]; strlcpy(t, s, sizeof t);
@@ -189,6 +219,20 @@ static const Hit* hitAt(int x, int y) {
 }
 
 // ------------------------------------------------------------------ small drawing helpers
+// The main alert bar: only the segments whose colour changed are redrawn (full = first draw or new position/size).
+static void bar8Main(int x, int y, int w, int h, int strength, bool locked, bool muted, int gap, bool full) {
+  static int gx = -1, gy = -1, gw = -1, gh = -1; static uint16_t last[8];
+  if (gx != x || gy != y || gw != w || gh != h) { gx = x; gy = y; gw = w; gh = h; full = true; }
+  const int sw = (w - 7 * gap) / 8, extra = w - 7 * gap - 8 * sw;
+  if (full) tft.fillRect(0, y - 2, 320, h + 4, K_BLACK);
+  int cx = x;
+  for (int i = 0; i < 8; i++) {
+    const int ww = sw + (i < extra ? 1 : 0);
+    const uint16_t c = i >= strength ? K_UNLIT : locked ? RGB(85, 85, 85) : muted ? dim565(u565(segRGB(i)), 45) : u565(segRGB(i));
+    if (full || c != last[i]) { tft.fillRoundRect(cx, y, ww, h, h > 9 ? 3 : 1, c); last[i] = c; }
+    cx += ww + gap;
+  }
+}
 static void bar8(int x, int y, int w, int h, int strength, bool locked, bool muted, int gap) {
   const int sw = (w - 7 * gap) / 8, extra = w - 7 * gap - 8 * sw;       // the leftover pixels go into the first segments
   int cx = x;
@@ -354,8 +398,9 @@ static void idleScreen(const View& v, const Snap& s) {
       if (left == r8::LD_SPEED_COMPASS) strlcpy(top, data && t.hasHeading ? t.heading.c_str() : "--", sizeof top);
   }
   char key[160];
-  snprintf(key, sizeof key, "%s|%s|%s|%u|%d|%d|%d", big, top, unit, (unsigned)acc, (int)logo, (int)dial, gInfo);
-  if (chg(3, key)) {
+  snprintf(key, sizeof key, "%s|%s|%u|%d|%d|%d", top, unit, (unsigned)acc, (int)logo, (int)dial, gInfo);
+  const bool frameNew = chg(3, key);   // frame, heading dial, labels
+  if (frameNew) {
     tft.fillRect(0, 36, 150, 176, K_BLACK);
     if (logo) {
       drawLogo(gInfo);
@@ -375,15 +420,21 @@ static void idleScreen(const View& v, const Snap& s) {
           tft.fillTriangle(cx + (int)(sx * 27), cy + (int)(sy * 27), cx + (int)(px * 7), cy + (int)(py * 7), cx - (int)(px * 7), cy - (int)(py * 7), K_RED);
           tft.fillTriangle(cx - (int)(sx * 12), cy - (int)(sy * 12), cx + (int)(px * 7), cy + (int)(py * 7), cx - (int)(px * 7), cy - (int)(py * 7), K_GREY);
         }
-        textBox(bx + 8, by + bh - 62, bw - 16, 34, big, K_WHITE, L_MID, 3);
         textBox(bx + 8, by + bh - 28, bw - 16, 22, unit, acc, L_SM, 3);
       } else {
         const bool hasTop = top[0] != 0;
         if (hasTop) textBox(bx + 8, by + 8, bw - 16, 26, top, acc, L_SM, 3);
-        static const Fnt* const NUM[] = {&FB24x2, &FB24, &FB18, &FB12};
-        textBox(bx + 8, by + (hasTop ? 34 : 14), bw - 16, bh - (hasTop ? 70 : 54), big, K_WHITE, NUM, 4);
         textBox(bx + 8, by + bh - 30, bw - 16, 24, unit, acc, L_SM, 3);
       }
+    }
+  }
+  // the number alone: a speed change repaints only this box (drawn off-screen), never the frame around it
+  if (!logo && (chg(13, big) || frameNew)) {
+    if (dial) textBox(bx + 8, by + bh - 62, bw - 16, 34, big, K_WHITE, L_MID, 3);
+    else {
+      static const Fnt* const NUM[] = {&FB24x2, &FB24, &FB18, &FB12};
+      const bool hasTop = top[0] != 0;
+      textBox(bx + 8, by + (hasTop ? 34 : 14), bw - 16, bh - (hasTop ? 70 : 54), big, K_WHITE, NUM, 4);
     }
   }
 
@@ -592,7 +643,8 @@ static void alertScreen(const View& v, const Snap& s) {
   }
   char key[200];
   snprintf(key, sizeof key, "%s|%s|%s|%c|%u|%u|%u|%d|%d", bn.c_str(), st, f, a.dir, (unsigned)arrow565, (unsigned)band565, (unsigned)mc, (int)lockedOut, nr > 0 ? 1 : 0);
-  if (chg(9, key)) {
+  const bool mainRepainted = chg(9, key);       // the block below is cleared and redrawn, bar included
+  if (mainRepainted) {
     tft.fillRect(0, TOP_H, 320, ML.bottom - TOP_H, K_BLACK);
     if (arrow) arrowShape(8, ML.arrowY, 70, ML.arrowH, a.dir, arrow565);
     // Stacked boxes with clear space between them, so band, status and frequency never touch (ink is fitted to each
@@ -604,7 +656,7 @@ static void alertScreen(const View& v, const Snap& s) {
     textBox(colX, ML.freqY, colW, ML.freqH, f, fc, FQ, 4);
   }
   snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%d", a.strength, (int)lockedOut, (int)muted, colX, colW, ML.barY);
-  if (chg(10, key)) { tft.fillRect(0, ML.barY - 2, 320, ML.barH + 4, K_BLACK); bar8(colX, ML.barY, colW, ML.barH, a.strength, lockedOut, muted, 4); }
+  if (chg(10, key) || mainRepainted) bar8Main(colX, ML.barY, colW, ML.barH, a.strength, lockedOut, muted, 4, mainRepainted);
 
   // rows
   char rk[200] = ""; int rl = 0;
@@ -697,15 +749,24 @@ static void v1Panel(const View& v, const Snap& s) {
   char fq[32] = "";
   if (alert) { if (v.hasFreq) snprintf(fq, sizeof fq, "%s  %.3f GHz", v.band.c_str(), v.freq); else snprintf(fq, sizeof fq, "%s", v.band.c_str()); }
   else if (v.connected) strcpy(fq, "Scanning");
+  const int cxI = 216;
   const bool phone = gPhone > 0 || ::gShot;                               // a phone is connected to the display (the relay)
   char key[120];
   snprintf(key, sizeof key, "v1|%d|%d%d%d%d|%d|%c|%d|%s|%d|%d", n, bandOn[0], bandOn[1], bandOn[2], bandOn[3], str, dir, (int)muted, fq, (int)v.connected, (int)phone);
+  const bool first = !ck[12][0];                                          // first paint (or after a screen change): draw the whole panel
   if (!chg(12, key)) return;
   const uint16_t RED = RGB(255, 30, 20), GHOST = RGB(44, 10, 10), LBL_OFF = RGB(74, 52, 100), BLUE = RGB(30, 120, 255);
   const uint16_t lit = muted ? dim565(RED, 45) : RED;
-  tft.fillRect(0, 0, 320, 198, K_BLACK);
-  tft.fillRoundRect(4, 4, 312, 190, 14, RGB(6, 6, 8));
-  tft.drawRoundRect(4, 4, 312, 190, 14, RGB(60, 60, 66));
+  const uint16_t PANEL = RGB(6, 6, 8);
+  if (first) {
+    tft.fillRect(0, 0, 320, 198, K_BLACK);
+    tft.fillRoundRect(4, 4, 312, 190, 14, PANEL);
+    tft.drawRoundRect(4, 4, 312, 190, 14, RGB(60, 60, 66));
+  } else {                                                                // later changes: every lit part is drawn over itself, so only text and icons need a clear
+    tft.fillRect(100, 22, 44, 160, PANEL);                                // band letters
+    tft.fillRect(cxI - 14, 36, 28, 126, PANEL);                           // icon column
+    tft.fillRect(20, 168, 280, 24, PANEL);                                // frequency line
+  }
   v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
   for (int i = 0; i < 4; i++) drawT(LBL[i], 118, 38 + i * 40, MC_DATUM, bandOn[i] ? lit : LBL_OFF, FB18);
