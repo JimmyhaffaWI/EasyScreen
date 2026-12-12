@@ -296,16 +296,17 @@ static void classicAlert(const View& v, const Snap& s) {
     if (v.camLimit > 0) snprintf(lim, sizeof lim, "LIMIT %d", v.camLimit);
     ccInfoBox(v, s, false, acc);
     if (chg(3, "nocamarrow")) tft.fillRect(104, 4, 56, 188, K_BLACK);
-    snprintf(key, sizeof key, "cam|%s|%s|%s|%u|%d", k, b, lim, (unsigned)cc, labelW);
-    if (chg(4, key)) {
-      tft.fillRect(160, 4, 160, 184, K_BLACK); ck[9][0] = 0;
-      static const CFo LO[] = {CF4x2, CF4};
-      ccFit(k, 164, 6, labelW, cc, LO, 2, TL_DATUM);
-      static const CFo FO[] = {CF6, CF4x2, CF4};
-      if (b[0]) { ccFit(b, 164, 78, 152, CC_AMBER, FO, 3, TL_DATUM); ccPut("ft", 164, 128, TL_DATUM, CC_AMBER, CF4); }
-      static const CFo MO[] = {CF4, CF2};
-      ccFit(lim, 164, 162, 152, K_WHITE, MO, 2, TL_DATUM);
+    // Label, distance and limit each repaint on their own (the distance counts down every second), drawn off-screen and
+    // pushed in one go. The area is cleared once, so the menu button and the other parts never blink.
+    if (chg(15, "camarea")) { tft.fillRect(160, 4, 160, 184, K_BLACK); for (int i = 16; i < 21; i++) ck[i][0] = 0; ck[9][0] = 0; }
+    snprintf(key, sizeof key, "%s|%u|%d", k, (unsigned)cc, labelW);
+    if (chg(16, key)) { static const CFo LO[] = {CF4x2, CF4}; ccNum(k, 164, 6, 160, 4, 160, 54, labelW, cc, LO, 2, TL_DATUM); }
+    static const CFo FO[] = {CF6, CF4x2, CF4};
+    if (chg(17, b)) {
+      if (b[0]) ccNum(b, 164, 78, 160, 78, 160, 50, 152, CC_AMBER, FO, 3, TL_DATUM); else tft.fillRect(160, 78, 160, 50, K_BLACK);
     }
+    if (chg(18, b[0] ? "ft" : "")) { tft.fillRect(160, 128, 160, 30, K_BLACK); if (b[0]) ccPut("ft", 164, 128, TL_DATUM, CC_AMBER, CF4); }
+    if (chg(19, lim)) { static const CFo MO[] = {CF4, CF2}; ccNum(lim, 164, 162, 160, 160, 160, 30, 152, K_WHITE, MO, 2, TL_DATUM); }
     strcpy(muteCmd, "BTreqMUTE:1"); lockCmd[0] = 0;
     ccBtnLayout = gAlertBtns ? 1 : 0;
 #if DEMO_MODE
