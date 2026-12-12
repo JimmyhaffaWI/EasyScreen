@@ -19,6 +19,11 @@ static bool gInfoMatch = true;       // "ibmatch": the left box follows the dete
 #ifndef CYD_VALENTINE
 #define CYD_VALENTINE 0
 #endif
+// Valentine One look: its own colours ("v1col"): digits, band letters, signal bars, arrows, icons, frequency text. Index into V1_PAL.
+static uint8_t gV1Col[6] = {0, 0, 0, 0, 5, 7};
+static const uint8_t V1_DEF[6] = {0, 0, 0, 0, 5, 7};
+static const uint32_t V1_PAL[8] = {0xFF1E14, 0xFF8C00, 0xFFDC00, 0x2FD35A, 0x00D2E6, 0x1E78FF, 0xA35BFF, 0xFFFFFF};
+static const char* const V1_NAMES[8] = {"Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Violet", "White"};
 static bool v1Look() { return CYD_VALENTINE; }   // the Valentine look is the build you flashed (installer: Look > Valentine One); other builds never use it
 static bool gAlertBtns = true;       // "btns": MUTE / LOCK OUT buttons (and tap-to-mute) send commands to the detector
 
@@ -780,28 +785,31 @@ static void v1Panel(const View& v, const Snap& s) {
   // Each part has its own change key and repaints on its own, over itself (no clear-then-draw), so a strength change
   // touches only the bars, a new frequency only its line, and nothing blinks. Text is drawn off-screen and pushed whole.
   const bool first = !ck[20][0];                                          // first paint (or after a screen change): start from black
-  const uint16_t RED = RGB(255, 30, 20), GHOST = RGB(44, 10, 10), LBL_OFF = RGB(74, 52, 100), BLUE = RGB(30, 120, 255);
-  const uint16_t lit = muted ? dim565(RED, 45) : RED;
+  const uint16_t LBL_OFF = RGB(74, 52, 100);
+  uint16_t cD = u565(V1_PAL[gV1Col[0] & 7]), cL = u565(V1_PAL[gV1Col[1] & 7]), cB = u565(V1_PAL[gV1Col[2] & 7]), cA = u565(V1_PAL[gV1Col[3] & 7]);
+  const uint16_t BLUE = u565(V1_PAL[gV1Col[4] & 7]), cF = u565(V1_PAL[gV1Col[5] & 7]);
+  if (muted) { cD = dim565(cD, 45); cL = dim565(cL, 45); cB = dim565(cB, 45); cA = dim565(cA, 45); }
+  const uint16_t gD = dim565(cD, 17), gB = dim565(cB, 17), gA = dim565(cA, 17);   // unlit parts: a faint version of the same colour
   char key[80];
   if (first) tft.fillRect(0, 0, 320, 198, K_BLACK);
-  snprintf(key, sizeof key, "d%d|%d", n > 9 ? 9 : (alert ? n : -1), (int)muted);
-  if (chg(20, key) || first) v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
+  snprintf(key, sizeof key, "d%d|%d|%d", n > 9 ? 9 : (alert ? n : -1), (int)muted, gV1Col[0]);
+  if (chg(20, key) || first) v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), cD, gD);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
   static const Fnt* const L_LBL[] = {&FB18};
-  snprintf(key, sizeof key, "l%d%d%d%d|%d", bandOn[0], bandOn[1], bandOn[2], bandOn[3], (int)muted);
-  if (chg(21, key) || first) for (int i = 0; i < 4; i++) textBox(94, 38 + i * 40 - 20, 48, 40, LBL[i], bandOn[i] ? lit : LBL_OFF, L_LBL, 1, MC_DATUM);
-  snprintf(key, sizeof key, "b%d|%d", str, (int)muted);
-  if (chg(22, key) || first) for (int i = 0; i < 8; i++) tft.fillRect(150, 156 - i * 20, 42, 14, i < str ? lit : GHOST);   // bar 0 is the bottom one
-  snprintf(key, sizeof key, "a%c|%d", dir, (int)muted);
+  snprintf(key, sizeof key, "l%d%d%d%d|%d|%d", bandOn[0], bandOn[1], bandOn[2], bandOn[3], (int)muted, gV1Col[1]);
+  if (chg(21, key) || first) for (int i = 0; i < 4; i++) textBox(94, 38 + i * 40 - 20, 48, 40, LBL[i], bandOn[i] ? cL : LBL_OFF, L_LBL, 1, MC_DATUM);
+  snprintf(key, sizeof key, "b%d|%d|%d", str, (int)muted, gV1Col[2]);
+  if (chg(22, key) || first) for (int i = 0; i < 8; i++) tft.fillRect(150, 156 - i * 20, 42, 14, i < str ? cB : gB);   // bar 0 is the bottom one
+  snprintf(key, sizeof key, "a%c|%d|%d", dir, (int)muted, gV1Col[3]);
   if (chg(23, key) || first) {
-    const uint16_t aF = dir == 'F' ? lit : GHOST, aS = dir == 'S' ? lit : GHOST, aR = dir == 'R' ? lit : GHOST;
+    const uint16_t aF = dir == 'F' ? cA : gA, aS = dir == 'S' ? cA : gA, aR = dir == 'R' ? cA : gA;
     tft.fillTriangle(272, 16, 308, 62, 236, 62, aF);
     tft.fillTriangle(236, 98, 256, 84, 256, 112, aS); tft.fillTriangle(308, 98, 288, 84, 288, 112, aS); tft.fillRect(256, 94, 32, 8, aS);
     tft.fillTriangle(236, 134, 308, 134, 272, 180, aR);
   }
   // Icon column, evenly spaced: menu button, phone (only while one is connected), Bluetooth (only while a detector is linked).
   // They change rarely, so this is the one part that is cleared and redrawn.
-  snprintf(key, sizeof key, "i%d|%d", (int)v.connected, (int)phone);
+  snprintf(key, sizeof key, "i%d|%d|%d", (int)v.connected, (int)phone, gV1Col[4]);
   if (chg(19, key) || first) {
     tft.fillRect(cxI - 14, 36, 28, 126, K_BLACK);
     const int cx = cxI;
@@ -817,7 +825,8 @@ static void v1Panel(const View& v, const Snap& s) {
     }
   }
   static const Fnt* const L_FQ[] = {&FB12};
-  if (chg(18, fq) || first) textBox(20, 168, 280, 26, fq, K_WHITE, L_FQ, 1, MC_DATUM);
+  snprintf(key, sizeof key, "%s|%d", fq, gV1Col[5]);
+  if (chg(18, key) || first) textBox(20, 168, 280, 26, fq, cF, L_FQ, 1, MC_DATUM);
 }
 static void v1Screen(const View& v, const Snap& s) {
   const uint16_t acc = u565(accentRGB(s.det));
@@ -895,7 +904,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   char val[I_N][28];
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
-  snprintf(val[I_COLORS], 28, "%s", gColSrc ? "Display only" : "Match detector");
+  snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : gColSrc ? "Display only" : "Match detector");
   snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : infoName(gInfo));
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
@@ -995,7 +1004,32 @@ static void manualFirst() {
   prefs.putBytes("acol", gArrowCol, AB_N);
   gColSrc = 1; savePrefs();
 }
+#if CYD_VALENTINE
+static const char* const V1_PART[6] = {"Alert count", "Band letters", "Signal bars", "Arrows", "Icons", "Frequency text"};
+static void v1ColorsScreen(const r8::DetSettings& d) {
+  const uint16_t acc = u565(accentRGB(d));
+  char key[64]; snprintf(key, sizeof key, "v1col|%d%d%d%d%d%d", gV1Col[0], gV1Col[1], gV1Col[2], gV1Col[3], gV1Col[4], gV1Col[5]);
+  if (!chg(0, key)) return;
+  tft.fillScreen(K_BLACK); pageTitle("VALENTINE COLORS", acc); hitClear();
+  int x, y;
+  for (int i = 0; i < 6; i++) {
+    const uint32_t c = V1_PAL[gV1Col[i] & 7];
+    tileAt(i, 3, x, y); drawTile(x, y, TILE_W, TILE_H, V1_PART[i], V1_NAMES[gV1Col[i] & 7], acc, false, true, u565(c));
+    hitAdd(x, y, TILE_W, TILE_H, A_OPT, i);
+  }
+  tileAt(6, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "Reset", "Default colors", acc); hitAdd(x, y, TILE_W, TILE_H, A_OPT, 6);
+  tileAt(11, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "BACK", "", acc); hitAdd(x, y, TILE_W, TILE_H, A_BACK);
+}
+static void v1ColorsPick(int i) {
+  if (i >= 0 && i < 6) gV1Col[i] = (uint8_t)((gV1Col[i] + 1) % 8);
+  else if (i == 6) memcpy(gV1Col, V1_DEF, 6);
+  prefs.putBytes("v1col", gV1Col, 6); resetKeys();
+}
+#endif
 static void colorsScreen(const r8::DetSettings& d) {
+#if CYD_VALENTINE
+  v1ColorsScreen(d); return;
+#endif
   const uint16_t acc = u565(accentRGB(d));
   char key[200]; int kl = snprintf(key, sizeof key, "col|%d|%d|%u|", gColSrc, gFrameCol, (unsigned)d.bgColor);
   for (int i = 0; i < AB_N; i++) kl += snprintf(key + kl, sizeof key - kl, "%d,", gArrowCol[i]);
@@ -1021,6 +1055,9 @@ static void colorsScreen(const r8::DetSettings& d) {
   tileAt(11, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "BACK", "", acc); hitAdd(x, y, TILE_W, TILE_H, A_BACK);
 }
 static void colorsPick(int i) {
+#if CYD_VALENTINE
+  v1ColorsPick(i); return;
+#endif
   const Snap s = snap();
   if (i == 0) { gColSrc = !gColSrc; savePrefs(); }
   else if (i == 1) {
@@ -1496,6 +1533,7 @@ static void begin() {
   gColSrc = prefs.getUChar("colsrc", 0) ? 1 : 0;
   { int f = prefs.getUChar("frame", 5); gFrameCol = (f >= 0 && f < 8) ? f : 5; }
   gInfoMatch = prefs.getBool("ibmatch", true);
+  { uint8_t t[6]; if (prefs.getBytes("v1col", t, 6) == 6) for (int i = 0; i < 6; i++) gV1Col[i] = t[i] & 7; }
   gAlertBtns = prefs.getBool("btns", true);
   strlcpy(gUpLast, prefs.getString("updstep", "").c_str(), sizeof gUpLast);
   { const char* r = "power on"; switch (esp_reset_reason()) { case ESP_RST_SW: r = "software"; break; case ESP_RST_PANIC: r = "CRASH"; break; case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: r = "watchdog"; break;
