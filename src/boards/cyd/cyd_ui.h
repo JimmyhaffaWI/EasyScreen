@@ -771,41 +771,47 @@ static void v1Panel(const View& v, const Snap& s) {
   else if (v.connected) strcpy(fq, "Scanning");
   const int cxI = 216;
   const bool phone = gPhone > 0 || ::gShot;                               // a phone is connected to the display (the relay)
-  char key[120];
-  snprintf(key, sizeof key, "v1|%d|%d%d%d%d|%d|%c|%d|%s|%d|%d", n, bandOn[0], bandOn[1], bandOn[2], bandOn[3], str, dir, (int)muted, fq, (int)v.connected, (int)phone);
-  const bool first = !ck[12][0];                                          // first paint (or after a screen change): draw the whole panel
-  if (!chg(12, key)) return;
+  // Each part has its own change key and repaints on its own, over itself (no clear-then-draw), so a strength change
+  // touches only the bars, a new frequency only its line, and nothing blinks. Text is drawn off-screen and pushed whole.
+  const bool first = !ck[20][0];                                          // first paint (or after a screen change): start from black
   const uint16_t RED = RGB(255, 30, 20), GHOST = RGB(44, 10, 10), LBL_OFF = RGB(74, 52, 100), BLUE = RGB(30, 120, 255);
   const uint16_t lit = muted ? dim565(RED, 45) : RED;
-  const uint16_t PANEL = K_BLACK;                                         // plain black: no frame, so the red stands out
-  if (first) {
-    tft.fillRect(0, 0, 320, 198, K_BLACK);
-  } else {                                                                // later changes: every lit part is drawn over itself, so only text and icons need a clear
-    tft.fillRect(100, 22, 44, 160, PANEL);                                // band letters
-    tft.fillRect(cxI - 14, 36, 28, 126, PANEL);                           // icon column
-    tft.fillRect(20, 168, 280, 26, PANEL);                                // frequency line
-  }
-  v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
+  char key[80];
+  if (first) tft.fillRect(0, 0, 320, 198, K_BLACK);
+  snprintf(key, sizeof key, "d%d|%d", n > 9 ? 9 : (alert ? n : -1), (int)muted);
+  if (chg(20, key) || first) v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
-  for (int i = 0; i < 4; i++) drawT(LBL[i], 118, 38 + i * 40, MC_DATUM, bandOn[i] ? lit : LBL_OFF, FB18);
-  for (int i = 0; i < 8; i++) tft.fillRect(150, 156 - i * 20, 42, 14, i < str ? lit : GHOST);   // bar 0 is the bottom one
-  // Icon column, evenly spaced: menu button, phone (only while one is connected), Bluetooth (only while a detector is linked)
-  const int cx = 216;
-  tft.drawRoundRect(cx - 11, 39, 22, 26, 3, BLUE); tft.drawRoundRect(cx - 10, 40, 20, 24, 2, BLUE);           // menu button: three lines in a frame
-  for (int i = 0; i < 3; i++) tft.fillRect(cx - 6, 46 + i * 6, 12, 2, BLUE);
-  if (phone) {
-    tft.drawRoundRect(cx - 8, 85, 16, 26, 3, BLUE); tft.drawRoundRect(cx - 7, 86, 14, 24, 2, BLUE);
-    tft.drawFastHLine(cx - 3, 90, 6, BLUE); tft.fillCircle(cx, 105, 2, BLUE);
+  static const Fnt* const L_LBL[] = {&FB18};
+  snprintf(key, sizeof key, "l%d%d%d%d|%d", bandOn[0], bandOn[1], bandOn[2], bandOn[3], (int)muted);
+  if (chg(21, key) || first) for (int i = 0; i < 4; i++) textBox(94, 38 + i * 40 - 20, 48, 40, LBL[i], bandOn[i] ? lit : LBL_OFF, L_LBL, 1, MC_DATUM);
+  snprintf(key, sizeof key, "b%d|%d", str, (int)muted);
+  if (chg(22, key) || first) for (int i = 0; i < 8; i++) tft.fillRect(150, 156 - i * 20, 42, 14, i < str ? lit : GHOST);   // bar 0 is the bottom one
+  snprintf(key, sizeof key, "a%c|%d", dir, (int)muted);
+  if (chg(23, key) || first) {
+    const uint16_t aF = dir == 'F' ? lit : GHOST, aS = dir == 'S' ? lit : GHOST, aR = dir == 'R' ? lit : GHOST;
+    tft.fillTriangle(272, 16, 308, 62, 236, 62, aF);
+    tft.fillTriangle(236, 98, 256, 84, 256, 112, aS); tft.fillTriangle(308, 98, 288, 84, 288, 112, aS); tft.fillRect(256, 94, 32, 8, aS);
+    tft.fillTriangle(236, 134, 308, 134, 272, 180, aR);
   }
-  if (v.connected) {
-    tft.drawLine(cx, 131, cx, 157, BLUE); tft.drawLine(cx, 131, cx + 7, 138, BLUE); tft.drawLine(cx + 7, 138, cx - 7, 150, BLUE);
-    tft.drawLine(cx, 157, cx + 7, 150, BLUE); tft.drawLine(cx + 7, 150, cx - 7, 138, BLUE);
+  // Icon column, evenly spaced: menu button, phone (only while one is connected), Bluetooth (only while a detector is linked).
+  // They change rarely, so this is the one part that is cleared and redrawn.
+  snprintf(key, sizeof key, "i%d|%d", (int)v.connected, (int)phone);
+  if (chg(19, key) || first) {
+    tft.fillRect(cxI - 14, 36, 28, 126, K_BLACK);
+    const int cx = cxI;
+    tft.drawRoundRect(cx - 11, 39, 22, 26, 3, BLUE); tft.drawRoundRect(cx - 10, 40, 20, 24, 2, BLUE);         // menu button: three lines in a frame
+    for (int i = 0; i < 3; i++) tft.fillRect(cx - 6, 46 + i * 6, 12, 2, BLUE);
+    if (phone) {
+      tft.drawRoundRect(cx - 8, 85, 16, 26, 3, BLUE); tft.drawRoundRect(cx - 7, 86, 14, 24, 2, BLUE);
+      tft.drawFastHLine(cx - 3, 90, 6, BLUE); tft.fillCircle(cx, 105, 2, BLUE);
+    }
+    if (v.connected) {
+      tft.drawLine(cx, 131, cx, 157, BLUE); tft.drawLine(cx, 131, cx + 7, 138, BLUE); tft.drawLine(cx + 7, 138, cx - 7, 150, BLUE);
+      tft.drawLine(cx, 157, cx + 7, 150, BLUE); tft.drawLine(cx + 7, 150, cx - 7, 138, BLUE);
+    }
   }
-  const uint16_t aF = dir == 'F' ? lit : GHOST, aS = dir == 'S' ? lit : GHOST, aR = dir == 'R' ? lit : GHOST;
-  tft.fillTriangle(272, 16, 308, 62, 236, 62, aF);
-  tft.fillTriangle(236, 98, 256, 84, 256, 112, aS); tft.fillTriangle(308, 98, 288, 84, 288, 112, aS); tft.fillRect(256, 94, 32, 8, aS);
-  tft.fillTriangle(236, 134, 308, 134, 272, 180, aR);
-  if (fq[0]) drawT(fq, 160, 184, MC_DATUM, K_WHITE, FB12);
+  static const Fnt* const L_FQ[] = {&FB12};
+  if (chg(18, fq) || first) textBox(20, 168, 280, 26, fq, K_WHITE, L_FQ, 1, MC_DATUM);
 }
 static void v1Screen(const View& v, const Snap& s) {
   const uint16_t acc = u565(accentRGB(s.det));
