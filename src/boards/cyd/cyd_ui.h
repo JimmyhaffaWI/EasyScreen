@@ -1231,9 +1231,19 @@ static void runUpdateBody() {                                         // always 
   relayStop();
 #endif
   if (dg::wifiOn) dg::wifiStop();   // free the radio and the memory: Bluetooth is off until the restart
-  upSay("Pausing Bluetooth..."); delay(1500);
+  upSay("Pausing Bluetooth...");
 #if !DEMO_MODE
+  // gLinkEnabled above only stops the BLE task from STARTING new work; a scan, connect or pairing already under way
+  // (a connect alone can run up to 8 s) keeps touching the BLE stack until it finishes on its own. Deiniting the stack
+  // out from under it corrupts the heap and crashes (seen on hardware: "free() target pointer is outside heap areas",
+  // right after this message, every time an update was started while the BLE task was mid-scan). Wait for the task to
+  // actually park (ble_task.h sets gBleStopped) before tearing anything down; if it somehow never does, go on anyway
+  // after a generous timeout rather than hang the update forever.
+  { const uint32_t t0 = millis(); while (!gBleStopped && millis() - t0 < 9000) delay(50);
+    if (!gBleStopped) Serial.println("[update] BLE task did not park in time; tearing down anyway"); }
   NimBLEDevice::deinit(true);
+#else
+  delay(1500);
 #endif
   String err; bool ok = false, newer = false; net::Manifest m;
   if (!wifiSsid[0]) err = "no Wi-Fi network set up";

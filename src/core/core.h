@@ -74,6 +74,12 @@ static SemaphoreHandle_t gLock;
 // Radar link on/off (menu). Off = scan/connect stops and any open connection is dropped, which
 // frees the detector for another app (e.g. HighwayRadar on the phone). Always ON at power-up.
 static volatile bool gLinkEnabled = true;
+// True once the BLE task has actually parked after gLinkEnabled was turned off: no scan, connect or pairing left in
+// flight. Those are blocking calls (a connect alone can run up to 8 s), so turning gLinkEnabled off does not mean the
+// task has stopped touching the BLE stack yet. ble_task.h sets this; default true so a build with no BLE task (demo,
+// or a board that never checks it) never waits on it. Anything that tears the BLE stack down (NimBLEDevice::deinit)
+// must wait for this to go true first, or it can free memory the task is still using mid-operation.
+static volatile bool gBleStopped = true;
 
 struct Guard {
   Guard() { xSemaphoreTake(gLock, portMAX_DELAY); }
