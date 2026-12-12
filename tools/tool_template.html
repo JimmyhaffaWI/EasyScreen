@@ -225,7 +225,7 @@ function onReply(l) {
   switch (p[0]) {
     case "@VER": { const m = {}; l.slice(5).split(" ").forEach(kv => { const i = kv.indexOf("="); if (i > 0) m[kv.slice(0, i)] = kv.slice(i + 1); });
       const el = $("pVer"); el.style.display = ""; el.textContent = (m.board === "t4s3" ? "T4-S3 " : "CYD ") + (m.mode || "?") + " firmware";
-      selectBoard(m.board); el.className = "pill ok"; el.title = l; verOk = true; setCalAvail(m.board !== "t4s3"); break; }
+      selectBoard((m.board || "").split("_")[0]); el.className = "pill ok"; el.title = l; verOk = true; setCalAvail(m.board !== "t4s3"); break; }
     case "@B": lists.B[+p[1]] = p[2]; break;
     case "@L": lists.L[+p[1]] = p.slice(2).join(" "); break;
     case "@C": lists.C[+p[1]] = p.slice(2).join(" "); break;

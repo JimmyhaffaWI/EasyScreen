@@ -83,6 +83,7 @@ static bool fetchManifest(Manifest& m, bool demo, Say say, String& err) {
   HTTPClient http; WiFiClientSecure cli;
   if (!open(http, cli, String(UPDATE_BASE) + UPDATE_MANIFEST)) { err = "could not start the download"; return false; }
   int code = http.GET();
+  if (code == 404) { err = "no update is published for " BOARD_NAME " yet"; http.end(); return false; }   // e.g. a theme before its first release
   if (code != 200) { err = code > 0 ? String("update server answered ") + code + " (is the GitHub repo public?)" : String("could not reach GitHub: ") + http.errorToString(code); http.end(); return false; }
   String j = http.getString(); http.end();
   manifest::Entry e; std::string why;
