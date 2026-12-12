@@ -365,6 +365,8 @@ const DETECTORS = {
   "Valentine One": [["V1 Gen2", true, "CYD only (early support) · alerts, mute and phone relay (early) · Gen2 built-in Bluetooth, no adapter needed", true]],
   "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"]],
 };
+// Shown name: "Valentine 1 Gen2", not "Valentine One V1 Gen2" (the model already says V1).
+const detLabel = (brand, m) => brand === "Valentine One" ? "Valentine 1 " + m.replace(/^V1 /, "") : brand + " " + m;
 let detBrand = null, detModel = null;
 try { const d = JSON.parse(localStorage.getItem("easyscreen-detector") || "null"); if (d && DETECTORS[d.brand]) { detBrand = d.brand; detModel = d.model; } } catch (e) {}
 function showBrands() {
@@ -378,7 +380,7 @@ function showModels() {
   if (!detBrand) return;
   for (const [m, ready, note, untested] of DETECTORS[detBrand]) {
     const x = document.createElement("button"); x.type = "button";
-    const full = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + m;
+    const full = detLabel(detBrand, m);
     x.append(full); const s = document.createElement("small"); s.textContent = (isReady(detBrand, m, ready) ? (untested ? "Currently untested" : "✓ Works now") : "Coming soon") + (note ? " · " + note : ""); x.append(s);
     if (!isReady(detBrand, m, ready)) x.classList.add("soon");
     if (detBrand && m === detModel) x.classList.add("sel");
@@ -392,7 +394,7 @@ function showDetector() {
   const list = detModel && DETECTORS[detBrand] ? DETECTORS[detBrand] : [], hit = list.find(x => x[0] === detModel);
   const p = $("pDet");
   if (!hit) { p.textContent = "no detector chosen"; p.className = "pill"; $("detMsg").textContent = ""; return; }
-  p.textContent = (detBrand === "Valentine One" ? "Valentine One " : detBrand + " ") + detModel; const rdy = isReady(detBrand, detModel, hit[1]), unt = rdy && hit[3]; p.className = "pill " + (rdy && !unt ? "ok" : "");
+  p.textContent = detLabel(detBrand, detModel); const rdy = isReady(detBrand, detModel, hit[1]), unt = rdy && hit[3]; p.className = "pill " + (rdy && !unt ? "ok" : "");
   $("detMsg").textContent = unt ? "Early support, currently untested. It is in the firmware in step 3 (CYD board only); please report what you see." : rdy ? "Works with the firmware in step 3." : (detBrand === "Valentine One" ? "The Valentine One works on the CYD board for now. Choose the CYD in step 3." : "Support for this detector is on the way. See the ones marked “Works now”.");
 }
 showBrands();
