@@ -1523,8 +1523,13 @@ static void requestRebuild() { needRepaint = true; resetKeys(); }
 // `tft` pointed at the strip (origin shifted up), so every piece of the UI draws exactly as it does on the display. Parts
 // that use their own sprite draw straight into the strip instead (gInStrip). Returns false when the memory for a strip
 // can't be had, and the caller falls back to clear-then-draw.
+// OFF by default (STRIP_COMPOSE 0): the first hardware test of this showed only part of the screen (see git history), so screen
+// changes are back to clear-then-draw until the cause is found.
+#ifndef STRIP_COMPOSE
+#define STRIP_COMPOSE 0
+#endif
 template <class F> static bool composeStrips(F draw) {
-#ifndef NO_TEXT_SPRITE
+#if !defined(NO_TEXT_SPRITE) && STRIP_COMPOSE
   const int W = tft.width(), H = tft.height(), SH = 40;
   gStrip.setColorDepth(16);
   if (!gStrip.createSprite(W, SH)) return false;
