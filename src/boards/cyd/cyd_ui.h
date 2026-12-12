@@ -1234,14 +1234,18 @@ static void runUpdateBody() {                                         // always 
   upSay("Pausing Bluetooth...");
 #if !DEMO_MODE
   // gLinkEnabled above only stops the BLE task from STARTING new work; a scan, connect or pairing already under way
-  // (a connect alone can run up to 8 s) keeps touching the BLE stack until it finishes on its own. Deiniting the stack
-  // out from under it corrupts the heap and crashes (seen on hardware: "free() target pointer is outside heap areas",
-  // right after this message, every time an update was started while the BLE task was mid-scan). Wait for the task to
-  // actually park (ble_task.h sets gBleStopped) before tearing anything down; if it somehow never does, go on anyway
-  // after a generous timeout rather than hang the update forever.
+  // (a connect alone can run up to 8 s) keeps touching the BLE stack until it finishes on its own, so wait for the
+  // task to actually park (ble_task.h sets gBleStopped) before touching anything it owns; if it somehow never does,
+  // go on anyway after a generous timeout rather than hang the update forever.
   { const uint32_t t0 = millis(); while (!gBleStopped && millis() - t0 < 9000) delay(50);
     if (!gBleStopped) Serial.println("[update] BLE task did not park in time; tearing down anyway"); }
-  NimBLEDevice::deinit(true);
+  // deinit(true) additionally deletes our running GATT server (with its services, characteristics, advertising and
+  // any phone connection/bond in progress) as part of the same call. That delete crashed on hardware even with no
+  // scan running ("free() target pointer is outside heap areas", same spot every time) -- tearing down a live server
+  // like that is a known fragile corner of this Bluetooth library. deinit(false) skips deleting our objects and only
+  // shuts down the Bluetooth radio and host stack, which is most of the memory this is actually after; our server
+  // object is left allocated but unused, which is fine since every path through this function ends in ESP.restart().
+  NimBLEDevice::deinit(false);
 #else
   delay(1500);
 #endif
