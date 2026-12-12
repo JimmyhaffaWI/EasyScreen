@@ -848,14 +848,9 @@ static void drawTile(int x, int y, int w, int h, const char* title, const char* 
 }
 static void pageTitle(const char* t, uint16_t acc) { tft.fillRect(0, 0, 320, 28, K_BLACK); drawT(t, 8, 14, ML_DATUM, acc, FB12); }
 
-// Display gamma (a test option): the ILI9341's own gamma curves, picked with command 0x26. 2.2 is the chip's default; 2.5 gives
-// deeper blacks and stronger colours on a washed-out panel; 1.8 is lighter. Saved as "gamma"; the menu tile cycles through them.
-static uint8_t gGamma = 0;
-static const char* const GM_NAME[3] = {"Default (2.2)", "Deep (2.5)", "Soft (1.8)"};
-static void applyGamma() {
-  static const uint8_t curve[3] = {0x01, 0x04, 0x02};
-  tft.writecommand(0x26); tft.writedata(curve[gGamma % 3]);
-}
+// Display gamma: the ILI9341's own curve 3 (2.5, command 0x26) instead of the default 2.2. Deeper blacks and stronger colours on
+// this washed-out panel (chosen by trying 2.2 / 2.5 / 1.8 on a real CYD).
+static void applyGamma() { tft.writecommand(0x26); tft.writedata(0x04); }
 static uint32_t brightSaveAt = 0;
 static int brandPage = 0;
 static const int BRANDS_PER_PAGE = 8;
@@ -863,7 +858,7 @@ static void savePrefs() {
   prefs.putUChar("colsrc", (uint8_t)gColSrc); prefs.putUChar("frame", (uint8_t)gFrameCol);
   prefs.putBool("ibmatch", gInfoMatch); prefs.putBool("btns", gAlertBtns);
 }
-enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_GAMMA, I_EXIT, I_N };
+enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_EXIT, I_N };
 static void openPage(Page p) { page = p; }
 static void calibrateAndRepaint();
 static void goBack() { page = (page == PG_BRAND) ? PG_INFO : (page == PG_WIFI || page == PG_KEYS) ? PG_UPDATE : PG_MENU; }
@@ -882,7 +877,6 @@ static void menuItemTap(int i) {
     case I_DET: openPage(PG_FINDDET); break;
     case I_UPDATE: updMsg[0] = 0; openPage(PG_UPDATE); break;
     case I_CALIB: calibrateAndRepaint(); break;
-    case I_GAMMA: gGamma = (gGamma + 1) % 3; prefs.putUChar("gamma", gGamma); applyGamma(); break;
     case I_EXIT: page = PG_MAIN; break;
   }
 }
@@ -904,9 +898,9 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   if (v.connected && v.hasVolt) snprintf(val[I_DIAG], 28, "%.1fV", v.volt); else strcpy(val[I_DIAG], "log, counters");
   snprintf(val[I_DET], 28, "%s", v.connected && gModelTxt[0] ? gModelTxt : "Find new");
   if (wifiSsid[0]) snprintf(val[I_UPDATE], 28, "%s", wifiSsid); else strcpy(val[I_UPDATE], "set up Wi-Fi");
-  strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], ""); snprintf(val[I_GAMMA], 28, "%s", GM_NAME[gGamma % 3]);
+  strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], "");
   static const char* const T[I_N] = {"Brightness", "Screen Layout", "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
-                                      "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "Gamma (test)", "EXIT"};
+                                      "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
   // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
   // whole menu every time made the screen flicker.
   const bool frame = chg(14, "menu");
@@ -1512,7 +1506,7 @@ static void begin() {
     tft.drawRoundRect(30, 150, 260, 22, 6, K_WHITE); tft.fillRoundRect(32, 152, 256 * pct / 100, 18, 4, K_AMBER);
   };
   tft.init();
-  gGamma = prefs.getUChar("gamma", 0) % 3; applyGamma();
+  applyGamma();
   ledcSetup(BL_CH, 5000, 8);
   ledcAttachPin(BL_PIN, BL_CH);
   tft.setRotation(layoutRotation()); drawnRot = layoutRotation();
