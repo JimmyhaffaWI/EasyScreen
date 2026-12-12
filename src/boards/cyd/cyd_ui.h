@@ -357,6 +357,9 @@ static void drawLogo(int which) {
 #endif
   if (!data) { drawCarIcon(cx, cy); return; }
   tft.setSwapBytes(true);
+#ifndef NO_TEXT_SPRITE
+  if (gInStrip) gStrip.pushImage(cx - w / 2, cy - h / 2, w, h, data); else          // pushImage is not virtual: the sprite's own is needed here
+#endif
   tft.pushImage(cx - w / 2, cy - h / 2, w, h, data);
   tft.setSwapBytes(false);
 }
@@ -1523,9 +1526,11 @@ static void requestRebuild() { needRepaint = true; resetKeys(); }
 // `tft` pointed at the strip (origin shifted up), so every piece of the UI draws exactly as it does on the display. Parts
 // that use their own sprite draw straight into the strip instead (gInStrip). Returns false when the memory for a strip
 // can't be had, and the caller falls back to clear-then-draw.
-// Strip composing can be switched off at build time (-DSTRIP_COMPOSE=0). It also switches itself off for the session if the
-// first strip comes out blank (the drawing did not land in the strip): nothing is pushed in that case, the screen is drawn the
-// old way, and the serial log says why. Each strip logs "[strip] ..." so a bad run can be diagnosed from the console.
+// A new screen is drawn once, off-screen, into one full-size 16-bit buffer (320x240x2 = 150 KB, allocated only for that moment)
+// and pushed to the display in one go: no blank, no half-drawn screen. No drawing origin is shifted (an earlier version drew in
+// 40-row strips with a shifted origin and hung the display in the library's sprite code).
+// If the memory for the buffer is not there (a large free block is needed), or the picture comes out blank, nothing is pushed and
+// the caller draws the old way. Everything is logged as "[frame] ..." on the serial console. -DSTRIP_COMPOSE=0 turns it off.
 #ifndef STRIP_COMPOSE
 #define STRIP_COMPOSE 1
 #endif
@@ -1533,26 +1538,25 @@ static bool gStripBad = false;
 template <class F> static bool composeStrips(F draw) {
 #if !defined(NO_TEXT_SPRITE) && STRIP_COMPOSE
   if (gStripBad) return false;
-  const int W = tft.width(), H = tft.height(), SH = 40;
+  const int W = tft.width(), H = tft.height();
+  const uint32_t t0 = millis();
   gStrip.setColorDepth(16);
-  if (!gStrip.createSprite(W, SH)) { Serial.printf("[strip] no memory for %dx%d (free heap %u, largest block %u)\n", W, SH, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); return false; }
-  gInStrip = true; tftP = &gStrip;
-  bool ok = true;
-  for (int y0 = 0; y0 < H; y0 += SH) {
-    const uint32_t t0 = millis();
-    gStrip.setOrigin(0, 0); gStrip.fillSprite(C_BG); gStrip.setOrigin(0, -y0);
-    resetKeys(); hitClear();
-    draw();
-    gStrip.setOrigin(0, 0);
-    uint32_t ink = 0;
-    for (int y = 0; y < SH; y += 2) for (int x = 0; x < W; x += 2) if (gStrip.readPixel(x, y) != C_BG) ink++;
-    Serial.printf("[strip] y0=%d ink=%u %ums heap=%u\n", y0, (unsigned)ink, (unsigned)(millis() - t0), (unsigned)ESP.getFreeHeap());
-    if (y0 == 0 && ink == 0) { ok = false; break; }       // the top strip of every screen has something in it: blank means the drawing missed the strip
-    gStrip.pushSprite(0, y0);
+  if (!gStrip.createSprite(W, H)) {
+    Serial.printf("[frame] no memory for %dx%d (free heap %u, largest block %u)\n", W, H, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    return false;
   }
-  tftP = &tftHW; gInStrip = false; gStrip.deleteSprite();
-  if (!ok) { gStripBad = true; Serial.println("[strip] first strip blank: strip composing is off for this session"); return false; }
-  return true;
+  gInStrip = true; tftP = &gStrip;
+  gStrip.fillSprite(C_BG);
+  resetKeys(); hitClear();
+  draw();
+  tftP = &tftHW; gInStrip = false;
+  uint32_t ink = 0;
+  for (int y = 0; y < H; y += 3) for (int x = 0; x < W; x += 3) if (gStrip.readPixel(x, y) != C_BG) ink++;
+  Serial.printf("[frame] ink=%u drawn in %ums, heap %u, largest block %u\n", (unsigned)ink, (unsigned)(millis() - t0), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  bool ok = ink > 0;                                      // every screen has something on it: blank means the drawing missed the buffer
+  if (ok) gStrip.pushSprite(0, 0); else { gStripBad = true; Serial.println("[frame] blank: off-screen drawing is off for this session"); }
+  gStrip.deleteSprite();
+  return ok;
 #else
   (void)draw; return false;
 #endif

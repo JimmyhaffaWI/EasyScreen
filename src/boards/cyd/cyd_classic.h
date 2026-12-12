@@ -71,6 +71,9 @@ static void ccLogo(int which) {
 #endif
   if (!data) { drawCarIcon(52, 98); return; }
   tft.setSwapBytes(true);
+#ifndef NO_TEXT_SPRITE
+  if (gInStrip) gStrip.pushImage(52 - w / 2, 95 - h / 2, w, h, data); else
+#endif
   tft.pushImage(52 - w / 2, 95 - h / 2, w, h, data);
   tft.setSwapBytes(false);
 }
