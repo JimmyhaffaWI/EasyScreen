@@ -772,11 +772,9 @@ static void relayPoll() {
   { NimBLEClient* c = gDetCl; static uint32_t tKick = 0;
     uint32_t beat = gBleBeat;
     if (c && beat && (int32_t)(millis() - beat) > 20000 && millis() - tKick > 30000) {
-      static int kicks = 0;
-      if (tKick && millis() - tKick < 40000 && ++kicks >= 1) {
+      if (tKick && millis() - tKick < 40000) {             // a second stall within 40 s of the last disconnect
         // Disconnecting didn't free the BLE task (seen on R4 and R8: stuck for 10+ min). Restart; it's back in ~5 s.
         dlog("[ble] still stuck at step %c after disconnect: restarting", gStage ? gStage : '?'); delay(300); ESP.restart(); }
-      if (!tKick || millis() - tKick >= 40000) kicks = 0;
       tKick = millis(); dlog("[ble] detector stopped answering for 20 s (step %c): reconnecting", gStage ? gStage : '?'); c->disconnect(); } }
   { static bool lastPm = false; static char lastSuf[12] = "";   // pairing mode / test name changed: re-advertise
     static int lastMfr = -1;
