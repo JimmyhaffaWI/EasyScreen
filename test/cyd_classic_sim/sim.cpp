@@ -1,0 +1,67 @@
+// sim.cpp - renders the CYD screens (src/boards/cyd/cyd_ui.h; with -DCYD_CLASSIC=1 the Classic ones of cyd_classic.h) on a PC, to check them without a board.
+// It compiles the real core.h (demo configuration), the real board_ui.h and cyd_ui.h against the fake TFT_eSPI in this
+// folder, which draws into a 320x240 RGB565 frame buffer, feeds demo packets through the real parsers, and writes each
+// screen as a PPM (build.sh turns them into PNGs). Host tool only.
+#define DEMO_MODE 1
+#define MENU_CLOSE_ON_ALERT 0
+#define UI_DETECTOR_WRITES 0
+#define DETECTOR_DS1 0
+#define FW_BUILD "sim"
+#include "Arduino.h"
+uint32_t simMs = 1000;
+extern "C" uint32_t millis(void) { return simMs; }
+int simBoot = 0;
+SerialStub Serial;
+EspStub ESP;
+
+#include "core.h"          // the real shared state and view model (with the sim's diag.h)
+#include "ble_link.h"      // empty in the demo configuration
+static void applyBrightness() {}
+static void cfgReply() {}
+static std::vector<std::string> sentCmds;
+static void queueDetectorCommand(const char* c) { sentCmds.push_back(c); }
+static void queueDetectorSetting(int, int) {}
+#include "board_ui.h"      // the real CYD board_ui.h: TFT_eSPI (fake), touch.h, cyd_ui.h
+
+static void setDet(int leftDisplay) {
+  std::string s;
+  for (const char* h = "010204040732ff010100013c00000100" "0101010101ffffffffffffff00010100" "010001ffff0102000100010101000100"
+                       "01000100010500040000010000000000" "01000100000001050608020003ff0201"; h[0] && h[1]; h += 2) { char b[3] = {h[0], h[1], 0}; s.push_back((char)strtoul(b, nullptr, 16)); }
+  r8::DetSettings d = r8::parseSettings1(s);        // an R8W's Settings1 with the frame colour set to Red, as the demo build uses
+  d.laserGunId = true; d.leftDisplay = leftDisplay;
+  g.det = d; g.detSeq++;
+}
+static void setAlerts(const char* raw) { r8::AlertSnapshot a; r8::parseAlerts(raw, a); g.alerts = a; g.connected = true; }
+static void setTel(const char* raw) { r8::Telemetry t; r8::parseTelemetry(raw, t); g.tel = t; g.telMs = simMs; g.connected = true; }
+static void settle(int loops = 4) { for (int i = 0; i < loops; i++) { simMs += 60; View v = buildView(); ui::loop(v); } }
+static void dump(const char* name) {
+  char fn[128]; snprintf(fn, sizeof fn, "%s/%s.ppm", getenv("SIM_OUT") ? getenv("SIM_OUT") : ".", name);
+  FILE* f = fopen(fn, "wb"); fprintf(f, "P6\n320 240\n255\n");
+  for (int i = 0; i < 320 * 240; i++) { uint16_t c = simFb[i]; uint8_t rgb[3] = {(uint8_t)(((c >> 11) & 31) * 255 / 31), (uint8_t)(((c >> 5) & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31)}; fwrite(rgb, 1, 3, f); }
+  fclose(f);
+  // what every pixel is (text / shape / outline / label fill) and which string wrote it: input of gapcheck.py
+  snprintf(fn, sizeof fn, "%s/%s.layers", getenv("SIM_OUT") ? getenv("SIM_OUT") : ".", name);
+  f = fopen(fn, "wb"); fwrite(simCls, 1, sizeof simCls, f); fwrite(simTid, sizeof simTid[0], 320 * 240, f); fclose(f);
+  printf("%-16s overlaps (text over shape, shape over text, text over text): %d\n", name, simOverlaps); simOverlaps = 0;
+}
+
+int main() {
+  ui::begin();
+  gShot = true;                                     // "!set shot 1": the detector model and a connected phone in the status bar, a steady speed
+  gPhone = 1; strcpy(gModelTxt, "R8W");
+  setDet(r8::LD_SPEED_COMPASS);
+  setTel("12.1&0&NE,62,193,C&0&12&D&D");
+  settle(); dump("idle");
+  setAlerts("1,00,KA,6,33,34.7000,F,1&1,01,K,3,33,24.1500,R,1&1,02,X,2,33,10.5250,S,1&0&0"); settle(); dump("ka-multi-alert");
+  setAlerts("1,00,LASER,8,0,15,0,1&0&0&0"); settle(); dump("laser");
+  setAlerts("1,00,X,8,33,10.5250,F,4&0&0&0"); settle(); dump("locked-out");
+  if (!getenv("SIM_ALL")) return 0;
+  g.alerts = r8::AlertSnapshot(); settle(); setDet(r8::LD_SPEED); settle(); dump("01_idle_speed");
+  setAlerts("1,00,K,5,33,24.1500,F,1&0&0&0"); settle(); dump("10_alert_k");
+  setAlerts("1,00,X,8,33,10.5250,F,2&0&0&0"); settle(); dump("11_alert_muted");
+  setAlerts("1,02,LASER,8,33,1,F,1,0&0&0&0"); settle(); dump("12_alert_jam");
+  g.alerts = r8::AlertSnapshot(); setTel("12.1&SPEEDCAM,820,55&NE,62,193,C&0&12&D&D"); settle(); dump("13_camera");
+  g.tel.camActive = false; settle();
+  ui::page = ui::PG_MENU; settle(); dump("20_menu");
+  return 0;
+}

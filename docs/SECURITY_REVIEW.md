@@ -12,7 +12,7 @@ Pre-publication review of the T4-S3 / native-UI work on top of the upstream CYD 
   location data), credentials, captured logs, and third-party material, in the working tree and in commit history.
 
 Not in scope: the PC flashing tool in `dist/` and other files unchanged from upstream (except where the firmware's
-attack surface depends on them, such as `src/diag.h`), the detector's own firmware, and the phone app.
+attack surface depends on them, such as `src/core/diag.h`), the detector's own firmware, and the phone app.
 
 ## Method
 
@@ -99,7 +99,7 @@ detector's own BT Pairing mode.
 
 - **Encrypted, bonded links only.** Every relay characteristic needs an encrypted link to read or write (`READ_ENC` /
   `WRITE_ENC`), and so do their notification descriptors (CCCDs). NimBLE registers CCCDs as open, so
-  `src/relay_gate.c` sets the same flags on them after the server starts.
+  `src/core/relay_gate.c` sets the same flags on them after the server starts.
 - **New bonds only in pairing mode.** For each phone connection, the Security Manager channel is wrapped
   (`relay_gate.c`). A Pairing Request that arrives outside pairing mode is answered with "Pairing Not Supported", so no
   keys are exchanged. Pairing mode opens for 3 minutes at power-up when no phone is paired, for 2 minutes from the menu
