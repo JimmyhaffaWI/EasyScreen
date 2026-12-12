@@ -293,7 +293,7 @@ static void bleTask(void*) {
       NimBLEDevice::deleteClient(cl);
       // err 574 (HCI 0x3E, connection not established) is usually a missed timing window, not a changed address:
       // retry the known address a few times before falling back to a 6 s scan (that scan made switching take ~14 s).
-      if (direct && !busy && cerr != BLE_HS_ENOADDR && ++directFails >= 4) { useDirect = false; directFails = 0; }   // next round: scan, in case the address changed
+      if (direct && !busy && cerr != BLE_HS_ENOADDR && ++directFails >= ((gAutoSw && gKDn >= 2) ? 1 : 4)) { useDirect = false; directFails = 0; }   // several known detectors: after one miss scan for any of them (the scan also finds the saved one)   // next round: scan, in case the address changed
       vTaskDelay(pdMS_TO_TICKS(direct ? 150 : 2000));
       continue;
     }
