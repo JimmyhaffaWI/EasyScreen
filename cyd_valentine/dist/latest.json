@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 12 2026 08:06:22",
+ "build_real": "Dec 12 2026 08:10:36",
  "file_real": "cyd_valentine-update.bin",
- "size_real": 1880944,
- "md5_real": "19bb46352dd5e2ab205b46b377d96112",
- "sha256_real": "1168ad0d8f79612f027daf2ab3e38adfb7ed8a9ba12eaaf5ea9f4c89e7dd74d1",
- "build_demo": "Dec 12 2026 08:06:36",
+ "size_real": 1880960,
+ "md5_real": "75de6093a71d780278ac40f7be7625f0",
+ "sha256_real": "25e960da40f05ed37eef1e350e92b605254af8ce093942d633df1457b876e972",
+ "build_demo": "Dec 12 2026 08:10:48",
  "file_demo": "cyd_valentine_demo-update.bin",
  "size_demo": 1586192,
- "md5_demo": "ebf7144b671932a5ec1485c1e12091a8",
- "sha256_demo": "ee4b2deb3785316e48f6723f9bc0bf0451a853f50f21f88739d07c8095faf28e"
+ "md5_demo": "be1c050f4c8f10b322ec7c1f2deed103",
+ "sha256_demo": "8f46b12c68b8c0c455cd8a40239118d9188b78e877d44905700077b3e138f70e"
 }

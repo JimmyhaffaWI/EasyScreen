@@ -30,6 +30,26 @@ static void ccFit(const char* s, int x, int y, int maxW, uint16_t col, const CFo
   for (int k = (int)strlen(t); k > 0 && ccW(t, o[i]) > maxW; ) t[--k] = 0;
   ccPut(t, x, y, datum, col, o[i]);
 }
+// A number that changes while it is on screen: drawn off-screen and pushed in one go (no blank between old and new).
+// (x, y) is the draw point, (bx, by, bw, bh) the box that is replaced. Falls back to clear + draw without a buffer.
+static void ccNum(const char* s, int x, int y, int bx, int by, int bw, int bh, uint16_t col, const CFo* o, int n, uint8_t datum) {
+#ifndef NO_TEXT_SPRITE
+  gSpr.setColorDepth(16);
+  if (gSpr.createSprite(bw, bh)) {
+    char t[48]; strlcpy(t, s, sizeof t);
+    int i = 0;
+    while (i < n - 1 && ccW(t, o[i]) > bw - 4) i++;
+    for (int k = (int)strlen(t); k > 0 && ccW(t, o[i]) > bw - 4; ) t[--k] = 0;
+    gSpr.fillSprite(K_BLACK);
+    gSpr.setTextFont(o[i].font); gSpr.setTextSize(o[i].size); gSpr.setTextColor(col); gSpr.setTextDatum(datum);
+    gSpr.drawString(t, x - bx, y - by);
+    gSpr.pushSprite(bx, by); gSpr.deleteSprite();
+    return;
+  }
+#endif
+  tft.fillRect(bx, by, bw, bh, K_BLACK);
+  ccFit(s, x, y, bw - 4, col, o, n, datum);
+}
 static void ccPara(int x, int y, int w, int h, int sk, uint16_t c) {   // slanted segment: top edge shifted right by sk
   tft.fillTriangle(x + sk, y, x + sk + w, y, x + w, y + h, c);
   tft.fillTriangle(x + sk, y, x + w, y + h, x, y + h, c);
@@ -84,8 +104,16 @@ static void ccInfoBox(const View& v, const Snap& s, bool alert, uint16_t acc) {
   }
   const uint16_t fc = alert ? acc : dim565(acc, 50);                   // the detector's colour: bright on an alert, dimmed when clear
   char key[96];
-  snprintf(key, sizeof key, "%s|%s|%s|%u|%d|%d|%d", big, top, unit, (unsigned)fc, (int)logo, left, gInfo);
-  if (!chg(2, key)) return;
+  snprintf(key, sizeof key, "%s|%s|%s|%u|%d|%d|%d", left == r8::LD_COMPASS ? big : "", top, unit, (unsigned)fc, (int)logo, left, gInfo);   // the compass needle follows the heading
+  const bool frameNew = chg(2, key);
+  const bool hasTop = top[0] != 0;
+  static const CFo HO[] = {CF4x2, CF4};
+  static const CFo NO[] = {CF6, CF4x2, CF4};
+  if (!frameNew) {                                                     // only the number changed: repaint just its box
+    if (!logo && left != r8::LD_COMPASS && chg(13, big)) ccNum(big, 52, hasTop ? 88 : 80, 11, hasTop ? 60 : 52, 82, 56, K_WHITE, NO, 3, MC_DATUM);
+    return;
+  }
+  chg(13, big);
   tft.fillRect(0, 4, 104, 188, K_BLACK);
   if (logo) { ccLogo(gInfo); return; }                                 // logos and car brands: no outline, just the picture
   ccFrame(fc);
@@ -103,12 +131,9 @@ static void ccInfoBox(const View& v, const Snap& s, bool alert, uint16_t acc) {
       tft.fillTriangle(cx + (int)(sx * 26), cy + (int)(sy * 26), cx + (int)(px * 7), cy + (int)(py * 7), cx - (int)(px * 7), cy - (int)(py * 7), K_RED);
       tft.fillTriangle(cx - (int)(sx * 12), cy - (int)(sy * 12), cx + (int)(px * 7), cy + (int)(py * 7), cx - (int)(px * 7), cy - (int)(py * 7), K_GREY);
     }
-    static const CFo HO[] = {CF4x2, CF4};
     ccFit(big, 52, 132, 82, K_WHITE, HO, 2, MC_DATUM);
     return;
   }
-  static const CFo NO[] = {CF6, CF4x2, CF4};
-  const bool hasTop = top[0] != 0;
   if (hasTop) ccPut(top, 52, 36, MC_DATUM, acc, CF4);
   ccFit(big, 52, hasTop ? 88 : 80, 82, K_WHITE, NO, 3, MC_DATUM);
   ccPut(unit, 52, hasTop ? 140 : 138, MC_DATUM, K_WHITE, CF4);
@@ -351,11 +376,14 @@ static void classicAlert(const View& v, const Snap& s) {
     }
   }
   snprintf(key, sizeof key, "%d|%d|%d", a.strength, (int)lockedOut, (int)muted);
-  if (chg(8, key)) {
-    tft.fillRect(158, 158, 162, 32, K_BLACK);
+  if (chg(8, key)) {                                                   // repaint only the segments whose colour changed
+    static uint16_t last[8];
+    const bool fresh = chg(12, "bars");                                // first paint of this screen: start from a clean band
+    if (fresh) tft.fillRect(158, 158, 162, 32, K_BLACK);
     for (int i = 0; i < 8; i++) {
       const uint16_t c = i >= a.strength ? K_UNLIT : lockedOut ? RGB(85, 85, 85) : muted ? dim565(u565(segRGB(i)), 45) : u565(segRGB(i));
-      ccPara(162 + i * 18, 162, 16, 24, 6, c);
+      if (!fresh && c == last[i]) continue;
+      ccPara(162 + i * 18, 162, 16, 24, 6, c); last[i] = c;
     }
   }
 

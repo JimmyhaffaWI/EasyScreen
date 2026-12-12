@@ -398,7 +398,7 @@ static void idleScreen(const View& v, const Snap& s) {
       if (left == r8::LD_SPEED_COMPASS) strlcpy(top, data && t.hasHeading ? t.heading.c_str() : "--", sizeof top);
   }
   char key[160];
-  snprintf(key, sizeof key, "%s|%s|%u|%d|%d|%d", top, unit, (unsigned)acc, (int)logo, (int)dial, gInfo);
+  snprintf(key, sizeof key, "%s|%s|%s|%u|%d|%d|%d", top, unit, dial ? big : "", (unsigned)acc, (int)logo, (int)dial, gInfo);
   const bool frameNew = chg(3, key);   // frame, heading dial, labels
   if (frameNew) {
     tft.fillRect(0, 36, 150, 176, K_BLACK);
