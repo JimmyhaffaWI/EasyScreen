@@ -309,3 +309,6 @@ is the byte sum from `AA` through the payload. A frame is only accepted when len
 
 The layout was taken from the open-source Radar-Auto project's description of the protocol; the code here was written separately.
 Parser tests: `g++ -std=c++17 -I cyd/src cyd/test/v1_test.cpp -o /tmp/v1_test && /tmp/v1_test` (37 checks). Not yet tested on a real V1.
+
+## Escort / Beltronics (work in progress, not in any build)
+`src/core/escort_protocol.h` (with `escort_keys.h`) is our own implementation of the Escort Bluetooth protocol: packet framing and a stream parser, the challenge-and-answer login (XTEA, 35 rounds), command and reply ids, and readers for the settings, model and alert replies. `test/esc_test.cpp` tests it on a PC. It is not compiled into any firmware yet. Still missing, and needing a capture from a real detector: the Bluetooth service and characteristic ids, the meaning of the bytes in an alert record, and which models use Bluetooth LE or classic Bluetooth. The protocol was worked out by the reverse-engineering project https://github.com/qoq/esclib.github.io (AGPL-3.0, "qoq"); we credit it, and the login keys in `escort_keys.h` are the values it published.
