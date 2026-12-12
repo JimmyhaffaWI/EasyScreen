@@ -777,16 +777,13 @@ static void v1Panel(const View& v, const Snap& s) {
   if (!chg(12, key)) return;
   const uint16_t RED = RGB(255, 30, 20), GHOST = RGB(44, 10, 10), LBL_OFF = RGB(74, 52, 100), BLUE = RGB(30, 120, 255);
   const uint16_t lit = muted ? dim565(RED, 45) : RED;
-  const uint16_t PANEL = RGB(6, 6, 8);
+  const uint16_t PANEL = K_BLACK;                                         // plain black: no frame, so the red stands out
   if (first) {
     tft.fillRect(0, 0, 320, 198, K_BLACK);
-    tft.fillRoundRect(4, 4, 312, 190, 14, PANEL);
-    tft.drawRoundRect(4, 4, 312, 190, 14, RGB(60, 60, 66));
   } else {                                                                // later changes: every lit part is drawn over itself, so only text and icons need a clear
     tft.fillRect(100, 22, 44, 160, PANEL);                                // band letters
     tft.fillRect(cxI - 14, 36, 28, 126, PANEL);                           // icon column
     tft.fillRect(20, 168, 280, 26, PANEL);                                // frequency line
-    tft.drawRoundRect(4, 4, 312, 190, 14, RGB(60, 60, 66));               // its bottom edge was under that clear
   }
   v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), lit, GHOST);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
