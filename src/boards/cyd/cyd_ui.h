@@ -458,7 +458,7 @@ static void idleScreen(const View& v, const Snap& s) {
   else if (v.mode == M_NODATA) { strcpy(m, "NO DATA"); mc = K_GREY; snprintf(sub, sizeof sub, "ok:%u bad:%u", (unsigned)v.pktOk, (unsigned)v.pktBad); }
   else {
     scanOn = true;                                                     // idle and linked: the scanning bar runs under the sensitivity text
-    if (d.displayMode == r8::DM_SCAN || d.displayMode == r8::DM_TIME) m[0] = 0;
+    if (d.displayMode == r8::DM_SCAN || d.displayMode == r8::DM_TIME || ds1Now()) m[0] = 0;   // DS1: its sensitivity byte is not mapped yet, so no (wrong) mode word
     else {
       strlcpy(m, r8::CITY_NAMES[d.cityMode & 3], sizeof m);
       if (gColSrc) { if (gArrowCol[AB_CLEAR] >= AC_N) m[0] = 0; else mc = u565(r8::ARROW_PALETTE[gArrowCol[AB_CLEAR] % 7]); }   // "Clear text" colour / off
