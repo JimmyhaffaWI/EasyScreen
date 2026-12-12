@@ -59,7 +59,13 @@ display, never with the detector itself.
 Easiest: on the CYD open Menu > **Software Update**, choose your home Wi-Fi (the touch keyboard types the password) and tap **Install latest update**. The display downloads the newest version from GitHub, checks it, and restarts. The first run also needs the Wi-Fi to have internet.
 
 Backup, from a phone or computer (the address `http://192.168.4.1/update` is the display's own, not a GitHub address: it only works while your phone is joined to the display's `R8CYD-LOG` Wi-Fi, which has no internet, so download the update file first):
-After one USB install of this version, the CYD can be updated without a cable. In the installer (step 3, CYD) click **Download update file**, then on the display open Menu > Diagnostics > **Wi-Fi**. Join the Wi-Fi network `R8CYD-LOG` (password `r8cyd-diag`), open `http://192.168.4.1/update`, choose the file and press **Upload and update**. The display restarts by itself and keeps your settings. If the page says "not an app update file", you picked the full `-full-0x0.bin` image: use the file from the download button instead.
+After one USB install of this version, the CYD can be updated without a cable. In the installer (step 3, CYD) click **Download update file**, then on the display open Menu > Diagnostics > **Wi-Fi**. Join the Wi-Fi network `R8CYD-LOG` (password `update123`), open `http://192.168.4.1/update`, choose the file and press **Upload and update**. The display restarts by itself and keeps your settings. If the page says "not an app update file", you picked the full `-full-0x0.bin` image: use the file from the download button instead.
+
+## Updating a CYD over USB
+
+The installer page skips the display's settings area on the CYD too, so a USB update keeps the saved detectors, the phone
+pairings, the settings and the touch calibration. Only a `-full-0x0.bin` written by another flasher (or a file you choose
+yourself in the page) writes the whole memory and clears them; the first touch then starts the touch calibration again.
 
 ## Updating a T4-S3 that already runs an earlier build
 
