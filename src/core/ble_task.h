@@ -239,6 +239,7 @@ static void bleTask(void*) {
     bool direct = false;
 #if RELAY
     if (useDirect && !gSavedAddr.empty()) {          // known detector: connect straight away, no scan
+      delete gFoundAddr;                             // the picker scan above may have set it
       gFoundAddr = new NimBLEAddress(gSavedAddr, gSavedType);
       direct = true;
       if (!waitSince) dlog("[ble] connecting to saved detector %s", gSavedAddr.c_str());
@@ -434,13 +435,8 @@ static void bleTask(void*) {
         gRefreshAt = millis() + 800;     // re-read settings and print what changed
 #endif
       }
-#if DRIVE_LOG
-      // Drive log: save a full settings dump ~10 s after each detector link-up (to map a new detector's settings).
-      static uint32_t tSetDump = 0, dumpedFor = 0;
-      // Off: this dump's GATT lookups hung the link on a DS1 and an R8 (seen live). "!settings" still dumps on request.
-      dumpedFor = tLink;
-      if (dumpedFor != tLink) { if (!tSetDump) tSetDump = millis() + 10000; if ((int32_t)(millis() - tSetDump) >= 0) { gSetReq = true; dumpedFor = tLink; tSetDump = 0; } }
-#endif
+      // No automatic settings dump after a link-up: its GATT lookups hung the link on a DS1 and an R8 (seen live).
+      // "!settings" still dumps on request (gSetReq below).
       if (gSetReq) {
         gSetReq = false;
         static const char* const su[] = {"2d86686a-53dc-25b3-0c4a-f0e10c8dee20", "5a87b4ef-3bfa-76a8-e642-92933c31434f",
