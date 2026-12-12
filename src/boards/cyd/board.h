@@ -1,7 +1,10 @@
 // board.h - EasyScreen on the ESP32-2432S028R "Cheap Yellow Display" (CYD): 2.8" ILI9341 320x240, resistive touch (XPT2046).
 // Per-board constants and capabilities. The core reads these; see docs/BOARDS.md for what each one means.
 #pragma once
-#if CYD_CLASSIC
+#if CYD_VALENTINE
+#define BOARD_NAME "cyd_valentine"              // own Wi-Fi update folder (cyd_valentine/dist/): a Valentine-look display never pulls another look's image
+#define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Valentine One theme"
+#elif CYD_CLASSIC
 #define BOARD_NAME "cyd_classic"                // release file prefix and Wi-Fi update folder (cyd_classic/dist/): a Classic display never pulls the Vortex image
 #define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Classic theme"
 #else

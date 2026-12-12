@@ -14,7 +14,8 @@ TFT="$ROOT/.pio/libdeps/cyd_demo/TFT_eSPI"
 one() {
   local theme="$1" dest="$2" def="" out="${TMPDIR:-/tmp}/cyd_${1}_sim"
   [ "$theme" = classic ] && def="-DCYD_CLASSIC=1"
-  [ -n "$dest" ] || { [ "$theme" = classic ] && dest="$ROOT/docs/images/classic-theme" || dest="$ROOT/docs/images/cyd-vortex-theme"; }
+  [ "$theme" = valentine ] && def="-DCYD_VALENTINE=1"
+  [ -n "$dest" ] || case "$theme" in classic) dest="$ROOT/docs/images/classic-theme";; valentine) dest="$ROOT/docs/images/cyd-valentine-theme";; *) dest="$ROOT/docs/images/cyd-vortex-theme";; esac
   mkdir -p "$out"
   # the real core headers, except diag.h (Wi-Fi log page) and net_update.h (Wi-Fi updater), which are replaced by host stand-ins
   rm -rf "$out/core"; mkdir -p "$out/core"; cp "$ROOT"/src/core/*.h "$out/core/"
@@ -32,6 +33,7 @@ one() {
 case "${1:-both}" in
   classic) one classic "$2" ;;
   vortex)  one vortex "$2" ;;
+  valentine) one valentine "$2" ;;
   both)    one classic; one vortex ;;
-  *) echo "usage: build.sh [classic|vortex] [dest]"; exit 1 ;;
+  *) echo "usage: build.sh [classic|vortex|valentine] [dest]"; exit 1 ;;
 esac

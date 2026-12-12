@@ -28,7 +28,7 @@
    ],
    "real": "cyd/dist/cyd-full-0x0.bin",
    "demo": "cyd/dist/cyd_demo-full-0x0.bin",
-   "desc": "The default look: the Vortex Radar screens, drawn directly. Has the Valentine One look too."
+   "desc": "The default look: the Vortex Radar screens, drawn directly."
   },
   {
    "name": "Classic",
@@ -53,7 +53,32 @@
    ],
    "real": "cyd_classic/dist/cyd_classic-full-0x0.bin",
    "demo": "cyd_classic/dist/cyd_classic_demo-full-0x0.bin",
-   "desc": "The original look: the first firmware's idle and alert screens. Has the Valentine One look too."
+   "desc": "The original look: the first firmware's idle and alert screens."
+  },
+  {
+   "name": "Valentine One",
+   "by": "Jimmyhaffa",
+   "desc": "Modelled on the front of a Valentine One Gen2: red 7-segment count, bands, signal bars and arrows. Works with any detector (a Valentine One links too).",
+   "shots": [
+    [
+     "docs/images/cyd-valentine-theme/idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/cyd-valentine-theme/ka-multi-alert.png",
+     "Ka alert"
+    ],
+    [
+     "docs/images/cyd-valentine-theme/laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/cyd-valentine-theme/locked-out.png",
+     "Muted"
+    ]
+   ],
+   "real": "cyd_valentine/dist/cyd_valentine-full-0x0.bin",
+   "demo": "cyd_valentine/dist/cyd_valentine_demo-full-0x0.bin"
   },
   {
    "name": "Vortex (LVGL)",
@@ -78,7 +103,7 @@
    ],
    "real": "cyd_vortex/dist/cyd_vortex-full-0x0.bin",
    "demo": "cyd_vortex/dist/cyd_vortex_demo-full-0x0.bin",
-   "desc": "The same Vortex look written in LVGL, an alternative build. No Valentine One look (a V1 uses the Vortex alert screens)."
+   "desc": "The same Vortex look written in LVGL, an alternative build."
   }
  ]
 }

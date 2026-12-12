@@ -57,12 +57,13 @@ in both orientations are pixel identical.
 
 ## CYD themes
 
-The CYD (ESP32-2432S028R, 320 x 240) has two themes in the installer. Both use the same shared core; they differ only in the screens.
+The CYD (ESP32-2432S028R, 320 x 240) has several looks in the installer (Look, in step 3). The look is the build you flash. Both use the same shared core; they differ only in the screens.
 
 | Theme | By | Env | Drawing code |
 |---|---|---|---|
 | Classic | Jimmyhaffa | `cyd_classic`, `cyd_classic_demo` | `src/boards/cyd/cyd_classic.h` (flag `-DCYD_CLASSIC=1`): the original idle and alert screens, drawn with TFT_eSPI Fonts 2, 4 and 6 |
 | Vortex | Vortex Radar | `cyd`, `cyd_demo` | `src/boards/cyd/cyd_ui.h`, drawn directly with TFT_eSPI (FreeSans Bold) |
+| Valentine One | Jimmyhaffa | `cyd_valentine`, `cyd_valentine_demo` | `src/boards/cyd/cyd_ui.h` (flag `-DCYD_VALENTINE=1`): modelled on a Valentine One Gen2 front panel, for any detector. Its Wi-Fi update uses `cyd_valentine/dist/` |
 
 Classic is the look of the very first firmware: black screen, a rounded speed box on the left (framed in the detector's own color),
 the direction arrow, the band name, the big frequency with "GHz" under it, 8 slanted signal segments, a divider and a status strip
