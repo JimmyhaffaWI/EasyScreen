@@ -15,7 +15,7 @@
 
 #define FW_BUILD __DATE__ " " __TIME__
 #ifndef FW_VERSION
-#define FW_VERSION "1.2"   // release number; FW_BUILD (compile date and time) is what the update manifest compares
+#define FW_VERSION "1.2.1"   // release number; FW_BUILD (compile date and time) is what the update manifest compares
 #endif
 
 namespace dg {
