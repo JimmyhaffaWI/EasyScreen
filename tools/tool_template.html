@@ -42,7 +42,7 @@ label.radio{display:flex;gap:7px;align-items:center;margin:4px 0}
 .models button.sel small{color:inherit;opacity:.8}
 .models .soon{opacity:.75}
 #gBrand button{min-width:110px}
-.bdb{min-width:190px}.bdinfo{margin:4px 0 8px}
+.throw[hidden],.thmset[hidden]{display:none}.bdb{min-width:190px}.thb{min-width:130px}.bdinfo{margin:4px 0 8px}
 .slogan{margin-top:-4px;text-align:center;font-size:12px;font-weight:600;color:var(--mu);letter-spacing:.2px;white-space:nowrap}
 :root{--top:#fff;--btn:#fff;--btnline:#cdd2dc;--hov:#fff8ec;--soft:#eef0f4;--track:#eceef2;--verbg:#fff4de;--vertx:#a35d00;--okbg:#effaf4;--okline:#a9dfc3;--badbg:#fff1f1;--badline:#f0b9b9;color-scheme:light}
 :root[data-theme=dark]{--bg:#0f1217;--card:#181c23;--line:#2a303b;--tx:#e6e9ef;--mu:#9aa4b4;--ok:#3ccf85;--bad:#ff6b6b;--ink:#0a0c10;
@@ -180,13 +180,21 @@ button.pri{color:#1a1100}
 const FW = __FW__;            // firmware images per board (raw-deflate + base64)
 const BOARDS = __BOARDS__;    // per-board settings, built from <board>/tools/board.json
 let board = null;
-function fwFor(which) { return FW[board][which]; }
+let themeIdx = 0;             // look chosen for the board (CYD: Vortex, Classic, Vortex LVGL); 0 = the board's default build
+function fwFor(which) { const f = FW[board], t = f.t && f.t[themeIdx]; return (t || f)[which]; }
+function showTimes() {
+  const b = BOARDS[board], t = b.themes && b.themes[themeIdx] || b;
+  $("tReal").textContent = t.realTime; $("tDemo").textContent = t.demoTime;
+  document.querySelectorAll(".thb").forEach(x => x.classList.toggle("sel", x.dataset.bd === board && +x.dataset.th === themeIdx));
+  document.querySelectorAll(".thmset").forEach(x => { x.hidden = x.dataset.bd !== board || +x.dataset.th !== themeIdx; });
+}
+document.querySelectorAll(".thb").forEach(x => { x.onclick = () => { themeIdx = +x.dataset.th; showTimes(); }; });
 function selectBoard(b) {
-  if (!BOARDS[b]) return; board = b;
+  if (!BOARDS[b]) return; board = b; themeIdx = 0;
   document.querySelectorAll(".bdb").forEach(x => x.classList.toggle("sel", x.dataset.bd === b));
-  document.querySelectorAll(".bdinfo, .thmset").forEach(x => { x.hidden = x.dataset.bd !== b; });
+  document.querySelectorAll(".bdinfo, .throw").forEach(x => { x.hidden = x.dataset.bd !== b; });
   $("bdOpts").hidden = false; $("bdHint").textContent = "";
-  $("tReal").textContent = BOARDS[b].realTime; $("tDemo").textContent = BOARDS[b].demoTime;
+  showTimes();
   if (typeof showModels === "function") showModels();
   document.querySelectorAll("#setBody [data-bd], #bdOpts [data-bd]").forEach(x => { x.hidden = x.dataset.bd !== b; });
 }
