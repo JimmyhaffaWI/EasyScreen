@@ -1523,27 +1523,35 @@ static void requestRebuild() { needRepaint = true; resetKeys(); }
 // `tft` pointed at the strip (origin shifted up), so every piece of the UI draws exactly as it does on the display. Parts
 // that use their own sprite draw straight into the strip instead (gInStrip). Returns false when the memory for a strip
 // can't be had, and the caller falls back to clear-then-draw.
-// OFF by default (STRIP_COMPOSE 0): the first hardware test of this showed only part of the screen (see git history), so screen
-// changes are back to clear-then-draw until the cause is found.
+// Strip composing can be switched off at build time (-DSTRIP_COMPOSE=0). It also switches itself off for the session if the
+// first strip comes out blank (the drawing did not land in the strip): nothing is pushed in that case, the screen is drawn the
+// old way, and the serial log says why. Each strip logs "[strip] ..." so a bad run can be diagnosed from the console.
 #ifndef STRIP_COMPOSE
-#define STRIP_COMPOSE 0
+#define STRIP_COMPOSE 1
 #endif
+static bool gStripBad = false;
 template <class F> static bool composeStrips(F draw) {
 #if !defined(NO_TEXT_SPRITE) && STRIP_COMPOSE
+  if (gStripBad) return false;
   const int W = tft.width(), H = tft.height(), SH = 40;
   gStrip.setColorDepth(16);
-  if (!gStrip.createSprite(W, SH)) return false;
+  if (!gStrip.createSprite(W, SH)) { Serial.printf("[strip] no memory for %dx%d (free heap %u, largest block %u)\n", W, SH, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); return false; }
   gInStrip = true; tftP = &gStrip;
+  bool ok = true;
   for (int y0 = 0; y0 < H; y0 += SH) {
+    const uint32_t t0 = millis();
     gStrip.setOrigin(0, 0); gStrip.fillSprite(C_BG); gStrip.setOrigin(0, -y0);
     resetKeys(); hitClear();
     draw();
     gStrip.setOrigin(0, 0);
-    tftP = &tftHW;                                        // push to the real display, then back into the strip for the next one
+    uint32_t ink = 0;
+    for (int y = 0; y < SH; y += 2) for (int x = 0; x < W; x += 2) if (gStrip.readPixel(x, y) != C_BG) ink++;
+    Serial.printf("[strip] y0=%d ink=%u %ums heap=%u\n", y0, (unsigned)ink, (unsigned)(millis() - t0), (unsigned)ESP.getFreeHeap());
+    if (y0 == 0 && ink == 0) { ok = false; break; }       // the top strip of every screen has something in it: blank means the drawing missed the strip
     gStrip.pushSprite(0, y0);
-    tftP = &gStrip;
   }
   tftP = &tftHW; gInStrip = false; gStrip.deleteSprite();
+  if (!ok) { gStripBad = true; Serial.println("[strip] first strip blank: strip composing is off for this session"); return false; }
   return true;
 #else
   (void)draw; return false;
