@@ -155,8 +155,7 @@ button.pri{color:#1a1100}
   <div class="row" data-bd="cyd"><b style="width:120px">Left box from</b><span id="gIbm"></span><span class="mu">Detector = follows the detector's own display setting</span></div>
   <div class="row"><b style="width:120px">Colors from</b><span id="gColsrc"></span></div>
   <div class="row"><b style="width:120px">Display color</b><select id="sFrame"></select><span class="mu">Frame and accent color (used when colors come from the display)</span></div>
-  <div class="row" data-bd="cyd"><b style="width:120px">Display theme</b><span id="gTheme"></span><span class="mu">Auto: Valentine One gets its own look, the others the Uniden look</span></div>
-  <div class="row" data-bd="cyd"><b style="width:120px">Alert buttons</b><span id="gBtns"></span><span class="mu">MUTE and LOCK OUT on the alert screen</span></div>
+   <div class="row" data-bd="cyd"><b style="width:120px">Alert buttons</b><span id="gBtns"></span><span class="mu">MUTE and LOCK OUT on the alert screen</span></div>
   <div class="row"><b style="width:120px">Radar Link</b><span id="gLink"></span><span class="mu">Off frees the detector for another app</span></div>
   <div class="row" style="margin-top:12px"><b>Color Settings</b></div><div class="cols" id="gCols"></div>
   <div class="row" style="margin-top:12px"><b>Phones and detector</b></div>
@@ -242,7 +241,7 @@ function onReply(l) {
     case "@END": buildSettings(); break;
     case "@CFG": { const m = {}; p.slice(1).forEach(kv => { const i = kv.indexOf("="); m[kv.slice(0, i)] = kv.slice(i + 1); });
       cfg = {bright: +m.bright, info: +m.info, layout: +m.layout, link: +m.link, acol: m.acol.split(",").map(Number),
-        orient: +(m.orient || 0), hud: +(m.hud || 0), colsrc: +(m.colsrc || 0), frame: +(m.frame || 0), ibmatch: +(m.ibmatch || 0), btns: +(m.btns || 0), theme: +(m.theme || 0)}; showCfg(); break; }
+        orient: +(m.orient || 0), hud: +(m.hud || 0), colsrc: +(m.colsrc || 0), frame: +(m.frame || 0), ibmatch: +(m.ibmatch || 0), btns: +(m.btns || 0)}; showCfg(); break; }
     case "@OK": if (l.indexOf("finished") > 0) { $("calMsg").textContent = "Calibration finished and saved."; cmd("get"); } break;
     case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 3 and try again."; break;
     default: logLine(l);
@@ -302,7 +301,6 @@ function buildSettings() {
   seg($("gHud"), ["Off","On"], () => cfg ? cfg.hud : -1, i => cmd(`set hud ${i}`));
   seg($("gIbm"), ["Detector","Own choice"], () => cfg ? (cfg.ibmatch ? 0 : 1) : -1, i => cmd(`set ibmatch ${i === 0 ? 1 : 0}`));
   seg($("gColsrc"), ["Match detector","Display only"], () => cfg ? cfg.colsrc : -1, i => cmd(`set colsrc ${i}`));
-  seg($("gTheme"), ["Auto","Uniden","Valentine One"], () => cfg ? cfg.theme : -1, i => cmd(`set theme ${i}`));
   seg($("gBtns"), ["On","Off"], () => cfg ? (cfg.btns ? 0 : 1) : -1, i => cmd(`set btns ${i === 0 ? 1 : 0}`));
   const fr = $("sFrame"); fr.innerHTML = "";
   ["Blue","Amber","Green","Pink","Gray","Red","White","Violet"].forEach((n, i) => { const op = document.createElement("option"); op.value = i; op.textContent = n; fr.appendChild(op); });
@@ -326,7 +324,7 @@ function showCfg() {
   if (!cfg || !lists.L.length) return;
   $("setBody").classList.remove("off"); $("setMsg").textContent = "Settings read from the display. Changes apply immediately.";
   for (const [id, cur] of [["gBright", cfg.bright], ["gLayout", cfg.layout], ["gLink", cfg.link ? 0 : 1], ["gOrient", cfg.orient], ["gHud", cfg.hud],
-                           ["gIbm", cfg.ibmatch ? 0 : 1], ["gColsrc", cfg.colsrc], ["gBtns", cfg.btns ? 0 : 1], ["gTheme", cfg.theme]])
+                           ["gIbm", cfg.ibmatch ? 0 : 1], ["gColsrc", cfg.colsrc], ["gBtns", cfg.btns ? 0 : 1]])
     [...$(id).children].forEach(b => b.className = (+b.dataset.i === cur) ? "sel" : "");
   $("sInfo").value = cfg.info; $("sFrame").value = cfg.frame;
   document.querySelectorAll("#setBody [data-bd]").forEach(x => { x.hidden = !!board && x.dataset.bd !== board; });
@@ -383,7 +381,7 @@ function showModels() {
     x.append(full); const s = document.createElement("small"); s.textContent = (isReady(detBrand, m, ready) ? (untested ? "Currently untested" : "✓ Works now") : "Coming soon") + (note ? " · " + note : ""); x.append(s);
     if (!isReady(detBrand, m, ready)) x.classList.add("soon");
     if (detBrand && m === detModel) x.classList.add("sel");
-    x.onclick = () => { detModel = m; if (verOk && board === "cyd" && writer) cmd("set theme " + (detBrand === "Valentine One" ? 2 : 0)).catch(() => {});   // the display look follows the detector
+    x.onclick = () => { detModel = m; 
       try { localStorage.setItem("easyscreen-detector", JSON.stringify({brand: detBrand, model: m})); } catch (e) {} showModels(); };
     g.appendChild(x);
   }
