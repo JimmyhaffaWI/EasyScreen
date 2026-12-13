@@ -83,9 +83,27 @@
   {
    "name": "Redline",
    "by": "Jimmyhaffa",
-   "desc": "A centre band badge, a signal bar, and four corner lights that light up for a directional threat, modelled on the layout of a visor-mount Escort-style detector. Works with any detector.",
+   "desc": "Laid out like an Escort Redline 360's display: red speed box, frequency, band badge and signal bars, with red arrows top, bottom, left and right for the alert's direction (no arrows on detectors that don't report one). Works with any detector.",
    "real": "cyd_redline/dist/cyd_redline-full-0x0.bin",
-   "demo": "cyd_redline/dist/cyd_redline_demo-full-0x0.bin"
+   "demo": "cyd_redline/dist/cyd_redline_demo-full-0x0.bin",
+   "shots": [
+    [
+     "docs/images/cyd-redline-theme/idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/cyd-redline-theme/ka-multi-alert.png",
+     "Ka, front"
+    ],
+    [
+     "docs/images/cyd-redline-theme/laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/cyd-redline-theme/locked-out.png",
+     "Locked out"
+    ]
+   ]
   }
  ]
 }

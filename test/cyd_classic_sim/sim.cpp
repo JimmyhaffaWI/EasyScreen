@@ -55,6 +55,12 @@ int main() {
   setAlerts("1,00,KA,6,33,34.7000,F,1&1,01,K,3,33,24.1500,R,1&1,02,X,2,33,10.5250,S,1&0&0"); settle(); dump("ka-multi-alert");
   setAlerts("1,00,LASER,8,0,15,0,1&0&0&0"); settle(); dump("laser");
   setAlerts("1,00,X,8,33,10.5250,F,4&0&0&0"); settle(); dump("locked-out");
+#if CYD_REDLINE
+  setAlerts("1,00,K,5,33,24.1500,R,1&0&0&0"); settle(); dump("rear");           // the bottom arrow
+  setAlerts("1,00,KA,7,33,35.5000,S,1&0&0&0"); settle(); dump("side");         // both side arrows
+  g.alerts = r8::AlertSnapshot(); strcpy(gModelTxt, "R4W"); settle();
+  setAlerts("1,00,K,4,33,24.1250,0,1&0&0&0"); settle(); dump("front-only");      // a detector with no direction in its alerts
+#endif
   if (!getenv("SIM_ALL")) return 0;
   g.alerts = r8::AlertSnapshot(); settle(); setDet(r8::LD_SPEED); settle(); dump("01_idle_speed");
   setAlerts("1,00,K,5,33,24.1500,F,1&0&0&0"); settle(); dump("10_alert_k");
