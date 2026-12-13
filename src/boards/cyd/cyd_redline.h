@@ -7,14 +7,15 @@
 //
 // Layout (320 x 240, landscape), built to give the panel as much of the screen as possible:
 //   y   0..28   status row: link dot + detector model (left), FRONT arrow (centre), phone state + menu button (right)
-//   y  32..170  the panel, x 22..298, with the SIDE arrows in the margins left and right of it (x 0..18 / 301..319)
-//   y 173..195  status line (laser gun, mute state, more alerts / link state)
+//   y  62..152  the panel (no frame): speed box, frequency box, band badge, a rising 8-bar signal meter, x 22..296;
+//               the SIDE arrows sit in the margins left and right of it (x 0..18 / 301..319)
+//   y 162..186  status line (laser gun, mute state, more alerts / link state)
 //   y 200..238  MUTE (left) and LOCK OUT (right) with the REAR arrow between them
 // A detector reports Front / Side / Rear only (never which side), so Side lights both side arrows. Detectors whose alerts
 // carry no direction (R4 / R4W, DS1) show no arrows at all.
 #pragma once
 
-static const uint16_t RL_RED = RGB(235, 28, 28), RL_DKRED = RGB(92, 14, 14), RL_OFF = RGB(48, 12, 12), RL_FRAME = RGB(70, 70, 70);
+static const uint16_t RL_RED = RGB(235, 28, 28), RL_DKRED = RGB(92, 14, 14), RL_OFF = RGB(48, 12, 12);
 
 // Does the linked detector show direction arrows? R4 / R4W and the DS1 send no direction; an alert that does carry one
 // turns the arrows on anyway (a model we don't know yet). Decided again whenever the detector changes.
@@ -67,31 +68,29 @@ static void rlStatusRow(const View& v, uint16_t acc) {
 }
 
 // ------------------------------------------------------------------ the panel
-static const int RL_PX = 22, RL_PY = 32, RL_PW = 276, RL_PH = 138;
-static const int RL_BY = 38, RL_BH = 126;                 // box tops / heights
-static const int RL_SX = 28, RL_SW = 64;                  // speed box
-static const int RL_NX = 96, RL_NW = 116;                 // frequency box
-static const int RL_BCX = 240, RL_BCY = 101, RL_BR = 23;  // band badge
-static const int RL_GX = 268, RL_GY = 42, RL_GH = 118;    // signal bars: 8 x 2 px, 1 px apart
-
+static const int RL_PX = 20, RL_PY = 58, RL_PW = 280, RL_PH = 98;   // the area the panel clears (no frame drawn)
+static const int RL_BY = 62, RL_BH = 90;                  // box tops / heights
+static const int RL_SX = 22, RL_SW = 56;                  // speed box
+static const int RL_NX = 82, RL_NW = 106;                 // frequency box
+static const int RL_BCX = 211, RL_BCY = 107, RL_BR = 20;  // band badge
+static const int RL_GX = 234, RL_GW = 6, RL_GG = 2;       // signal meter: 8 bars, 6 px wide, 2 px apart, rising left to right
 static void rlPanel() {
   if (!chg(10, "panel")) return;
   tft.fillRect(RL_PX, RL_PY, RL_PW, RL_PH, K_BLACK);
-  frameBox(RL_PX, RL_PY, RL_PW, RL_PH, 14, 2, RL_FRAME);
   ck[3][0] = ck[4][0] = ck[5][0] = ck[6][0] = 0;          // everything inside repaints over the fresh panel
 }
 static void rlSpeed(const char* num, const char* unit, uint16_t fill) {
   tft.fillRoundRect(RL_SX, RL_BY, RL_SW, RL_BH, 8, fill);
   static const Fnt* const N[] = {&FB24, &FB18, &FB12};
-  textBox(RL_SX + 2, RL_BY + 26, RL_SW - 4, 52, num, K_WHITE, N, 3, MC_DATUM, fill);
-  textBox(RL_SX + 2, RL_BY + 84, RL_SW - 4, 22, unit, K_WHITE, L_TINY, 3, MC_DATUM, fill);
+  textBox(RL_SX + 2, RL_BY + 10, RL_SW - 4, 44, num, K_WHITE, N, 3, MC_DATUM, fill);
+  textBox(RL_SX + 2, RL_BY + 60, RL_SW - 4, 20, unit, K_WHITE, L_TINY, 3, MC_DATUM, fill);
 }
 static void rlNumber(const char* s, const char* unit, uint16_t col, uint16_t fill) {
   tft.fillRoundRect(RL_NX, RL_BY, RL_NW, RL_BH, 8, fill);
   static const Fnt* const N[] = {&FB24, &FB18, &FB12, &FB9};
-  if (!unit[0]) { textBox(RL_NX + 3, RL_BY + (RL_BH - 52) / 2, RL_NW - 6, 52, s, col, N, 4, MC_DATUM, fill); return; }   // alone: centred
-  textBox(RL_NX + 3, RL_BY + 26, RL_NW - 6, 52, s, col, N, 4, MC_DATUM, fill);
-  textBox(RL_NX + 3, RL_BY + 84, RL_NW - 6, 22, unit, col, L_TINY, 3, MC_DATUM, fill);
+  if (!unit[0]) { textBox(RL_NX + 3, RL_BY + (RL_BH - 44) / 2, RL_NW - 6, 44, s, col, N, 4, MC_DATUM, fill); return; }   // alone: centred
+  textBox(RL_NX + 3, RL_BY + 10, RL_NW - 6, 44, s, col, N, 4, MC_DATUM, fill);
+  textBox(RL_NX + 3, RL_BY + 60, RL_NW - 6, 20, unit, col, L_TINY, 3, MC_DATUM, fill);
 }
 static void rlBadge(const char* s, uint16_t ring, uint16_t txt) {
   tft.fillCircle(RL_BCX, RL_BCY, RL_BR, K_BLACK);
@@ -103,10 +102,15 @@ static void rlBadge(const char* s, uint16_t ring, uint16_t txt) {
   cut(t, f, 2 * RL_BR - 10);
   drawT(t, RL_BCX, RL_BCY, MC_DATUM, txt, f);
 }
-static void rlBars(int n, uint16_t on) {
-  for (int i = 0; i < 8; i++) tft.fillRect(RL_GX + i * 3, RL_GY, 2, RL_GH, i < n ? on : RL_OFF);
+static void rlBars(int n, uint16_t on) {          // a staircase: bar i is (3 + i) / 10 of the box height, bottoms lined up
+  const int bot = RL_BY + RL_BH;
+  for (int i = 0; i < 8; i++) {
+    const int h = RL_BH * (3 + i) / 10, x = RL_GX + i * (RL_GW + RL_GG);
+    tft.fillRect(x, RL_BY, RL_GW, RL_BH - h, K_BLACK);
+    tft.fillRect(x, bot - h, RL_GW, h, i < n ? on : RL_OFF);
+  }
 }
-static void rlStatus(const char* s, uint16_t col) { textBox(26, 173, 268, 23, s, col, L_SM, 3); }
+static void rlStatus(const char* s, uint16_t col) { textBox(26, 162, 268, 24, s, col, L_SM, 3); }
 
 // MUTE (left) and LOCK OUT (right), leaving the middle of the row to the rear arrow. Also owns the touch areas: the menu
 // button, the buttons, and "anywhere else mutes" (tested last).
