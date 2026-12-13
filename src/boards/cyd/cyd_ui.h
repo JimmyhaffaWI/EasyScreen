@@ -735,6 +735,9 @@ static void alertScreen(const View& v, const Snap& s) {
 #if CYD_CLASSIC
 #include "cyd_classic.h"       // the Classic idle and alert screens (classicIdle / classicAlert), used by loop() below
 #endif
+#if CYD_REDLINE
+#include "cyd_redline.h"       // the Redline idle and alert screens (redlineIdle / redlineAlert), used by loop() below
+#endif
 
 // ------------------------------------------------------------------ menu pages
 
@@ -1664,6 +1667,9 @@ static void loop(const View& v) {
 #if CYD_CLASSIC
       if (v.mode == M_ALERT || v.mode == M_CAM) classicAlert(v, s);
       else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } classicIdle(v, s); }
+#elif CYD_REDLINE
+      if (v.mode == M_ALERT || v.mode == M_CAM) redlineAlert(v, s);
+      else redlineIdle(v, s);
 #else
       if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
       else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } idleScreen(v, s); }
