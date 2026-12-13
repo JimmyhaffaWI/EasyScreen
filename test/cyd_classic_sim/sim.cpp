@@ -60,6 +60,12 @@ int main() {
   setAlerts("1,00,KA,7,33,35.5000,S,1&0&0&0"); settle(); dump("side");         // both side arrows
   g.alerts = r8::AlertSnapshot(); strcpy(gModelTxt, "R4W"); settle();
   setAlerts("1,00,K,4,33,24.1250,0,1&0&0&0"); settle(); dump("front-only");      // a detector with no direction in its alerts
+  strcpy(gModelTxt, "R8W");
+  ui::page = ui::PG_COLORS; settle(); dump("colors");                              // Menu > Colors: the Redline parts
+  { const uint8_t c[6] = {4, 1, 5, 3, 2, 7}; memcpy(ui::gRlCol, c, 6); ui::resetKeys(); }
+  ui::page = ui::PG_MAIN; settle();
+  setAlerts("1,00,KA,6,33,34.7000,F,1&0&0&0"); settle(); dump("custom-colors");
+  memcpy(ui::gRlCol, ui::RL_DEF, 6); ui::resetKeys();
 #endif
   if (!getenv("SIM_ALL")) return 0;
   g.alerts = r8::AlertSnapshot(); settle(); setDet(r8::LD_SPEED); settle(); dump("01_idle_speed");

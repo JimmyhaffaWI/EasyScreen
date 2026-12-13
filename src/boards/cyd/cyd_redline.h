@@ -15,7 +15,13 @@
 // carry no direction (R4 / R4W, DS1) show no arrows at all.
 #pragma once
 
-static const uint16_t RL_RED = RGB(235, 28, 28), RL_DKRED = RGB(92, 14, 14), RL_OFF = RGB(48, 12, 12);
+// Colours: each part has its own, picked in Menu > Colors (gRlCol, "rlcol", index into V1_PAL; default red, white text).
+// 0 arrows, 1 speed box, 2 frequency box (drawn as a dark shade of the colour), 3 band badge, 4 signal meter, 5 text.
+static uint16_t rlC(int part) { return u565(V1_PAL[gRlCol[part] & 7]); }
+static uint16_t rlOff(int part) { return dim565(rlC(part), 20); }       // an unlit arrow / meter bar / idle badge
+static uint16_t rlDk(int part) { return dim565(rlC(part), 39); }        // the frequency box fill
+// A muted alert dims every part, a locked-out one turns them grey.
+static uint16_t rlTone(uint16_t c, bool locked, bool muted) { return locked ? K_LOCK : muted ? dim565(c, 45) : c; }
 
 // Does the linked detector show direction arrows? R4 / R4W and the DS1 send no direction; an alert that does carry one
 // turns the arrows on anyway (a model we don't know yet). Decided again whenever the detector changes.
@@ -30,7 +36,7 @@ static bool rlHasArrows() {
 }
 
 static void rlArrows(char dir, bool show, uint16_t on) {
-  const uint16_t off = show ? RL_OFF : K_BLACK;
+  const uint16_t off = show ? rlOff(0) : K_BLACK;
   const uint16_t t = dir == 'F' ? on : off, b = dir == 'R' ? on : off, s = dir == 'S' ? on : off;
   tft.fillTriangle(160, 2, 136, 26, 184, 26, t);          // top middle: front (in the status row)
   tft.fillTriangle(160, 236, 136, 202, 184, 202, b);      // bottom middle: rear (between the buttons)
@@ -79,11 +85,11 @@ static void rlPanel() {
   tft.fillRect(RL_PX, RL_PY, RL_PW, RL_PH, K_BLACK);
   ck[3][0] = ck[4][0] = ck[5][0] = ck[6][0] = 0;          // everything inside repaints over the fresh panel
 }
-static void rlSpeed(const char* num, const char* unit, uint16_t fill) {
+static void rlSpeed(const char* num, const char* unit, uint16_t fill, uint16_t txt) {
   tft.fillRoundRect(RL_SX, RL_BY, RL_SW, RL_BH, 8, fill);
   static const Fnt* const N[] = {&FB24, &FB18, &FB12};
-  textBox(RL_SX + 2, RL_BY + 10, RL_SW - 4, 44, num, K_WHITE, N, 3, MC_DATUM, fill);
-  textBox(RL_SX + 2, RL_BY + 60, RL_SW - 4, 20, unit, K_WHITE, L_TINY, 3, MC_DATUM, fill);
+  textBox(RL_SX + 2, RL_BY + 10, RL_SW - 4, 44, num, txt, N, 3, MC_DATUM, fill);
+  textBox(RL_SX + 2, RL_BY + 60, RL_SW - 4, 20, unit, txt, L_TINY, 3, MC_DATUM, fill);
 }
 static void rlNumber(const char* s, const char* unit, uint16_t col, uint16_t fill) {
   tft.fillRoundRect(RL_NX, RL_BY, RL_NW, RL_BH, 8, fill);
@@ -102,12 +108,12 @@ static void rlBadge(const char* s, uint16_t ring, uint16_t txt) {
   cut(t, f, 2 * RL_BR - 10);
   drawT(t, RL_BCX, RL_BCY, MC_DATUM, txt, f);
 }
-static void rlBars(int n, uint16_t on) {          // a staircase: bar i is (3 + i) / 10 of the box height, bottoms lined up
+static void rlBars(int n, uint16_t on, uint16_t off) {          // a staircase: bar i is (3 + i) / 10 of the box height, bottoms lined up
   const int bot = RL_BY + RL_BH;
   for (int i = 0; i < 8; i++) {
     const int h = RL_BH * (3 + i) / 10, x = RL_GX + i * (RL_GW + RL_GG);
     tft.fillRect(x, RL_BY, RL_GW, RL_BH - h, K_BLACK);
-    tft.fillRect(x, bot - h, RL_GW, h, i < n ? on : RL_OFF);
+    tft.fillRect(x, bot - h, RL_GW, h, i < n ? on : off);
   }
 }
 static void rlStatus(const char* s, uint16_t col) { textBox(26, 162, 268, 24, s, col, L_SM, 3); }
@@ -138,23 +144,23 @@ static void redlineIdle(const View& v, const Snap& s) {
   const bool arrows = rlHasArrows();
   char key[80];
   snprintf(key, sizeof key, "N|%d", (int)arrows);
-  if (chg(2, key)) rlArrows('N', arrows, RL_RED);
+  if (chg(2, key)) rlArrows('N', arrows, rlC(0));
   rlStatusRow(v, acc);
   if (chg(7, "idle")) rlButtons(false, false, "", "", acc, false);
   rlPanel();
 
   char num[8], unit[8]; rlSpeedOf(v, d, num, unit);
   snprintf(key, sizeof key, "%s|%s", num, unit);
-  if (chg(4, key)) rlSpeed(num, unit, RL_RED);
+  if (chg(4, key)) rlSpeed(num, unit, rlC(1), rlC(5));
 
   // frequency box: the detector's sensitivity mode word while linked, else blank
   char mode[16] = "";
   const bool linked = v.connected && v.mode != M_NODATA;
   if (linked && !(d.displayMode == r8::DM_SCAN || d.displayMode == r8::DM_TIME || ds1Now())) snprintf(mode, sizeof mode, "%s", r8::CITY_NAMES[d.cityMode & 3]);
   snprintf(key, sizeof key, "m%s", mode);
-  if (chg(5, key)) rlNumber(mode, "", K_WHITE, RL_DKRED);
-  if (chg(3, "badge_idle")) rlBadge("", RL_OFF, K_GREY);
-  if (chg(6, "bars0")) rlBars(0, RL_RED);
+  if (chg(5, key)) rlNumber(mode, "", rlC(5), rlDk(2));
+  if (chg(3, "badge_idle")) rlBadge("", rlOff(3), K_GREY);
+  if (chg(6, "bars0")) rlBars(0, rlC(4), rlOff(4));
 
   char sub[48] = "";
   if (!v.linkOn) strcpy(sub, "Radar Link is off (menu)");
@@ -175,21 +181,21 @@ static void redlineAlert(const View& v, const Snap& s) {
 
   if (v.mode == M_CAM) {
     snprintf(key, sizeof key, "N|%d", (int)rlHasArrows());
-    if (chg(2, key)) rlArrows('N', rlHasArrows(), RL_RED);
+    if (chg(2, key)) rlArrows('N', rlHasArrows(), rlC(0));
     rlStatusRow(v, acc);
     rlPanel();
     snprintf(key, sizeof key, "%s|%s", num, unit);
-    if (chg(4, key)) rlSpeed(num, unit, RL_RED);
+    if (chg(4, key)) rlSpeed(num, unit, rlC(1), rlC(5));
     char b[16] = "";
     if (v.camDist >= 0) snprintf(b, sizeof b, "%d", v.camDist);
     snprintf(key, sizeof key, "c%s", b);
-    if (chg(5, key)) rlNumber(b, b[0] ? "FEET" : "", K_WHITE, RL_DKRED);
+    if (chg(5, key)) rlNumber(b, b[0] ? "FEET" : "", rlC(5), rlDk(2));
     snprintf(key, sizeof key, "cam%s", v.camKind.c_str());
-    if (chg(3, key)) rlBadge(v.camKind == "REDLIGHT" ? "RLC" : "CAM", RL_RED, K_WHITE);
-    if (chg(6, "bars0")) rlBars(0, RL_RED);
+    if (chg(3, key)) rlBadge(v.camKind == "REDLIGHT" ? "RLC" : "CAM", rlC(3), rlC(5));
+    if (chg(6, "bars0")) rlBars(0, rlC(4), rlOff(4));
     char lim[24] = "";
     if (v.camLimit > 0) snprintf(lim, sizeof lim, "SPEED LIMIT %d", v.camLimit);
-    if (chg(8, lim)) rlStatus(lim, K_WHITE);
+    if (chg(8, lim)) rlStatus(lim, rlC(5));
     strcpy(muteCmd, "BTreqMUTE:1"); lockCmd[0] = 0;
     snprintf(key, sizeof key, "cam|%d|%u", (int)gAlertBtns, (unsigned)acc);
     if (chg(7, key)) rlButtons(true, false, "MUTE", "", acc, false);
@@ -203,24 +209,26 @@ static void redlineAlert(const View& v, const Snap& s) {
   if (a.dir == 'F' || a.dir == 'S' || a.dir == 'R') gRlSawDir = true;
   const bool lockedOut = a.muteVal == 3 || a.muteVal == 4;
   const bool muted = a.muteVal >= 2 && a.muteVal <= 6;
-  const uint16_t red = lockedOut ? K_LOCK : muted ? dim565(RL_RED, 45) : RL_RED;
-  const uint16_t txt = (lockedOut || muted) ? RGB(170, 170, 170) : K_WHITE;
+  const uint16_t cArrow = rlTone(rlC(0), lockedOut, muted), cSpeed = rlTone(rlC(1), lockedOut, muted);
+  const uint16_t cBadge = rlTone(rlC(3), lockedOut, muted), cMeter = rlTone(rlC(4), lockedOut, muted);
+  const uint16_t cFreq = lockedOut ? RGB(45, 45, 45) : muted ? dim565(rlDk(2), 60) : rlDk(2);
+  const uint16_t txt = (lockedOut || muted) ? RGB(170, 170, 170) : rlC(5);
 
   const bool arrows = rlHasArrows();
-  snprintf(key, sizeof key, "%c|%d|%u", a.dir, (int)arrows, (unsigned)red);
-  if (chg(2, key)) rlArrows(arrows ? a.dir : 'N', arrows, red);
+  snprintf(key, sizeof key, "%c|%d|%u", a.dir, (int)arrows, (unsigned)cArrow);
+  if (chg(2, key)) rlArrows(arrows ? a.dir : 'N', arrows, cArrow);
   rlStatusRow(v, acc);
   rlPanel();
 
-  snprintf(key, sizeof key, "%s|%s|%u", num, unit, (unsigned)red);
-  if (chg(4, key)) rlSpeed(num, unit, red);
+  snprintf(key, sizeof key, "%s|%s|%u|%u", num, unit, (unsigned)cSpeed, (unsigned)txt);
+  if (chg(4, key)) rlSpeed(num, unit, cSpeed, txt);
 
   // frequency box: 34.700 over GHz, or LASER
   char f[24] = "";
   if (a.hasFreq) snprintf(f, sizeof f, "%.3f", a.freqGhz);
   else if (bg == r8::BG_LASER) strcpy(f, "LASER");
-  snprintf(key, sizeof key, "%s|%u|%u", f, (unsigned)txt, (unsigned)red);
-  if (chg(5, key)) rlNumber(f, a.hasFreq ? "GHz" : "", txt, lockedOut ? RGB(45, 45, 45) : muted ? dim565(RL_DKRED, 60) : RL_DKRED);
+  snprintf(key, sizeof key, "%s|%u|%u", f, (unsigned)txt, (unsigned)cFreq);
+  if (chg(5, key)) rlNumber(f, a.hasFreq ? "GHz" : "", txt, cFreq);
 
   // band badge: Ka / K / X / L (laser) / POP / MR
   std::string bn = r8::prettyBand(a.band);
@@ -228,11 +236,11 @@ static void redlineAlert(const View& v, const Snap& s) {
   else if (bg == r8::BG_GATSO) bn = "CAM";
   else if (bn == "K POP" || bn == "Ka POP") bn = "POP";
   else if (bn.size() > 3) bn = bn.substr(0, 3);
-  snprintf(key, sizeof key, "%s|%u", bn.c_str(), (unsigned)red);
-  if (chg(3, key)) rlBadge(bn.c_str(), red, txt);
+  snprintf(key, sizeof key, "%s|%u|%u", bn.c_str(), (unsigned)cBadge, (unsigned)txt);
+  if (chg(3, key)) rlBadge(bn.c_str(), cBadge, txt);
 
-  snprintf(key, sizeof key, "%d|%u", a.strength, (unsigned)red);
-  if (chg(6, key)) rlBars(a.strength, red);
+  snprintf(key, sizeof key, "%d|%u", a.strength, (unsigned)cMeter);
+  if (chg(6, key)) rlBars(a.strength, cMeter, rlOff(4));
 
   // status line: laser gun, mute state, more alerts
   static const char* const guns[20] = {"Generic laser", "LTI 20/20", "Stalker", "RIEGL", "Laser Ally", "Kustom", "Atlanta",
