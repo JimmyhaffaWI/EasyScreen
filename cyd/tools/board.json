@@ -79,6 +79,13 @@
    ],
    "real": "cyd_valentine/dist/cyd_valentine-full-0x0.bin",
    "demo": "cyd_valentine/dist/cyd_valentine_demo-full-0x0.bin"
+  },
+  {
+   "name": "Redline",
+   "by": "Jimmyhaffa",
+   "desc": "A centre band badge, a signal bar, and four corner lights that light up for a directional threat, modelled on the layout of a visor-mount Escort-style detector. Works with any detector.",
+   "real": "cyd_redline/dist/cyd_redline-full-0x0.bin",
+   "demo": "cyd_redline/dist/cyd_redline_demo-full-0x0.bin"
   }
  ]
 }

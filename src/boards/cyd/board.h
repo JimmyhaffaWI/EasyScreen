@@ -4,6 +4,9 @@
 #if CYD_VALENTINE
 #define BOARD_NAME "cyd_valentine"              // own Wi-Fi update folder (cyd_valentine/dist/): a Valentine-look display never pulls another look's image
 #define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Valentine One theme"
+#elif CYD_REDLINE
+#define BOARD_NAME "cyd_redline"                // own Wi-Fi update folder (cyd_redline/dist/): a Redline-look display never pulls another look's image
+#define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Redline theme"
 #elif CYD_CLASSIC
 #define BOARD_NAME "cyd_classic"                // release file prefix and Wi-Fi update folder (cyd_classic/dist/): a Classic display never pulls the Vortex image
 #define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Classic theme"
