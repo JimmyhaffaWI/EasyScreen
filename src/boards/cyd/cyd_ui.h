@@ -19,11 +19,17 @@ static bool gInfoMatch = true;       // "ibmatch": the left box follows the dete
 #ifndef CYD_VALENTINE
 #define CYD_VALENTINE 0
 #endif
+#ifndef CYD_REDLINE
+#define CYD_REDLINE 0
+#endif
 // Valentine One look: its own colours ("v1col"): digits, band letters, signal bars, arrows, icons, frequency text. Index into V1_PAL.
 static uint8_t gV1Col[6] = {0, 0, 0, 0, 5, 7};
 static const uint8_t V1_DEF[6] = {0, 0, 0, 0, 5, 7};
 static const uint32_t V1_PAL[8] = {0xFF1E14, 0xFF8C00, 0xFFDC00, 0x2FD35A, 0x00D2E6, 0x1E78FF, 0xA35BFF, 0xFFFFFF};
 static const char* const V1_NAMES[8] = {"Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Violet", "White"};
+// Redline look: its own colours ("rlcol"): arrows, speed box, frequency box, band badge, signal meter, text. Index into V1_PAL.
+static uint8_t gRlCol[6] = {0, 0, 0, 0, 0, 7};
+static const uint8_t RL_DEF[6] = {0, 0, 0, 0, 0, 7};
 static bool v1Look() { return CYD_VALENTINE; }   // the Valentine look is the build you flashed (installer: Look > Valentine One); other builds never use it
 static bool gAlertBtns = true;       // "btns": MUTE / LOCK OUT buttons (and tap-to-mute) send commands to the detector
 
@@ -907,7 +913,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   char val[I_N][28];
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
-  snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : gColSrc ? "Display only" : "Match detector");
+  snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : gColSrc ? "Display only" : "Match detector");
   snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : infoName(gInfo));
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
@@ -1029,9 +1035,34 @@ static void v1ColorsPick(int i) {
   prefs.putBytes("v1col", gV1Col, 6); resetKeys();
 }
 #endif
+#if CYD_REDLINE
+static const char* const RL_PART[6] = {"Arrows", "Speed box", "Frequency box", "Band badge", "Signal meter", "Text"};
+static void rlColorsScreen(const r8::DetSettings& d) {
+  const uint16_t acc = u565(accentRGB(d));
+  char key[64]; snprintf(key, sizeof key, "rlcol|%d%d%d%d%d%d", gRlCol[0], gRlCol[1], gRlCol[2], gRlCol[3], gRlCol[4], gRlCol[5]);
+  if (!chg(0, key)) return;
+  tft.fillScreen(K_BLACK); pageTitle("REDLINE COLORS", acc); hitClear();
+  int x, y;
+  for (int i = 0; i < 6; i++) {
+    const uint32_t c = V1_PAL[gRlCol[i] & 7];
+    tileAt(i, 3, x, y); drawTile(x, y, TILE_W, TILE_H, RL_PART[i], V1_NAMES[gRlCol[i] & 7], acc, false, true, u565(c));
+    hitAdd(x, y, TILE_W, TILE_H, A_OPT, i);
+  }
+  tileAt(6, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "Reset", "Default colors", acc); hitAdd(x, y, TILE_W, TILE_H, A_OPT, 6);
+  tileAt(11, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "BACK", "", acc); hitAdd(x, y, TILE_W, TILE_H, A_BACK);
+}
+static void rlColorsPick(int i) {
+  if (i >= 0 && i < 6) gRlCol[i] = (uint8_t)((gRlCol[i] + 1) % 8);
+  else if (i == 6) memcpy(gRlCol, RL_DEF, 6);
+  prefs.putBytes("rlcol", gRlCol, 6); resetKeys();
+}
+#endif
 static void colorsScreen(const r8::DetSettings& d) {
 #if CYD_VALENTINE
   v1ColorsScreen(d); return;
+#endif
+#if CYD_REDLINE
+  rlColorsScreen(d); return;
 #endif
   const uint16_t acc = u565(accentRGB(d));
   char key[200]; int kl = snprintf(key, sizeof key, "col|%d|%d|%u|", gColSrc, gFrameCol, (unsigned)d.bgColor);
@@ -1060,6 +1091,9 @@ static void colorsScreen(const r8::DetSettings& d) {
 static void colorsPick(int i) {
 #if CYD_VALENTINE
   v1ColorsPick(i); return;
+#endif
+#if CYD_REDLINE
+  rlColorsPick(i); return;
 #endif
   const Snap s = snap();
   if (i == 0) { gColSrc = !gColSrc; savePrefs(); }
@@ -1551,6 +1585,7 @@ static void begin() {
   { int f = prefs.getUChar("frame", 5); gFrameCol = (f >= 0 && f < 8) ? f : 5; }
   gInfoMatch = prefs.getBool("ibmatch", true);
   { uint8_t t[6]; if (prefs.getBytes("v1col", t, 6) == 6) for (int i = 0; i < 6; i++) gV1Col[i] = t[i] & 7; }
+  { uint8_t t[6]; if (prefs.getBytes("rlcol", t, 6) == 6) for (int i = 0; i < 6; i++) gRlCol[i] = t[i] & 7; }
   gAlertBtns = prefs.getBool("btns", true);
   strlcpy(gUpLast, prefs.getString("updstep", "").c_str(), sizeof gUpLast);
   { const char* r = "power on"; switch (esp_reset_reason()) { case ESP_RST_SW: r = "software"; break; case ESP_RST_PANIC: r = "CRASH"; break; case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: r = "watchdog"; break;
