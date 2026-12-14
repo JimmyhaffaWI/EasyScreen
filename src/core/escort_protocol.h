@@ -6,7 +6,7 @@
 //     (credited in README); the code here is our own.
 //   - GATT service/characteristic ids (the uuid namespace below), the alert record layout, the family-byte behaviour and the
 //     Cobra findings: from https://github.com/vortexopenclaw/radar-detector-protocols, captured by passively observing the
-//     Bluetooth traffic of real detectors (not by decompiling the vendor's app or its firmware).
+//     Bluetooth traffic of real detectors.
 // NOT wired into any firmware build yet (DETECTOR_ESCORT stays 0). With the ids and the decoded alert layout below we know
 // WHERE to connect, WHAT to write/subscribe and how to read an alert; what remains before this can talk to a real detector
 // is (1) the withheld pre-login step on the Redline 360c and MAX 360c MKII (the MaxCam, Max 4 and both Cobra models log in
