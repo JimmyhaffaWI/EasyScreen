@@ -15,6 +15,9 @@ int main() {
     int n = 0, last = -1; eachSetting(r[0], [&](uint8_t s, uint8_t v) { n++; last = s * 256 + v; }); CHECK(n == 1 && last == 0x0105); }
   { Parser ps; auto r = feedAll(ps, {0xF5, 0x02, 0x99, 0x0B}); CHECK(r.size() == 1 && r[0].cmd == 0x99 && r[0].data[0] == 0x0B); }   // status example
   { Parser ps; auto r = feedAll(ps, {0xF5, 0x09, 0x95, 0x00, 'M', 'a', 'x', ' ', '3', '6', '0'}); int mk = -1; CHECK(r.size() == 1 && modelName(r[0], &mk) == "Max 360" && mk == 0); }
+  // a Cobra answers the same F5 95 reply with brand byte 0x0F; the model name decodes the same way
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x08, 0x95, 0x0F, 'R', 'A', 'D', '4', '8', '0'}); int mk = -1; CHECK(r.size() == 1 && modelName(r[0], &mk) == "RAD480" && mk == MK_COBRA); }
+  CHECK(!strcmp(makerName(MK_ESCORT), "Escort") && !strcmp(makerName(MK_COBRA), "Cobra") && !strcmp(makerName(MK_BELTRONICS), "Beltronics") && !strcmp(makerName(MK_CINCINNATI), "Cincinnati Microwaves") && !strcmp(makerName(0x7F), "Unknown"));
   // stream handling: junk before, two packets in one go, one split in two, a bad length, a bad command byte
   { Parser ps; auto r = feedAll(ps, {0x00, 0x7F, 0xF5, 2, 0x9E, 1, 0xF5, 2, 0x99, 0x03});
     CHECK(r.size() == 2 && r[0].cmd == 0x9E && r[1].cmd == 0x99); }

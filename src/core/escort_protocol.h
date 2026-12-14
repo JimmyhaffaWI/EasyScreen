@@ -39,12 +39,19 @@ enum : uint8_t { SOP = 0xF5 };
 // Only the radar path is listed: the app's camera, Wi-Fi, account, turn-by-turn and user-credential characteristics are
 // deliberately left out (a radar display has no business reading those, and we exclude them by policy).
 namespace uuid {
-// Escort / Beltronics (all Escort characteristics share the base b5e22dXX-31ee-42ab-be6a-9be0837aa344).
+// Escort / Beltronics (all Escort characteristics share the base b5e22dXX-31ee-42ab-be6a-9be0837aa344). The app's own code
+// (its E1 method) writes to ESCORT_LIVE_TX and subscribes to the radar RX, so TX = write, RX = notify as named -- that is
+// the app's direction, still to be confirmed on hardware. A detector reports its brand (Escort / Beltronics / Cincinnati /
+// Cobra) inside the F5 protocol once connected (see Maker below), so a Cobra, Beltronics or Cincinnati unit that exposes
+// this Escort service speaks the very same F5 framing, login and commands -- only the brand byte differs.
 static const char* const ESCORT_SERVICE  = "b5e22de9-31ee-42ab-be6a-9be0837aa344";
 static const char* const ESCORT_LIVE_TX  = "b5e22dea-31ee-42ab-be6a-9be0837aa344";   // app -> detector (write): send F5 requests here
 static const char* const ESCORT_LIVE_RX  = "b5e22deb-31ee-42ab-be6a-9be0837aa344";   // detector -> app (notify): subscribe for F5 replies
-// Cobra iRadar: its own service. The app matches on this id for Cobra models; its characteristics are not recovered yet,
-// so there is nothing to read from a Cobra beyond the standard Device Information service below.
+// Cobra iRadar: Cobra's own, separate service, used by the older iRadar models. The app matches on this id to recognise a
+// Cobra, but its characteristics were NOT recovered from the app (unlike Escort's), so a detector that exposes only this
+// service cannot be read yet -- its TX / RX characteristic ids need a capture from a real Cobra. Newer Cobra models (the
+// RAD 4xx / 7xx i series) are built on the Escort platform and are expected to expose ESCORT_SERVICE above and report brand
+// 0x0F in the F5 reply, in which case the Escort characteristics and all of this code apply unchanged -- unconfirmed.
 static const char* const COBRA_IRADAR_SERVICE = "2a668fa4-2902-4468-8568-3ebe69a930a0";
 // Standard Device Information (model, serial, firmware, maker) -- same service every detector exposes.
 static const uint16_t DEVICE_INFO_SERVICE = 0x180A;
@@ -70,6 +77,14 @@ enum : uint8_t {
 enum : uint8_t { ST_SENSITIVITY = 0x01, ST_BRIGHTNESS = 0x02, ST_PILOT = 0x04, ST_METER = 0x06, ST_MUTE = 0x07, ST_UNITS = 0x0E, ST_COLOR = 0x16, ST_ARROW_MODE = 0x1B };
 static const char* const SENSITIVITY_NAMES[6] = {"Auto", "AutoNoX", "City", "CityLoX", "CityNoX", "Highway"};
 static const char* const COLOR_NAMES[5] = {"Amber", "Red", "Green", "Blue", "Copper"};
+
+// Brand (maker) byte, the first data byte of the F5 95 model-info reply. These are the Drive Smarter app's own brand codes
+// (its ProtocolDeviceType table): one shared F5 protocol, the brand is just a field. So Beltronics, Cincinnati Microwaves
+// and Cobra are the same protocol as Escort; this is what lets one code path serve all four.
+enum : uint8_t { MK_ESCORT = 0x00, MK_BELTRONICS = 0x05, MK_CINCINNATI = 0x0A, MK_COBRA = 0x0F };
+inline const char* makerName(uint8_t m) {
+  switch (m) { case MK_ESCORT: return "Escort"; case MK_BELTRONICS: return "Beltronics"; case MK_CINCINNATI: return "Cincinnati Microwaves"; case MK_COBRA: return "Cobra"; default: return "Unknown"; }
+}
 
 // ---------------------------------------------------------------- packets
 struct Packet {
@@ -182,9 +197,10 @@ class Login {
 };
 
 // ---------------------------------------------------------------- reading replies
-// Alert replies carry several records (4 bytes each in RS_ALERTS, 5 bytes each, with front and rear, in RS_ALERTS_FR).
-// What the bytes in a record mean (band, frequency, strength, direction) is not published yet: it needs a capture from a
-// detector, so for now they are handed back as they are.
+// Alert replies carry several records (4 bytes each in RS_ALERTS, 5 bytes each, with front and rear, in RS_ALERTS_FR). The
+// 5-byte extended-record size is corroborated by the app (F5 A9, record_bytes 5). What the bytes in a record mean (band,
+// frequency, strength, direction) is still not resolved -- the app's own notes mark the per-model format unverified -- so
+// for now they are handed back as they are, pending a capture from a real detector.
 struct AlertRaw { uint8_t b[5]; uint8_t n; };
 inline std::vector<AlertRaw> alertRecords(const Packet& p) {
   std::vector<AlertRaw> out;
@@ -198,7 +214,9 @@ template <class F> inline void eachSetting(const Packet& p, F f) {
   if (p.cmd != RS_SETTINGS) return;
   for (size_t i = 0; i + 2 <= p.data.size(); i += 2) f(p.data[i], p.data[i + 1]);
 }
-// Model info reply: first data byte = maker (0 Escort, 1 Beltronics, 2 Cincinnati Microwave), the rest is the name in ASCII.
+// Model info reply (F5 95): first data byte = brand/maker (see MK_* and makerName), the rest is the model name in ASCII
+// (the app reads the name from offset 2 of the packet, i.e. the byte after the brand). Pass maker to learn the brand; a
+// Cobra answers here with MK_COBRA (0x0F), which is how one code path tells the four brands apart.
 inline std::string modelName(const Packet& p, int* maker = nullptr) {
   if (p.cmd != RS_MODEL_INFO || p.data.empty()) return "";
   if (maker) *maker = p.data[0];
