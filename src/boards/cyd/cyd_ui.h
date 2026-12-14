@@ -27,7 +27,7 @@ static uint8_t gV1Col[6] = {0, 0, 0, 0, 5, 7};
 static const uint8_t V1_DEF[6] = {0, 0, 0, 0, 5, 7};
 static const uint32_t V1_PAL[8] = {0xFF1E14, 0xFF8C00, 0xFFDC00, 0x2FD35A, 0x00D2E6, 0x1E78FF, 0xA35BFF, 0xFFFFFF};
 static const char* const V1_NAMES[8] = {"Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Violet", "White"};
-// Redline look: its own colours ("rlcol"): arrows, speed box, frequency box, band badge, signal meter, text. Index into V1_PAL.
+// Redline look: its own colours ("rlcol"): arrows, info box, frequency box, band badge, signal meter, text. Index into V1_PAL.
 static uint8_t gRlCol[6] = {0, 0, 0, 0, 0, 7};
 static const uint8_t RL_DEF[6] = {0, 0, 0, 0, 0, 7};
 static bool v1Look() { return CYD_VALENTINE; }   // the Valentine look is the build you flashed (installer: Look > Valentine One); other builds never use it
@@ -1036,7 +1036,7 @@ static void v1ColorsPick(int i) {
 }
 #endif
 #if CYD_REDLINE
-static const char* const RL_PART[6] = {"Arrows", "Speed box", "Frequency box", "Band badge", "Signal meter", "Text"};
+static const char* const RL_PART[6] = {"Arrows", "Info box", "Frequency box", "Band badge", "Signal meter", "Text"};
 static void rlColorsScreen(const r8::DetSettings& d) {
   const uint16_t acc = u565(accentRGB(d));
   char key[64]; snprintf(key, sizeof key, "rlcol|%d%d%d%d%d%d", gRlCol[0], gRlCol[1], gRlCol[2], gRlCol[3], gRlCol[4], gRlCol[5]);

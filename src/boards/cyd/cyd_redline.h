@@ -16,7 +16,7 @@
 #pragma once
 
 // Colours: each part has its own, picked in Menu > Colors (gRlCol, "rlcol", index into V1_PAL; default red, white text).
-// 0 arrows, 1 speed box, 2 frequency box (drawn as a dark shade of the colour), 3 band badge, 4 signal meter, 5 text.
+// 0 arrows, 1 info box, 2 frequency box (drawn as a dark shade of the colour), 3 band badge, 4 signal meter, 5 text.
 static uint16_t rlC(int part) { return u565(V1_PAL[gRlCol[part] & 7]); }
 static uint16_t rlOff(int part) { return dim565(rlC(part), 20); }       // an unlit arrow / meter bar / idle badge
 static uint16_t rlDk(int part) { return dim565(rlC(part), 39); }        // the frequency box fill
@@ -87,11 +87,75 @@ static void rlPanel() {
   tft.fillRect(RL_PX, RL_PY, RL_PW, RL_PH, K_BLACK);
   ck[3][0] = ck[4][0] = ck[5][0] = ck[6][0] = 0;          // everything inside repaints over the fresh panel
 }
-static void rlSpeed(const char* num, const char* unit, uint16_t fill, uint16_t txt) {
-  tft.fillRoundRect(RL_SX, RL_BY, RL_SW, RL_BH, 8, fill);
+// The info box (left square): what Menu > Info Box picks, like the other looks: the detector's own left-display setting
+// (speed, speed + compass, compass, voltage, altitude) or, chosen on the display, speed / voltage / compass / a logo or
+// car brand. Numbers sit on the box colour; a logo sits on black (scaled down to fit the square when it is bigger).
+static void rlLogo(int which, int x0, int y0, int bw, int bh) {
+  const uint16_t* data = nullptr; int w = 0, h = 0;
+#ifdef HAVE_BRANDS
+  if (which >= IB_N && which - IB_N < NBRANDS) { const BrandImg& b = BRANDS[which - IB_N]; data = b.data; w = b.w; h = b.h; }
+#endif
+#ifdef HAVE_LOGO1
+  if (which == IB_LOGO1) { data = LOGO1_DATA; w = LOGO1_W; h = LOGO1_H; }
+#endif
+#ifdef HAVE_LOGO2
+  if (which == IB_LOGO2) { data = LOGO2_DATA; w = LOGO2_W; h = LOGO2_H; }
+#endif
+  if (!data || w <= 0 || h <= 0) { drawT("--", x0 + bw / 2, y0 + bh / 2, MC_DATUM, K_GREY, FB18); return; }
+  int dw = w, dh = h;                                           // fit inside the box, keeping the shape
+  if (dw > bw || dh > bh) { if (w * bh > h * bw) { dw = bw; dh = h * bw / w; } else { dh = bh; dw = w * bh / h; } }
+  if (dw < 1) dw = 1;
+  if (dh < 1) dh = 1;
+  const int x = x0 + (bw - dw) / 2, y = y0 + (bh - dh) / 2;
+  static uint16_t row[96];
+  if (dw > 96) return;
+  tft.setSwapBytes(true);
+  for (int r = 0; r < dh; r++) {                                 // nearest-neighbour scaling, one row at a time
+    const uint16_t* src = data + (r * h / dh) * w;
+    for (int c = 0; c < dw; c++) row[c] = src[c * w / dw];
+#ifndef NO_TEXT_SPRITE
+    if (gInStrip) gStrip.pushImage(x, y + r, dw, 1, row); else
+#endif
+    tft.pushImage(x, y + r, dw, 1, row);
+  }
+  tft.setSwapBytes(false);
+}
+static void rlInfoBox(const View& v, const Snap& s, uint16_t fill, uint16_t txt) {
+  const r8::DetSettings& d = s.det;
+  const r8::Telemetry& t = s.tel;
+  const bool data = v.connected && v.mode != M_NODATA && v.mode != M_SEARCH;
+  int left = gInfoMatch ? d.leftDisplay : -1;
+  bool logo = false;
+  if (!gInfoMatch) {
+    if (gInfo >= IB_LOGO1) logo = true;
+    else if (gInfo == IB_COMPASS) left = r8::LD_COMPASS;
+    else if (gInfo == IB_VOLT) left = r8::LD_VOLTAGE;
+    else left = r8::LD_SPEED;
+  }
+  const bool kmh = d.kmh;
+  char big[16] = "--", top[8] = "", unit[12] = "";
+  switch (left) {
+    case r8::LD_COMPASS: strlcpy(big, data && t.hasHeading ? t.heading.c_str() : "--", sizeof big); strcpy(unit, "HEADING"); break;
+    case r8::LD_VOLTAGE: if (data && t.hasVoltage) snprintf(big, sizeof big, "%.1f", t.voltage); strcpy(unit, "VOLTS"); break;
+    case r8::LD_ALTITUDE:
+      if (data && t.hasAltitude) snprintf(big, sizeof big, "%d", kmh ? (int)lroundf(t.altitude * 0.3048f) : t.altitude);
+      strcpy(unit, kmh ? "M" : "FT"); break;
+    default:
+      if (data && t.hasSpeed) snprintf(big, sizeof big, "%d", kmh ? (int)lroundf(t.speed * 1.609344f) : t.speed);
+      strcpy(unit, kmh ? "KM/H" : "MPH");
+      if (left == r8::LD_SPEED_COMPASS) strlcpy(top, data && t.hasHeading ? t.heading.c_str() : "--", sizeof top);
+  }
+  char key[80];
+  snprintf(key, sizeof key, "%d|%d|%s|%s|%s|%u|%u", (int)logo, logo ? gInfo : left, big, top, unit, (unsigned)fill, (unsigned)txt);
+  if (!chg(4, key)) return;
+  if (logo) { tft.fillRect(RL_SX, RL_BY, RL_SW, RL_BH, K_BLACK); rlLogo(gInfo, RL_SX, RL_BY, RL_SW, RL_BH); return; }
+  tft.fillRoundRect(RL_SX, RL_BY, RL_SW, RL_BH, 6, fill);
   static const Fnt* const N[] = {&FB24, &FB18, &FB12};
-  textBox(RL_SX + 3, RL_BY + 6, RL_SW - 6, 44, num, txt, N, 3, MC_DATUM, fill);
-  textBox(RL_SX + 3, RL_BY + 52, RL_SW - 6, 20, unit, txt, L_TINY, 3, MC_DATUM, fill);
+  if (top[0]) {                                                  // speed with the heading over it
+    textBox(RL_SX + 3, RL_BY + 3, RL_SW - 6, 18, top, txt, L_TINY, 3, MC_DATUM, fill);
+    textBox(RL_SX + 3, RL_BY + 20, RL_SW - 6, 38, big, txt, N, 3, MC_DATUM, fill);
+  } else textBox(RL_SX + 3, RL_BY + 6, RL_SW - 6, 44, big, txt, N, 3, MC_DATUM, fill);
+  textBox(RL_SX + 3, RL_BY + 56, RL_SW - 6, 20, unit, txt, L_TINY, 3, MC_DATUM, fill);
 }
 static void rlNumber(const char* s, const char* unit, uint16_t col, uint16_t fill) {
   tft.fillRoundRect(RL_NX, RL_BY, RL_NW, RL_BH, 8, fill);
@@ -134,10 +198,6 @@ static void rlButtons(bool on, bool lock, const char* muteTxt, const char* lockT
   if (lock) { drawBtn(320 - 2 - RL_BTW, RL_BTY, RL_BTW, RL_BTH, lockTxt, acc, false, true); hitAdd(320 - 2 - RL_BTW, RL_BTY, RL_BTW, RL_BTH, A_LOCK); }
 }
 
-static void rlSpeedOf(const View& v, const r8::DetSettings& d, char* num, char* unit) {
-  if (v.connected && v.hasSpeed) snprintf(num, 8, "%d", d.kmh ? (int)lroundf(v.speed * 1.609344f) : v.speed); else strcpy(num, "--");
-  strcpy(unit, d.kmh ? "KM/H" : "MPH");
-}
 
 // ------------------------------------------------------------------ idle
 static void redlineIdle(const View& v, const Snap& s) {
@@ -151,9 +211,7 @@ static void redlineIdle(const View& v, const Snap& s) {
   if (chg(7, "idle")) rlButtons(false, false, "", "", acc, false);
   rlPanel();
 
-  char num[8], unit[8]; rlSpeedOf(v, d, num, unit);
-  snprintf(key, sizeof key, "%s|%s", num, unit);
-  if (chg(4, key)) rlSpeed(num, unit, rlC(1), rlC(5));
+  rlInfoBox(v, s, rlC(1), rlC(5));
 
   // frequency box: the detector's sensitivity mode word while linked, else blank
   char mode[16] = "";
@@ -179,15 +237,13 @@ static void redlineAlert(const View& v, const Snap& s) {
   const uint16_t acc = u565(accentRGB(d));
   if (gAlertBtns != btnsOn) { btnsOn = gAlertBtns; ck[7][0] = 0; }
   char key[96];
-  char num[8], unit[8]; rlSpeedOf(v, d, num, unit);
 
   if (v.mode == M_CAM) {
     snprintf(key, sizeof key, "N|%d", (int)rlHasArrows());
     if (chg(2, key)) rlArrows('N', rlHasArrows(), rlC(0));
     rlStatusRow(v, acc);
     rlPanel();
-    snprintf(key, sizeof key, "%s|%s", num, unit);
-    if (chg(4, key)) rlSpeed(num, unit, rlC(1), rlC(5));
+    rlInfoBox(v, s, rlC(1), rlC(5));
     char b[16] = "";
     if (v.camDist >= 0) snprintf(b, sizeof b, "%d", v.camDist);
     snprintf(key, sizeof key, "c%s", b);
@@ -222,8 +278,7 @@ static void redlineAlert(const View& v, const Snap& s) {
   rlStatusRow(v, acc);
   rlPanel();
 
-  snprintf(key, sizeof key, "%s|%s|%u|%u", num, unit, (unsigned)cSpeed, (unsigned)txt);
-  if (chg(4, key)) rlSpeed(num, unit, cSpeed, txt);
+  rlInfoBox(v, s, cSpeed, txt);
 
   // frequency box: 34.700 over GHz, or LASER
   char f[24] = "";
