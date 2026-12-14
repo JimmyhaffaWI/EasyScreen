@@ -362,8 +362,8 @@ const isReady = (brand, m, r) => !!r;
 const isUntested = (brand, u) => !!u && !(brand === "Valentine One" && board === "t4s3");
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],
-  "Escort": [["MAX 360c MKII"], ["MAX 360 MKII"], ["MAX 360c"], ["MAXCam 360c"], ["Redline Ci 360c"], ["Redline 360c"], ["Redline EX"], ["MAX 4"], ["MAX 3"]],
-  "Cobra": [["RAD 700i"], ["RAD 490i"], ["RAD 480i"], ["DualPro 360"]],
+  "Escort": [["MAXCam 360c", true, "CYD and T4-S3 · please report what you see", true], ["MAX 4", true, "CYD and T4-S3 · please report what you see", true], ["MAX 360c MKII", false, "needs an extra login step, not supported yet"], ["Redline 360c", false, "needs an extra login step, not supported yet"], ["MAX 360 MKII"], ["MAX 360c"], ["Redline Ci 360c"], ["Redline EX"], ["MAX 3"]],
+  "Cobra": [["RAD 700i", true, "CYD and T4-S3 · please report what you see", true], ["RAD 490i", true, "CYD and T4-S3 · please report what you see", true], ["RAD 480i"], ["DualPro 360"]],
   "Valentine One": [["V1 Gen2", true, "LilyGO T4-S3: alerts and mute tested · CYD: early support, untested · built-in Bluetooth, no adapter needed", true]],
   "Radenso": [["DS1", true, "LilyGO T4-S3 and CYD · mute and lock-out work; DS1 settings are read-only for now"]],
 };
