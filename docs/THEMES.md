@@ -64,6 +64,7 @@ The CYD (ESP32-2432S028R, 320 x 240) has several looks in the installer (Look, i
 | Classic | Jimmyhaffa | `cyd_classic`, `cyd_classic_demo` | `src/boards/cyd/cyd_classic.h` (flag `-DCYD_CLASSIC=1`): the original idle and alert screens, drawn with TFT_eSPI Fonts 2, 4 and 6 |
 | Vortex | Vortex Radar | `cyd`, `cyd_demo` | `src/boards/cyd/cyd_ui.h`, drawn directly with TFT_eSPI (FreeSans Bold) |
 | Valentine One | Jimmyhaffa | `cyd_valentine`, `cyd_valentine_demo` | `src/boards/cyd/cyd_ui.h` (flag `-DCYD_VALENTINE=1`): modelled on a Valentine One Gen2 front panel, for any detector. Its Wi-Fi update uses `cyd_valentine/dist/` |
+| Scope | Jimmyhaffa | `cyd_scope`, `cyd_scope_demo` | `src/boards/cyd/cyd_scope.h` (flag `-DCYD_SCOPE=1`): the detector drawn as a radar scope, for any detector. Its Wi-Fi update uses `cyd_scope/dist/` |
 
 Classic is the look of the very first firmware: black screen, a rounded speed box on the left (framed in the detector's own color),
 the direction arrow, the band name, the big frequency with "GHz" under it, 8 slanted signal segments, a divider and a status strip
@@ -94,3 +95,35 @@ width rules as `drawString()`. Run `pio run -e cyd_demo` once first (it fetches 
 For the Classic screens the run also checks the gaps on the rendered pixels (`gapcheck.py`): the fake display records what every
 pixel is (text, shape, outline), and the check fails if a text comes within 3 px of a signal segment, arrow, frame, button outline
 or another text, or is drawn over / under one. Current gaps: 8 px text to shape, 6 px text to text.
+
+## Scope theme (CYD)
+
+The detector drawn as a radar scope (a PPI, like an air-traffic or sonar screen): a round scope with a turning sweep and your
+car in the middle. Every alert is a blip. **Where** the blip sits around the car is the direction the detector reports (front
+is up; Side lights both sides), **how close** it is to the car is the signal strength (strength 8 sits next to the car,
+strength 1 near the rim) and its **colour** is the band: amber for X, K, MRCD and cameras, red for Ka and laser. Laser
+stops the sweep and turns the rim red. A muted alert dims, a locked-out one turns grey.
+
+Around the scope: speed (top left), MUTED / LOCKED (top right), the menu button (bottom left; the whole corner is the touch
+area). The panel on the right has the compass heading, the main alert's band, frequency and signal bars, the next alert
+(`+K 24.150`) or the count of the others, and one button: LOCK OUT / UNLOCK where the detector can lock the alert out, else
+MUTE / UNMUTE. Tapping the scope during an alert mutes or unmutes (Alert Buttons on). Idle shows READY, the voltage, the
+sensitivity mode and the phone.
+
+Menu > Color Settings (and Info Box) opens **Scope settings**: phosphor colour (Green, Cyan, White, Night: a dim green for
+driving after dark), Speed on / off and Compass on / off. The band colours stay fixed so the band is never hidden. The menus
+take the phosphor colour. The R8W sends its heading as a compass point (N, NE, ...), not degrees.
+
+Text is Share Tech Mono (SIL Open Font License 1.1), made into GFX fonts with `tools/make_gfxfont.py` at 7, 12 and 16 pt
+(`src/boards/cyd/ShareTechMono*pt7b.h`). The sweep only redraws a few lines each step (every 50 ms), so it costs little.
+
+| | |
+|---|---|
+| ![Scope idle](images/cyd-scope-theme/idle.png) | ![Scope Ka with two more alerts](images/cyd-scope-theme/ka-multi-alert.png) |
+| Idle: sweep, speed, heading, READY, voltage, mode and phone. | Ka ahead, K behind, X to the side: three blips. |
+| ![Scope laser](images/cyd-scope-theme/laser.png) | ![Scope muted](images/cyd-scope-theme/muted.png) |
+| Laser: red rim, no sweep, the gun named. | Muted K: dimmed, MUTED in the corner. |
+| ![Scope settings](images/cyd-scope-theme/settings.png) | ![Cyan phosphor](images/cyd-scope-theme/phosphor-cyan.png) |
+| Scope settings. | Cyan phosphor. |
+
+Rendered with `test/cyd_classic_sim/build.sh scope`.

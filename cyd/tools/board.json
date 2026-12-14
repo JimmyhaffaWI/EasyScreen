@@ -104,6 +104,31 @@
      "Locked out"
     ]
    ]
+  },
+  {
+   "name": "Scope",
+   "by": "Jimmyhaffa",
+   "desc": "The detector drawn as a radar scope: a turning sweep with your car in the middle, every alert a blip. Direction is where the blip sits, signal strength is how close it is to your car, colour is the band (amber K / X, red Ka / laser). Compass, speed and four phosphor colours (green, cyan, white, night). Works with any detector.",
+   "real": "cyd_scope/dist/cyd_scope-full-0x0.bin",
+   "demo": "cyd_scope/dist/cyd_scope_demo-full-0x0.bin",
+   "shots": [
+    [
+     "docs/images/cyd-scope-theme/idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/cyd-scope-theme/ka-multi-alert.png",
+     "Ka, three alerts"
+    ],
+    [
+     "docs/images/cyd-scope-theme/laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/cyd-scope-theme/locked-out.png",
+     "Locked out"
+    ]
+   ]
   }
  ]
 }
