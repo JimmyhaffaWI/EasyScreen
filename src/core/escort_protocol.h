@@ -47,11 +47,12 @@ namespace uuid {
 static const char* const ESCORT_SERVICE  = "b5e22de9-31ee-42ab-be6a-9be0837aa344";
 static const char* const ESCORT_LIVE_TX  = "b5e22dea-31ee-42ab-be6a-9be0837aa344";   // app -> detector (write): send F5 requests here
 static const char* const ESCORT_LIVE_RX  = "b5e22deb-31ee-42ab-be6a-9be0837aa344";   // detector -> app (notify): subscribe for F5 replies
-// Cobra iRadar: Cobra's own, separate service, used by the older iRadar models. The app matches on this id to recognise a
-// Cobra, but its characteristics were NOT recovered from the app (unlike Escort's), so a detector that exposes only this
-// service cannot be read yet -- its TX / RX characteristic ids need a capture from a real Cobra. Newer Cobra models (the
-// RAD 4xx / 7xx i series) are built on the Escort platform and are expected to expose ESCORT_SERVICE above and report brand
-// 0x0F in the F5 reply, in which case the Escort characteristics and all of this code apply unchanged -- unconfirmed.
+// Cobra's own service id. Verified on a Cobra RAD 490i: it advertises THIS service, but inside it the characteristics are
+// the same Escort ids as above -- ESCORT_LIVE_TX (b5e22dea, write) and ESCORT_LIVE_RX (b5e22deb, notify), each with a 2901
+// user-description descriptor. So a Cobra speaks the identical F5 protocol on the identical characteristics; only the
+// service id differs, and the F5 95 family byte does not mark it as Cobra (RAD 490i sends 0x00, RAD 700i sends 0x03). Note:
+// the Escort M2 dash cam also advertises this service id but is NOT a detector (no b5e22dea/b5e22deb pair after connecting);
+// filter it out by the name "M2", or by requiring the TX/RX pair to be present.
 static const char* const COBRA_IRADAR_SERVICE = "2a668fa4-2902-4468-8568-3ebe69a930a0";
 // Standard Device Information (model, serial, firmware, maker) -- same service every detector exposes.
 static const uint16_t DEVICE_INFO_SERVICE = 0x180A;
@@ -78,13 +79,16 @@ enum : uint8_t { ST_SENSITIVITY = 0x01, ST_BRIGHTNESS = 0x02, ST_PILOT = 0x04, S
 static const char* const SENSITIVITY_NAMES[6] = {"Auto", "AutoNoX", "City", "CityLoX", "CityNoX", "Highway"};
 static const char* const COLOR_NAMES[5] = {"Amber", "Red", "Green", "Blue", "Copper"};
 
-// Brand (maker) byte, the first data byte of the F5 95 model-info reply. These are the Drive Smarter app's own brand codes
-// (its ProtocolDeviceType table): one shared F5 protocol, the brand is just a field. So Beltronics, Cincinnati Microwaves
-// and Cobra are the same protocol as Escort; this is what lets one code path serve all four.
-enum : uint8_t { MK_ESCORT = 0x00, MK_BELTRONICS = 0x05, MK_CINCINNATI = 0x0A, MK_COBRA = 0x0F };
-inline const char* makerName(uint8_t m) {
-  switch (m) { case MK_ESCORT: return "Escort"; case MK_BELTRONICS: return "Beltronics"; case MK_CINCINNATI: return "Cincinnati Microwaves"; case MK_COBRA: return "Cobra"; default: return "Unknown"; }
+// Band codes, from the band byte of an alert record: (r2 & 0x1F) >> 2. Verified on real detectors for K, Ka and laser;
+// the rest (X, Ku, POP, Strelka) are inferred. Photo-radar variants (band byte bit 6 set) are a second table, not seen on
+// a real signal, so not decoded here.
+enum : uint8_t { BAND_X = 0, BAND_KU = 1, BAND_K = 2, BAND_KA = 4, BAND_POP = 5, BAND_LASER = 6, BAND_STRELKA = 7, BAND_NONE = 0xFF };
+inline const char* bandName(uint8_t b) {
+  switch (b) { case BAND_X: return "X"; case BAND_KU: return "Ku"; case BAND_K: return "K"; case BAND_KA: return "Ka";
+    case BAND_POP: return "POP"; case BAND_LASER: return "Laser"; case BAND_STRELKA: return "Strelka"; default: return "?"; }
 }
+// Alert direction, from the arrow bits of a long-form (A9) record. Short-form (82) records and no-arrow models have none.
+enum : uint8_t { DIR_NONE = 0, DIR_FRONT = 1, DIR_REAR = 2, DIR_SIDE = 3 };
 
 // ---------------------------------------------------------------- packets
 struct Packet {
@@ -197,10 +201,10 @@ class Login {
 };
 
 // ---------------------------------------------------------------- reading replies
-// Alert replies carry several records (4 bytes each in RS_ALERTS, 5 bytes each, with front and rear, in RS_ALERTS_FR). The
-// 5-byte extended-record size is corroborated by the app (F5 A9, record_bytes 5). What the bytes in a record mean (band,
-// frequency, strength, direction) is still not resolved -- the app's own notes mark the per-model format unverified -- so
-// for now they are handed back as they are, pending a capture from a real detector.
+// Alert replies carry several records: 4 bytes each in RS_ALERTS (82, "short form"), 5 bytes each in RS_ALERTS_FR (A9,
+// "long form", with front and rear strength). An empty one (F5 01 82 / F5 01 A9) is the all-clear. Which form a model
+// uses is fixed per model. The record layout below is verified on real detectors (Redline, MAX 360c MKII, MaxCam, Max 4,
+// Cobra RAD 700i/490i) per vortexopenclaw/radar-detector-protocols.
 struct AlertRaw { uint8_t b[5]; uint8_t n; };
 inline std::vector<AlertRaw> alertRecords(const Packet& p) {
   std::vector<AlertRaw> out;
@@ -209,17 +213,64 @@ inline std::vector<AlertRaw> alertRecords(const Packet& p) {
   for (size_t i = 0; i + sz <= p.data.size(); i += sz) { AlertRaw a{}; a.n = (uint8_t)sz; memcpy(a.b, &p.data[i], sz); out.push_back(a); }
   return out;
 }
+// Is this reply an alert list (either form)? True even for the empty all-clear.
+inline bool isAlertReply(const Packet& p) { return p.cmd == RS_ALERTS || p.cmd == RS_ALERTS_FR; }
+inline bool isAllClear(const Packet& p) { return isAlertReply(p) && p.data.empty(); }
+
+// A decoded alert record.
+struct Alert {
+  uint8_t band;       // BAND_* (BAND_NONE if the record is too short)
+  uint16_t freqMHz;   // radar frequency in MHz (0 for laser)
+  uint16_t laserField;// laser only: the raw r0/r1 field. On a Cobra this is the gun's pulse rate in pps; on an Escort it is
+                      // a type/flag field (meaning open), NOT a pulse rate. 0 for a radar alert.
+  uint8_t strength;   // 0..31 short form; the larger of front/rear for the long form (rear can exceed 31)
+  uint8_t frontStr;   // long form only: front-antenna strength (r3 & 0x1F); 0 otherwise
+  uint8_t rearStr;    // long form only: rear-antenna strength (r4); 0 otherwise
+  uint8_t dir;        // DIR_* (long form arrow; DIR_NONE for short form / no-arrow models)
+  bool suppressed;    // band-byte bit 5 clear: the detector is muting/locking this one out (seen on Cobra; Escort keeps it set)
+  bool longForm;      // true for an A9 record, false for an 82 record
+};
+// Frequency / pulse-rate packing: one value as 2 + 7 + 7 bits across r2(low 2)/r1/r0. Verified.
+inline uint16_t escFreq(uint8_t r0, uint8_t r1, uint8_t r2) { return (uint16_t)(((r2 & 0x03) << 14) | ((r1 & 0x7F) << 7) | (r0 & 0x7F)); }
+inline Alert decodeAlert(const AlertRaw& r) {
+  Alert a{}; a.band = BAND_NONE;
+  if (r.n < 4) return a;
+  const uint8_t r0 = r.b[0], r1 = r.b[1], r2 = r.b[2], r3 = r.b[3];
+  a.longForm = r.n >= 5;
+  a.band = (uint8_t)((r2 & 0x1F) >> 2);
+  a.suppressed = !(r2 & 0x20);
+  if (a.band == BAND_LASER) a.laserField = (uint16_t)(((r1 & 0x7F) << 7) | (r0 & 0x7F));   // Cobra: pps; Escort: 00 00 or a type field
+  else a.freqMHz = escFreq(r0, r1, r2);
+  if (a.longForm) {
+    const uint8_t r4 = r.b[4];
+    a.dir = (uint8_t)((r3 >> 5) & 0x03);
+    a.frontStr = (uint8_t)(r3 & 0x1F);
+    a.rearStr = r4;
+    a.strength = a.frontStr > a.rearStr ? a.frontStr : a.rearStr;
+  } else {
+    a.dir = DIR_NONE;
+    a.strength = (uint8_t)(r3 & 0x1F);
+  }
+  return a;
+}
+// Decode every record in an alert reply (empty for the all-clear or a non-alert packet).
+inline std::vector<Alert> alerts(const Packet& p) {
+  std::vector<Alert> out;
+  for (const AlertRaw& r : alertRecords(p)) out.push_back(decodeAlert(r));
+  return out;
+}
 // Settings reply: pairs of (number, value). Calls f(number, value) for each.
 template <class F> inline void eachSetting(const Packet& p, F f) {
   if (p.cmd != RS_SETTINGS) return;
   for (size_t i = 0; i + 2 <= p.data.size(); i += 2) f(p.data[i], p.data[i + 1]);
 }
-// Model info reply (F5 95): first data byte = brand/maker (see MK_* and makerName), the rest is the model name in ASCII
-// (the app reads the name from offset 2 of the packet, i.e. the byte after the brand). Pass maker to learn the brand; a
-// Cobra answers here with MK_COBRA (0x0F), which is how one code path tells the four brands apart.
-inline std::string modelName(const Packet& p, int* maker = nullptr) {
+// Model info reply (F5 95): first data byte is a "family" byte, the rest is the model name in ASCII (e.g. "REDLINE 360c",
+// "ESCORT MAXcam 360c", "RAD 490i"). The family byte does NOT identify the brand: it is 0x00 on every Escort model AND the
+// Cobra RAD 490i, and 0x03 on the Cobra RAD 700i (verified). Tell Escort from Cobra by the advertised name or service id
+// (uuid::ESCORT_SERVICE vs uuid::COBRA_IRADAR_SERVICE), not by this byte. `familyByte`, when given, receives the raw byte.
+inline std::string modelName(const Packet& p, int* familyByte = nullptr) {
   if (p.cmd != RS_MODEL_INFO || p.data.empty()) return "";
-  if (maker) *maker = p.data[0];
+  if (familyByte) *familyByte = p.data[0];
   std::string s; for (size_t i = 1; i < p.data.size(); i++) if (p.data[i] >= 32 && p.data[i] < 127) s += (char)p.data[i];
   return s;
 }
