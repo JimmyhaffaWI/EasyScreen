@@ -57,15 +57,17 @@ static void rlStatusRow(const View& v, uint16_t acc) {
 #endif
   const char* t = (v.connected || shot) ? det : (v.linkOn ? "Searching" : "Link off");
   char pt[16]; uint16_t pc;
-  if (pair) { int s = pairingSecsLeft(); snprintf(pt, sizeof pt, "Pair %d:%02d", s / 60, s % 60); pc = K_PHONE; }
-  else if (ph) { strcpy(pt, "Phone"); pc = K_PHONE; }
-  else { strcpy(pt, "No phone"); pc = K_NOPHONE; }
+  // all in red, like the rest of the look: bright when connected, dim when not
+  const uint16_t RED = RGB(235, 28, 28), DIM = RGB(120, 24, 24);
+  if (pair) { int s = pairingSecsLeft(); snprintf(pt, sizeof pt, "Pair %d:%02d", s / 60, s % 60); pc = RED; }
+  else if (ph) { strcpy(pt, "Phone"); pc = RED; }
+  else { strcpy(pt, "No phone"); pc = DIM; }
   char key[80]; snprintf(key, sizeof key, "%s|%s|%d|%d", t, pt, (int)(v.connected || shot), (int)v.linkOn);
   if (chg(0, key)) {
     tft.fillRect(0, 0, 132, 29, K_BLACK);
-    tft.fillCircle(9, 14, 5, (v.connected || shot) ? RGB(60, 230, 90) : (v.linkOn ? K_AMBER : RGB(90, 90, 90)));
+    tft.fillCircle(9, 14, 5, (v.connected || shot) ? RED : (v.linkOn ? DIM : RGB(90, 90, 90)));
     char tt[24]; strlcpy(tt, t, sizeof tt); cut(tt, FB9, 110);
-    drawT(tt, 20, 14, ML_DATUM, K_GREY, FB9);
+    drawT(tt, 20, 14, ML_DATUM, (v.connected || shot) ? RED : DIM, FB9);
     tft.fillRect(188, 0, RL_MBX - 188 - 2, 29, K_BLACK);
     drawT(pt, RL_MBX - 6, 14, MR_DATUM, pc, FB9);
   }
