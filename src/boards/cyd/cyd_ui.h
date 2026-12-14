@@ -30,6 +30,14 @@ static const char* const V1_NAMES[8] = {"Red", "Orange", "Yellow", "Green", "Cya
 // Redline look: its own colours ("rlcol"): arrows, info box, frequency box, band badge, signal meter, text. Index into V1_PAL.
 static uint8_t gRlCol[6] = {0, 0, 0, 0, 0, 7};
 static const uint8_t RL_DEF[6] = {0, 0, 0, 0, 0, 7};
+#ifndef CYD_SCOPE
+#define CYD_SCOPE 0
+#endif
+// Scope look (cyd_scope.h): phosphor colour ("scph": 0 green, 1 cyan, 2 white, 3 night), speed ("scmph") and compass ("sccmp") on/off.
+static uint8_t gScPh = 0;
+static bool gScMph = true, gScCmp = true;
+static const uint32_t SC_HI[4] = {0x39FF6A, 0x3DE8FF, 0xE8F0F2, 0x1FA84A};
+static const char* const SC_PH_NAMES[4] = {"Green", "Cyan", "White", "Night"};
 static bool v1Look() { return CYD_VALENTINE; }   // the Valentine look is the build you flashed (installer: Look > Valentine One); other builds never use it
 static bool gAlertBtns = true;       // "btns": MUTE / LOCK OUT buttons (and tap-to-mute) send commands to the detector
 
@@ -44,7 +52,7 @@ static uint8_t pickList[NBRANDS + 2];
 static int NPICK = 0;
 static void buildPickList() {
   NPICK = 0;
-#if CYD_REDLINE                                                      // the Redline look: speed, voltage, compass only
+#if CYD_REDLINE || CYD_SCOPE                                         // the Redline and Scope looks: no logos or car brands
   return;
 #endif
 #ifdef HAVE_LOGO1
@@ -189,7 +197,11 @@ static int abOf(r8::BandGrp b) {
   }
 }
 static uint32_t segRGB(int i) { return i == 0 ? 0x3CE65A : i <= 4 ? 0xFFD700 : i == 5 ? 0xFF8C00 : 0xFF1E14; }
-static uint32_t accentRGB(const r8::DetSettings& d) { return r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7]; }
+static uint32_t accentRGB(const r8::DetSettings& d) {
+#if CYD_SCOPE
+  (void)d; return SC_HI[gScPh & 3];                                     // the Scope look: menus in the phosphor colour
+#endif
+  return r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7]; }
 static uint32_t arrowRGB(const r8::DetSettings& d, r8::BandGrp b, char dir) {
   if (gColSrc) return r8::ARROW_PALETTE[gArrowCol[abOf(b)] % 7];
   uint8_t v;
@@ -747,6 +759,9 @@ static void alertScreen(const View& v, const Snap& s) {
 #if CYD_REDLINE
 #include "cyd_redline.h"       // the Redline idle and alert screens (redlineIdle / redlineAlert), used by loop() below
 #endif
+#if CYD_SCOPE
+#include "cyd_scope.h"         // the Scope idle and alert screens (scopeIdle / scopeAlert), used by loop() below
+#endif
 
 // ------------------------------------------------------------------ menu pages
 
@@ -895,7 +910,7 @@ static void menuItemTap(int i) {
     case I_BRIGHT: gBright = (gBright + 1) % BR_N; prefs.putUChar("bright", (uint8_t)gBright); applyBrightness(); break;
     case I_LAYOUT: openPage(PG_LAYOUT); break;
     case I_COLORS: openPage(PG_COLORS); break;
-    case I_INFO: openPage(PG_INFO); break;
+    case I_INFO: openPage(CYD_SCOPE ? PG_COLORS : PG_INFO); break;   // Scope: speed and compass are on its own settings page
     case I_LINK: setLinkEnabled(!gLinkEnabled); break;
     case I_BTNS: gAlertBtns = !gAlertBtns; savePrefs(); dlog("[ui] alert buttons %s", gAlertBtns ? "on" : "off"); break;
     case I_PAIR: pairingOpen(PAIR_MENU_MS, "menu"); page = PG_MAIN; break;
@@ -916,7 +931,8 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   char val[I_N][28];
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
-  snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : gColSrc ? "Display only" : "Match detector");
+  snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : CYD_SCOPE ? SC_PH_NAMES[gScPh & 3] : gColSrc ? "Display only" : "Match detector");
+  if (CYD_SCOPE) snprintf(val[I_INFO], 28, "%s", gScMph && gScCmp ? "Speed, compass" : gScMph ? "Speed" : gScCmp ? "Compass" : "Off"); else
   snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : (CYD_REDLINE && gInfo >= IB_LOGO1) ? IB_NAME[IB_SPEED] : infoName(gInfo));
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
@@ -1066,7 +1082,34 @@ static void rlColorsPick(int i) {
   prefs.putBytes("rlcol", gRlCol, 6); resetKeys();
 }
 #endif
+#if CYD_SCOPE
+// Scope settings: phosphor colour, speed and compass on / off. Tap a tile to step it.
+static void scColorsScreen(const r8::DetSettings& d) {
+  const uint16_t acc = u565(accentRGB(d));
+  char key[48]; snprintf(key, sizeof key, "sccol|%d|%d|%d", gScPh, (int)gScMph, (int)gScCmp);
+  if (!chg(0, key)) return;
+  tft.fillScreen(K_BLACK); pageTitle("SCOPE SETTINGS", acc); hitClear();
+  int x, y;
+  tileAt(0, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "Phosphor", SC_PH_NAMES[gScPh & 3], acc, false, true, acc); hitAdd(x, y, TILE_W, TILE_H, A_OPT, 0);
+  tileAt(1, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "Speed", gScMph ? "ON" : "OFF", acc, gScMph); hitAdd(x, y, TILE_W, TILE_H, A_OPT, 1);
+  tileAt(2, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "Compass", gScCmp ? "ON" : "OFF", acc, gScCmp); hitAdd(x, y, TILE_W, TILE_H, A_OPT, 2);
+  tileAt(3, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "Reset", "Default", acc); hitAdd(x, y, TILE_W, TILE_H, A_OPT, 3);
+  drawT("Band colors stay fixed: amber K / X,", 8, 142, ML_DATUM, K_GREY, F2);
+  drawT("red Ka / laser.", 8, 158, ML_DATUM, K_GREY, F2);
+  tileAt(11, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "BACK", "", acc); hitAdd(x, y, TILE_W, TILE_H, A_BACK);
+}
+static void scColorsPick(int i) {
+  if (i == 0) gScPh = (uint8_t)((gScPh + 1) % 4);
+  else if (i == 1) gScMph = !gScMph;
+  else if (i == 2) gScCmp = !gScCmp;
+  else if (i == 3) { gScPh = 0; gScMph = gScCmp = true; }
+  prefs.putUChar("scph", gScPh); prefs.putBool("scmph", gScMph); prefs.putBool("sccmp", gScCmp); resetKeys();
+}
+#endif
 static void colorsScreen(const r8::DetSettings& d) {
+#if CYD_SCOPE
+  scColorsScreen(d); return;
+#endif
 #if CYD_VALENTINE
   v1ColorsScreen(d); return;
 #endif
@@ -1098,6 +1141,9 @@ static void colorsScreen(const r8::DetSettings& d) {
   tileAt(11, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "BACK", "", acc); hitAdd(x, y, TILE_W, TILE_H, A_BACK);
 }
 static void colorsPick(int i) {
+#if CYD_SCOPE
+  scColorsPick(i); return;
+#endif
 #if CYD_VALENTINE
   v1ColorsPick(i); return;
 #endif
@@ -1595,6 +1641,7 @@ static void begin() {
   gInfoMatch = prefs.getBool("ibmatch", true);
   { uint8_t t[6]; if (prefs.getBytes("v1col", t, 6) == 6) for (int i = 0; i < 6; i++) gV1Col[i] = t[i] & 7; }
   { uint8_t t[6]; if (prefs.getBytes("rlcol", t, 6) == 6) for (int i = 0; i < 6; i++) gRlCol[i] = t[i] & 7; }
+  gScPh = prefs.getUChar("scph", 0) & 3; gScMph = prefs.getBool("scmph", true); gScCmp = prefs.getBool("sccmp", true);
   gAlertBtns = prefs.getBool("btns", true);
   strlcpy(gUpLast, prefs.getString("updstep", "").c_str(), sizeof gUpLast);
   { const char* r = "power on"; switch (esp_reset_reason()) { case ESP_RST_SW: r = "software"; break; case ESP_RST_PANIC: r = "CRASH"; break; case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: r = "watchdog"; break;
@@ -1714,6 +1761,9 @@ static void loop(const View& v) {
 #elif CYD_REDLINE
       if (v.mode == M_ALERT || v.mode == M_CAM) redlineAlert(v, s);
       else redlineIdle(v, s);
+#elif CYD_SCOPE
+      if (v.mode == M_ALERT || v.mode == M_CAM) scopeAlert(v, s);
+      else scopeIdle(v, s);
 #else
       if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
       else { if (!nHits) { hitAdd(320 - 46, 1, 42, 28, A_MENU); } idleScreen(v, s); }
