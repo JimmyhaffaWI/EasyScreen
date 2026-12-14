@@ -74,6 +74,23 @@ int main() {
   ui::page = ui::PG_INFO; ui::resetKeys(); settle(); dump("info-menu"); ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
   gInfo = IB_SPEED; ui::gInfoMatch = true; ui::resetKeys();
 #endif
+#if CYD_SCOPE
+  setAlerts("1,00,K,3,33,24.1250,F,1&0&0&0"); settle(); dump("k-ahead");
+  setAlerts("1,00,KA,7,33,35.5000,S,1&0&0&0"); settle(); dump("side");                // both sides
+  setAlerts("1,00,K,3,33,24.1250,F,2&0&0&0"); settle(); dump("muted");
+  g.alerts = r8::AlertSnapshot(); setTel("12.1&SPEEDCAM,820,55&NE,62,193,C&0&12&D&D"); settle(); dump("camera");
+  g.tel.camActive = false; setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle();
+  ui::page = ui::PG_COLORS; settle(); dump("settings");                               // Menu > Color Settings: the Scope settings
+  ui::page = ui::PG_MENU; ui::resetKeys(); settle(); dump("menu");
+  ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
+  for (int ph = 1; ph < 4; ph++) {                                                    // the other phosphor colours
+    static const char* const nm[4] = {"", "phosphor-cyan", "phosphor-white", "phosphor-night"};
+    ui::gScPh = ph; ui::resetKeys();
+    setAlerts("1,00,KA,6,33,34.7000,R,1&1,01,K,3,33,24.1500,F,1&0&0"); settle(); dump(nm[ph]);
+  }
+  ui::gScPh = 0; ui::gScMph = false; ui::gScCmp = false; ui::resetKeys(); settle(); dump("speed-compass-off");
+  ui::gScMph = ui::gScCmp = true; ui::resetKeys(); g.alerts = r8::AlertSnapshot(); settle();
+#endif
   if (!getenv("SIM_ALL")) return 0;
   g.alerts = r8::AlertSnapshot(); settle(); setDet(r8::LD_SPEED); settle(); dump("01_idle_speed");
   setAlerts("1,00,K,5,33,24.1500,F,1&0&0&0"); settle(); dump("10_alert_k");
