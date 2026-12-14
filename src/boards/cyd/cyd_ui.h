@@ -44,15 +44,16 @@ static uint8_t pickList[NBRANDS + 2];
 static int NPICK = 0;
 static void buildPickList() {
   NPICK = 0;
+#if CYD_REDLINE                                                      // the Redline look: speed, voltage, compass only
+  return;
+#endif
 #ifdef HAVE_LOGO1
   pickList[NPICK++] = IB_LOGO1;
 #endif
 #ifdef HAVE_LOGO2
   pickList[NPICK++] = IB_LOGO2;
 #endif
-#if !CYD_REDLINE                                                     // the Redline look offers your logos, no car brands
   for (int i = 0; i < NBRANDS; i++) pickList[NPICK++] = (uint8_t)(IB_N + i);
-#endif
   for (int i = 1; i < NPICK; i++) {                                  // insertion sort by name
     uint8_t v = pickList[i]; int j = i - 1;
     while (j >= 0 && strcasecmp(infoName(pickList[j]), infoName(v)) > 0) { pickList[j + 1] = pickList[j]; j--; }
@@ -916,7 +917,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
   snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : gColSrc ? "Display only" : "Match detector");
-  snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : (CYD_REDLINE && gInfo >= IB_N) ? IB_NAME[IB_SPEED] : infoName(gInfo));
+  snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : (CYD_REDLINE && gInfo >= IB_LOGO1) ? IB_NAME[IB_SPEED] : infoName(gInfo));
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
   if (pairingActive()) { int s = pairingSecsLeft(); snprintf(val[I_PAIR], 28, "ON %d:%02d", s / 60, s % 60); } else strcpy(val[I_PAIR], "2 minutes");
@@ -969,9 +970,7 @@ static void infoScreen(const r8::DetSettings& d) {
   nm[n++] = "Match detector"; nm[n++] = "Speed"; nm[n++] = "Voltage"; nm[n++] = "Compass";
   cur = gInfoMatch ? 0 : (gInfo == IB_SPEED ? 1 : gInfo == IB_VOLT ? 2 : gInfo == IB_COMPASS ? 3 : (NPICK ? 4 : -1));
 #if CYD_REDLINE
-  // Redline: no car brands, so the logos (at most two) are listed right here instead of behind a "Logos" page
-  for (int k = 0; k < NPICK && n < 6; k++) { nm[n] = infoName(pickList[k]); if (!gInfoMatch && gInfo == pickList[k]) cur = n; n++; }
-  if (!gInfoMatch && gInfo >= IB_N) cur = 1;                           // a car brand from another look shows as Speed here
+  if (!gInfoMatch && gInfo >= IB_LOGO1) cur = 1;                       // a logo / car brand from another look shows as Speed here
 #else
   if (NPICK) nm[n++] = "Logos, brands";
 #endif
@@ -980,9 +979,7 @@ static void infoScreen(const r8::DetSettings& d) {
 static void infoPick(int i) {
   if (i == 0) { gInfoMatch = true; savePrefs(); }
   else if (i <= 3) { gInfoMatch = false; gInfo = i == 1 ? IB_SPEED : i == 2 ? IB_VOLT : IB_COMPASS; prefs.putUChar("ibox", (uint8_t)gInfo); savePrefs(); }
-#if CYD_REDLINE
-  else if (i - 4 < NPICK) { gInfoMatch = false; gInfo = pickList[i - 4]; prefs.putUChar("ibox", (uint8_t)gInfo); savePrefs(); }
-#else
+#if !CYD_REDLINE
   else { brandPage = 0; openPage(PG_BRAND); return; }
 #endif
   needRepaint = true; resetKeys();

@@ -87,45 +87,16 @@ static void rlPanel() {
   tft.fillRect(RL_PX, RL_PY, RL_PW, RL_PH, K_BLACK);
   ck[3][0] = ck[4][0] = ck[5][0] = ck[6][0] = 0;          // everything inside repaints over the fresh panel
 }
-// The info box (left square): what Menu > Info Box picks, like the other looks: the detector's own left-display setting
-// (speed, speed + compass, compass, voltage, altitude) or, chosen on the display, speed / voltage / compass / your logo
-// (no car brands on this look). Numbers sit on the box colour; a logo sits on black (scaled down to fit the square when it is bigger).
-static void rlLogo(int which, int x0, int y0, int bw, int bh) {
-  const uint16_t* data = nullptr; int w = 0, h = 0;
-#ifdef HAVE_LOGO1
-  if (which == IB_LOGO1) { data = LOGO1_DATA; w = LOGO1_W; h = LOGO1_H; }
-#endif
-#ifdef HAVE_LOGO2
-  if (which == IB_LOGO2) { data = LOGO2_DATA; w = LOGO2_W; h = LOGO2_H; }
-#endif
-  if (!data || w <= 0 || h <= 0) { drawT("--", x0 + bw / 2, y0 + bh / 2, MC_DATUM, K_GREY, FB18); return; }
-  int dw = w, dh = h;                                           // fit inside the box, keeping the shape
-  if (dw > bw || dh > bh) { if (w * bh > h * bw) { dw = bw; dh = h * bw / w; } else { dh = bh; dw = w * bh / h; } }
-  if (dw < 1) dw = 1;
-  if (dh < 1) dh = 1;
-  const int x = x0 + (bw - dw) / 2, y = y0 + (bh - dh) / 2;
-  static uint16_t row[96];
-  if (dw > 96) return;
-  tft.setSwapBytes(true);
-  for (int r = 0; r < dh; r++) {                                 // nearest-neighbour scaling, one row at a time
-    const uint16_t* src = data + (r * h / dh) * w;
-    for (int c = 0; c < dw; c++) row[c] = src[c * w / dw];
-#ifndef NO_TEXT_SPRITE
-    if (gInStrip) gStrip.pushImage(x, y + r, dw, 1, row); else
-#endif
-    tft.pushImage(x, y + r, dw, 1, row);
-  }
-  tft.setSwapBytes(false);
-}
+// The info box (left square): what Menu > Info Box picks, like the other looks but without logos or car brands: the
+// detector's own left-display setting (speed, speed + compass, compass, voltage, altitude) or, chosen on the display,
+// speed / voltage / compass.
 static void rlInfoBox(const View& v, const Snap& s, uint16_t fill, uint16_t txt) {
   const r8::DetSettings& d = s.det;
   const r8::Telemetry& t = s.tel;
   const bool data = v.connected && v.mode != M_NODATA && v.mode != M_SEARCH;
   int left = gInfoMatch ? d.leftDisplay : -1;
-  bool logo = false;
   if (!gInfoMatch) {
-    if (gInfo >= IB_N) left = r8::LD_SPEED;                       // a car brand (picked on another look): no brands here, show speed
-    else if (gInfo >= IB_LOGO1) logo = true;
+    if (gInfo >= IB_LOGO1) left = r8::LD_SPEED;                   // a logo or car brand picked on another look: not on this look, show speed
     else if (gInfo == IB_COMPASS) left = r8::LD_COMPASS;
     else if (gInfo == IB_VOLT) left = r8::LD_VOLTAGE;
     else left = r8::LD_SPEED;
@@ -144,9 +115,8 @@ static void rlInfoBox(const View& v, const Snap& s, uint16_t fill, uint16_t txt)
       if (left == r8::LD_SPEED_COMPASS) strlcpy(top, data && t.hasHeading ? t.heading.c_str() : "--", sizeof top);
   }
   char key[80];
-  snprintf(key, sizeof key, "%d|%d|%s|%s|%s|%u|%u", (int)logo, logo ? gInfo : left, big, top, unit, (unsigned)fill, (unsigned)txt);
+  snprintf(key, sizeof key, "%d|%s|%s|%s|%u|%u", left, big, top, unit, (unsigned)fill, (unsigned)txt);
   if (!chg(4, key)) return;
-  if (logo) { tft.fillRect(RL_SX, RL_BY, RL_SW, RL_BH, K_BLACK); rlLogo(gInfo, RL_SX, RL_BY, RL_SW, RL_BH); return; }
   tft.fillRoundRect(RL_SX, RL_BY, RL_SW, RL_BH, 6, fill);
   static const Fnt* const N[] = {&FB24, &FB18, &FB12};
   if (top[0]) {                                                  // speed with the heading over it
