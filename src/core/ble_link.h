@@ -76,8 +76,19 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
 #if DETECTOR_V1
     if (!v1::nameIsV1(name) && d->isAdvertisingService(NimBLEUUID(v1::UUID_SERVICE))) name = name.empty() ? "V1connection" : "V1 " + name;
 #endif
+#if DETECTOR_ESCORT
+    // Escort/Cobra are matched by their advertised service id (Vortex's method), not just the name. The Escort M2 dash cam
+    // advertises the Cobra service id but is not a detector, so exclude it by name.
+    bool escSvc = d->isAdvertisingService(NimBLEUUID(esc::uuid::ESCORT_SERVICE));
+    bool cobraSvc = d->isAdvertisingService(NimBLEUUID(esc::uuid::COBRA_IRADAR_SERVICE));
+    if (name == "M2") escSvc = cobraSvc = false;
+    bool escMatch = escSvc || cobraSvc || esc::nameLooksEscort(name) || (esc::nameLooksCobra(name) && name != "M2");
+    if (escMatch && name.empty()) name = cobraSvc ? "Cobra" : "Escort";
+#else
+    const bool escMatch = false;
+#endif
     Serial.printf("[scan] %s  \"%s\"  rssi %d\n", addr.c_str(), name.c_str(), d->getRSSI());
-    if (nameMatches(name)) {     // raw advertisement of every Uniden-looking device, to find a "pairing mode" marker
+    if (nameMatches(name) || escMatch) {     // raw advertisement of every detector-looking device, to find a "pairing mode" marker
       const uint8_t* pl = d->getPayload(); size_t pn = d->getPayloadLength();
       char hx[200]; size_t k = 0;
       for (size_t i = 0; i < pn && k + 3 < sizeof hx; i++) k += snprintf(hx + k, sizeof hx - k, "%02x", pl[i]);
@@ -85,8 +96,8 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
       Serial.printf("[adv] %s type=%d advtype=%d conn=%d len=%u %s\n", name.c_str(), d->getAddressType(), d->getAdvType(),
                     d->isConnectable(), (unsigned)pn, hx);
     }
-    if (nameMatches(name)) {
-      bool pm = v1Name(name) || (d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1));
+    if (nameMatches(name) || escMatch) {
+      bool pm = v1Name(name) || escMatch || (d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1));
       uint8_t atype = d->getAddress().getType();
       if (addr == "00:00:00:00:00:00") {
         // A bonded R8 shows up here with an all-zero address (resolved privately by the stack). Its name ends with
@@ -119,7 +130,7 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
     // None saved (first setup, or Menu > Detector > Find): only a detector in BT pairing mode. Its advertisement carries
     // manufacturer data 0x01 in pairing mode and 0x00 otherwise (seen on R8, R8W, R4W), so a detector already paired
     // and switched on nearby (e.g. the R8W) is not picked by mistake.
-    else match = nameMatches(name) && (v1Name(name) || (d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1)));   // a V1 has no pairing mode
+    else match = (nameMatches(name) && (v1Name(name) || (d->haveManufacturerData() && d->getManufacturerData() == std::string("\x01", 1)))) || escMatch;   // a V1 or Escort/Cobra has no pairing mode
     if (match && !gFoundAddr) {
       gFoundAddr = new NimBLEAddress(d->getAddress());
       gDetName = name;

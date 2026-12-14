@@ -14,6 +14,12 @@
 #include "mute_hold.h"
 #include "ds1_protocol.h"
 #include "v1_protocol.h"
+#ifndef DETECTOR_ESCORT
+#define DETECTOR_ESCORT 0
+#endif
+#if DETECTOR_ESCORT
+#include "escort_protocol.h"
+#endif
 #include "uniden_settings.h"
 #include "diag.h"
 
@@ -36,6 +42,13 @@ static char gV1Inject[200]; static volatile bool gV1InjectReq = false;   // "!v1
 #endif
 static volatile uint8_t gV1Mode = 0;       // V1 sweep mode (v1::modeName), for the idle screen
 static volatile int gV1MuteReq = -1;        // -1 none, 0 unmute, 1 mute (UI -> BLE task)
+
+// Escort / Beltronics / Cobra (-DDETECTOR_ESCORT=1): display only, F5 binary protocol (escort_protocol.h). Scoped to the
+// models that log in from a third-party client without the withheld pre-login step (MaxCam 360c, Max 4, Cobra RAD 700i /
+// 490i); a Redline 360c or MAX 360c MKII connects but will not finish the login. UNTESTED on our hardware. The phone relay
+// is Uniden/V1-only, so it is not advertised while an Escort/Cobra is linked.
+static volatile bool gEscActive = false;    // linked detector is an Escort/Beltronics/Cobra
+static volatile int gEscMuteReq = -1;       // -1 none, 0 unmute, 1 mute (UI -> BLE task)
 #if DETECTOR_V1
 static bool v1Name(const std::string& n) { return v1::nameIsV1(n); }
 #else

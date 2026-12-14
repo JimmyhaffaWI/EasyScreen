@@ -200,6 +200,163 @@ static void v1Session(NimBLEClient* cl) {
 }
 #endif  // DETECTOR_V1
 
+// ------------------------------------------------------------------ Escort / Beltronics / Cobra session
+#if DETECTOR_ESCORT
+// UNTESTED on our hardware. Implements the startup sequence verified by vortexopenclaw/radar-detector-protocols on the
+// MaxCam 360c, Max 4 and Cobra RAD 700i/490i (the models that log in without the withheld Redline/MKII pre-login step):
+// subscribe to the notify characteristic, send status, run the two-way challenge/response login, then poll status and decode
+// the alert frames. Everything the detector sends is handled in the notify callback (escHandle); the session loop sends the
+// requests. The login uses the keys in escort_keys.h via esc::Login.
+static esc::Parser gEscPar;
+static esc::Login gEscLogin(true);                 // BLE key set (all these models are Bluetooth LE)
+static volatile bool gEscGotStatus = false;        // a status reply (99) has arrived
+static volatile bool gEscLoggedIn = false;         // the detector accepted the login (A3 00)
+static volatile bool gEscMuted = false;            // status byte bit 2: the detector is muted
+static volatile bool gEscHaveChallenge = false;    // the detector sent its challenge (A1), waiting to be answered
+static uint8_t gEscChallenge[10];
+static char gEscModel[24] = "";
+static volatile bool gEscModelNew = false;
+
+// Map one decoded alert list into the shared r8 snapshot the UI and relay already draw, and publish it.
+static void escPublishAlerts(const esc::Packet& p) {
+  r8::AlertSnapshot snap; snap.ok = true;
+  for (const esc::Alert& e : esc::alerts(p)) {
+    r8::Alert a;
+    switch (e.band) {
+      case esc::BAND_X:     a.band = "X"; break;
+      case esc::BAND_K:     a.band = "K"; break;
+      case esc::BAND_KA:    a.band = "KA"; break;
+      case esc::BAND_POP:   a.band = "KA POP"; break;
+      case esc::BAND_LASER: a.band = "LASER"; break;
+      case esc::BAND_KU:    a.band = "K"; break;          // the UI has no Ku band: show as K (rare)
+      default:              a.band = "KA"; break;          // Strelka / unknown: show something rather than drop it
+    }
+    a.strength = e.strength <= 0 ? 1 : (e.strength * 7) / 31 + 1;   // 0..31 -> 1..8
+    if (a.strength > 8) a.strength = 8;
+    if (e.band != esc::BAND_LASER && e.freqMHz > 0) {
+      a.hasFreq = true; a.freqGhz = e.freqMHz / 1000.0f;
+      char b[16]; snprintf(b, sizeof b, "%.4f", a.freqGhz); a.freqStr = b;
+    }
+    a.dir = e.dir == esc::DIR_FRONT ? 'F' : e.dir == esc::DIR_REAR ? 'R' : e.dir == esc::DIR_SIDE ? 'S' : 'N';
+    if (e.suppressed) { a.muteVal = 3; a.muted = true; }   // band-byte bit 5 clear: locked out / suppressed (Cobra)
+    else if (gEscMuted) { a.muteVal = 2; a.muted = true; } // detector-wide mute from the status byte
+    snap.alerts.push_back(a);
+  }
+  Guard gd;
+  g.alerts = snap;
+  g.notifyCount++;
+}
+
+// One decoded F5 packet from the detector.
+static void escHandle(const esc::Packet& p) {
+  switch (p.cmd) {
+    case esc::RS_STATUS:                                   // 99: status byte, optionally followed by a full alert list
+      if (!p.data.empty()) { gEscMuted = (p.data[0] & 0x04) != 0; gEscGotStatus = true; }
+      if (p.data.size() > 2) {                             // combined status frame: data = status, form byte, records...
+        esc::Packet inner; inner.cmd = p.data[1];
+        inner.data.assign(p.data.begin() + 2, p.data.end());
+        if (esc::isAlertReply(inner)) escPublishAlerts(inner);
+      }
+      break;
+    case esc::RS_ALERTS: case esc::RS_ALERTS_FR:           // 82 / A9 alert list (empty = all clear)
+      escPublishAlerts(p);
+      break;
+    case esc::RS_LOGIN_REQUEST:                            // A1: the detector's challenge -> answer it (also the Max 4 re-challenge)
+      if (p.data.size() >= 10) { memcpy(gEscChallenge, p.data.data(), 10); gEscHaveChallenge = true; }
+      break;
+    case esc::RS_LOGIN_ANSWER:                             // A2: the detector's answer to our challenge
+      dlog("[esc] login: detector answer %s", gEscLogin.verify(p) ? "verified" : "unverified");
+      break;
+    case esc::RS_LOGIN_STATUS:                             // A3 00: login accepted
+      gEscLoggedIn = true; dlog("[esc] login accepted");
+      break;
+    case esc::RS_MODEL_INFO: {                             // 95: family byte + model name
+      int fam = -1; std::string m = esc::modelName(p, &fam);
+      strlcpy(gEscModel, m.c_str(), sizeof gEscModel); gEscModelNew = true;
+      dlog("[esc] model \"%s\" (family %d)", m.c_str(), fam);
+      break; }
+    case esc::RS_VERSION: case esc::RS_SETTINGS: case esc::RS_BANDS: break;   // read but not surfaced yet
+    default: break;
+  }
+}
+
+static void onEscRx(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) {
+  esc::Packet p;
+  for (size_t i = 0; i < n; i++) if (gEscPar.feed(d[i], p)) escHandle(p);
+}
+
+static bool escWrite(NimBLERemoteCharacteristic* tx, const std::vector<uint8_t>& f) {
+  if (!tx || f.empty()) return false;
+  return tx->writeValue(f.data(), f.size(), false);      // write without response, as the app does
+}
+
+// Runs while an Escort/Beltronics/Cobra is linked (already paired/bonded). svc is the Escort or Cobra service. Returns when
+// the link drops or the radar link is switched off or another detector is picked.
+static void escortSession(NimBLEClient* cl, NimBLERemoteService* svc) {
+  NimBLERemoteCharacteristic* rx = svc->getCharacteristic(NimBLEUUID(esc::uuid::ESCORT_LIVE_RX));
+  NimBLERemoteCharacteristic* tx = svc->getCharacteristic(NimBLEUUID(esc::uuid::ESCORT_LIVE_TX));
+  if (!rx || !tx || !rx->canNotify()) { dlog("[esc] missing TX/RX (rx=%d tx=%d)", rx != nullptr, tx != nullptr); return; }
+  gStage = 'N';
+  gEscPar.reset();
+  gEscGotStatus = gEscLoggedIn = gEscMuted = gEscHaveChallenge = gEscModelNew = false;
+  gEscModel[0] = 0;
+  bool sub = rx->subscribe(true, onEscRx);
+  { NimBLERemoteDescriptor* cccd = rx->getDescriptor(NimBLEUUID((uint16_t)0x2902));   // force notifications on, like the V1 path
+    const uint8_t on[2] = {0x01, 0x00}; if (cccd) cccd->writeValue(on, 2, true); }
+  if (!sub) { dlog("[esc] subscribe failed"); return; }
+
+  // Startup: status, then our challenge (A3), then A5 so the MaxCam/Cobra send their own challenge; answer any A1 with A4.
+  escWrite(tx, esc::build(esc::RQ_STATUS));
+  vTaskDelay(pdMS_TO_TICKS(150));
+  escWrite(tx, gEscLogin.request(esp_random(), esp_random()));     // our challenge
+  vTaskDelay(pdMS_TO_TICKS(150));
+  escWrite(tx, esc::build(esc::RQ_LOGIN_STATUS));                   // F5 01 A5
+  { const uint32_t t0 = millis();                                  // answer the detector's challenge and wait for acceptance
+    while (!gEscLoggedIn && cl->isConnected() && gLinkEnabled && !gPickGo && millis() - t0 < 6000) {
+      if (gEscHaveChallenge) { gEscHaveChallenge = false; esc::Packet c; c.cmd = esc::RS_LOGIN_REQUEST; c.data.assign(gEscChallenge, gEscChallenge + 10); escWrite(tx, gEscLogin.answer(c)); }
+      vTaskDelay(pdMS_TO_TICKS(30));
+    } }
+  if (!gEscLoggedIn) {
+    // The Redline 360c and MAX 360c MKII need the withheld pre-login step and never answer; others should have logged in.
+    dlog("[esc] login did not complete (needs the pre-login step on Redline/MKII, or an unsupported model); dropping");
+    return;
+  }
+  escWrite(tx, esc::build(esc::RQ_MODEL_INFO));
+  vTaskDelay(pdMS_TO_TICKS(80));
+  escWrite(tx, esc::build(esc::RQ_VERSION));
+
+  gDetName = "Escort";
+  strlcpy(gModelTxt, "Escort", sizeof gModelTxt);
+  identSave(cl->getPeerAddress().toString(), cl->getPeerAddress().getType());
+  gEscActive = true; gEscMuteReq = -1; gCmdReq = false;
+  { Guard gd; g.telMs = millis(); g.tel = r8::Telemetry(); }
+  setLink(true);
+  dg::C.detConnects++; dg::linkUpMs = millis();
+  dlog("[esc] Escort/Cobra linked");
+  if (gPickState == 1 || gPickState == 3) gPickState = 2;
+  uint32_t tStart = millis(), tPoll = 0;
+  gBleBeat = millis(); gDetCl = cl; gDetPolling = false;
+  while (cl->isConnected() && gLinkEnabled && !gPickGo) {
+    vTaskDelay(pdMS_TO_TICKS(50));
+    gBleBeat = millis(); gStage = 'L';
+    if (gEscHaveChallenge) { gEscHaveChallenge = false;             // Max 4 re-challenges about every 7.5 s
+      esc::Packet c; c.cmd = esc::RS_LOGIN_REQUEST; c.data.assign(gEscChallenge, gEscChallenge + 10);
+      gStage = 'C'; escWrite(tx, gEscLogin.answer(c)); }
+    if (gEscMuteReq >= 0) { int on = gEscMuteReq; gEscMuteReq = -1; gStage = 'C'; escWrite(tx, esc::buildMute(on != 0)); dlog("[esc] mute %s", on ? "on" : "off"); }
+    if (gEscModelNew) { gEscModelNew = false; if (gEscModel[0]) { gDetName = gEscModel; strlcpy(gModelTxt, gEscModel, sizeof gModelTxt); } }
+    gCmdReq = gSetReq = gScanReq = false;                          // Uniden-style text commands do not apply here
+    if (millis() - tPoll >= 1000) { tPoll = millis(); gStage = 'C'; escWrite(tx, esc::build(esc::RQ_STATUS)); }   // poll status ~1/s
+    (void)tStart;
+  }
+  gEscActive = false;
+  { Guard gd; g.tel = r8::Telemetry(); }
+  gDetCl = nullptr;
+  setLink(false);
+  { uint32_t sec = (millis() - dg::linkUpMs) / 1000; dg::C.lastLinkSec = sec; if (sec > dg::C.longestLinkSec) dg::C.longestLinkSec = sec;
+    if (gLinkEnabled && !gPickGo) { dg::C.detDrops++; dlog("[esc] link was up %us, then dropped", (unsigned)sec); } }
+}
+#endif  // DETECTOR_ESCORT
+
 static void bleTask(void*) {
   static ScanCb scanCb;
   static ClientCb clientCb;
@@ -382,6 +539,20 @@ static void bleTask(void*) {
     }
     gPairBackoffMs = 0;
     vTaskDelay(pdMS_TO_TICKS(200));
+
+#if DETECTOR_ESCORT
+    {   // Escort / Beltronics / Cobra: own F5 protocol on the Escort service (or the Cobra service with the same characteristics)
+      NimBLERemoteService* es = cl->getService(NimBLEUUID(esc::uuid::ESCORT_SERVICE));
+      if (!es) es = cl->getService(NimBLEUUID(esc::uuid::COBRA_IRADAR_SERVICE));
+      if (es) {
+        escortSession(cl, es);
+        if (cl->isConnected()) cl->disconnect();
+        NimBLEDevice::deleteClient(cl);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        continue;
+      }
+    }
+#endif
 
 #if DETECTOR_DS1
     if (gDetName.empty()) {   // saved/pinned by address, no name: the DS1's firmware string (Device Information, 0x2A28) starts with "DS1"
