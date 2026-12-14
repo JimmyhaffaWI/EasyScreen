@@ -66,6 +66,14 @@ int main() {
   ui::page = ui::PG_MAIN; settle();
   setAlerts("1,00,KA,6,33,34.7000,F,1&0&0&0"); settle(); dump("custom-colors");
   memcpy(ui::gRlCol, ui::RL_DEF, 6); ui::resetKeys();
+  // Menu > Info Box choices in the left square
+  g.alerts = r8::AlertSnapshot(); ui::gInfoMatch = false;
+  gInfo = IB_VOLT; ui::resetKeys(); settle(); dump("info-volt");
+  gInfo = IB_COMPASS; ui::resetKeys(); settle(); dump("info-compass");
+  gInfo = IB_LOGO1; ui::resetKeys(); settle(); dump("info-logo");
+  gInfo = IB_N + 1; ui::resetKeys(); settle(); dump("info-brand");                 // a car brand
+  setAlerts("1,00,KA,6,33,34.7000,F,1&0&0&0"); settle(); dump("info-brand-alert");
+  gInfo = IB_SPEED; ui::gInfoMatch = true; ui::resetKeys();
 #endif
   if (!getenv("SIM_ALL")) return 0;
   g.alerts = r8::AlertSnapshot(); settle(); setDet(r8::LD_SPEED); settle(); dump("01_idle_speed");
