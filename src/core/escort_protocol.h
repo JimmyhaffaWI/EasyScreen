@@ -7,10 +7,13 @@
 //   - GATT service/characteristic ids (the uuid namespace below), the alert record layout, the family-byte behaviour and the
 //     Cobra findings: from https://github.com/vortexopenclaw/radar-detector-protocols, captured by passively observing the
 //     Bluetooth traffic of real detectors.
-// NOT wired into any firmware build yet (DETECTOR_ESCORT stays 0). With the ids and the decoded alert layout below we know
-// WHERE to connect, WHAT to write/subscribe and how to read an alert; what remains before this can talk to a real detector
-// is (1) the withheld pre-login step on the Redline 360c and MAX 360c MKII (the MaxCam, Max 4 and both Cobra models log in
-// without it) and (2) verification of the whole flow on our own hardware.
+// Wired into the shipping builds (DETECTOR_ESCORT=1 in [core]); awaiting end-to-end verification on our own hardware. With
+// the ids and the decoded alert layout below we know WHERE to connect, WHAT to write/subscribe and how to read an alert.
+// The MaxCam 360c, Max 4 and both Cobra models log in from a third-party client; the Redline 360c and MAX 360c MKII do NOT:
+// they need a withheld pre-login step first. The MKII additionally needs a bonded, encrypted link (numeric-comparison
+// pairing) before it will even accept the account-characteristic write -- without the bond the write fails with ATT error
+// 0x05 and the detector stays silent (vortexopenclaw/radar-detector-protocols 0.7.1). Those two models are excluded in the
+// installer until the pre-login step is published.
 //
 //   Packet:  F5 | len | cmd | data ...      len counts the command byte plus the data (F5 03 8A 01 05 = cmd 8A, data 01 05).
 //            The command byte has bit 7 set. The published notes say data bytes have bit 7 clear, but real replies carry
@@ -59,21 +62,63 @@ static const uint16_t CCCD = 0x2902;                 // the notify descriptor, w
 // ---- requests (client -> detector)
 enum : uint8_t {
   RQ_LOCK = 0x80, RQ_UNLOCK = 0x81, RQ_SETTING_INFO = 0x82, RQ_SETTING_SET = 0x83, RQ_SETTINGS = 0x84,
-  RQ_BANDS_SET = 0x85, RQ_BANDS = 0x86, RQ_VERSION = 0x89, RQ_MODEL_INFO = 0x91, RQ_STATUS = 0x94, RQ_GPS_EQUIPPED = 0x97,
-  RQ_MUTE = 0x9E, RQ_MODEL_NUMBER = 0xA0, RQ_LIVE_ALERT = 0xA2, RQ_LOGIN = 0xA3, RQ_LOGIN_ANSWER = 0xA4, RQ_LOGIN_STATUS = 0xA5,
-  RQ_SERIAL = 0xA8, RQ_COMM_INIT = 0xC0,
+  RQ_BANDS_SET = 0x85, RQ_BANDS = 0x86, RQ_VERSION = 0x89, RQ_MARKER_SET = 0x93, RQ_STATUS = 0x94, RQ_GPS_EQUIPPED = 0x97,
+  RQ_MODEL_INFO = 0x91, RQ_MUTE = 0x9E, RQ_MODEL_NUMBER = 0xA0, RQ_LIVE_ALERT = 0xA2, RQ_LOGIN = 0xA3, RQ_LOGIN_ANSWER = 0xA4,
+  RQ_LOGIN_STATUS = 0xA5, RQ_SERIAL = 0xA8, RQ_COMM_INIT = 0xC0,
+  // RQ_MARKER_SET (0x93): write the GPS-marker switches, F5 03 93 <m1> <m2>; detector echoes RS_MARKERS. Cobra RAD 490i
+  // (same command on the Escort Redline / Max 4). See cobra::marker below. Write back every bit you read, including ones
+  // not in the supported mask.
 };
 // ---- replies (detector -> client)
 enum : uint8_t {
   RS_MUTE_BUTTON = 0x80, RS_ALERTS = 0x82, RS_LOCK = 0x84, RS_UNLOCK = 0x86, RS_ERROR = 0x88, RS_MODEL_NUMBER = 0x89,
-  RS_SETTINGS = 0x8A, RS_SETTING_INFO = 0x8B, RS_BANDS = 0x8C, RS_VERSION = 0x92, RS_MODEL_INFO = 0x95, RS_STATUS = 0x99,
+  RS_SETTINGS = 0x8A, RS_SETTING_INFO = 0x8B, RS_BANDS = 0x8C, RS_BAND_MASK = 0x8F, RS_VERSION = 0x92, RS_MODEL_INFO = 0x95,
+  RS_MARKERS = 0x97, RS_STATUS = 0x99, RS_MARKER_MASK = 0x9B,
   RS_LOGIN_REQUEST = 0xA1, RS_LOGIN_ANSWER = 0xA2, RS_LOGIN_STATUS = 0xA3, RS_ALERTS_FR = 0xA9, RS_BAND_DIR = 0xAA,
   RS_UNSUPPORTED = 0xF0, RS_SETTING_UNKNOWN = 0xF3, RS_SETTING_UNSUPPORTED = 0xF4, RS_INVALID = 0xFF,
+  // RS_BAND_MASK (0x8F) and RS_MARKER_MASK (0x9B) are sent once at login by the Cobra RAD 490i: which band and marker
+  // switches that model actually has. RS_MARKERS (0x97) echoes the current marker bits after RQ_MARKER_SET and on button
+  // presses. (0x97 is also RQ_GPS_EQUIPPED as a *request*; the two never collide -- one is client->detector, one back.)
 };
 // Settings numbers (setting-change requests and the settings reply: one number byte and one value byte each)
 enum : uint8_t { ST_SENSITIVITY = 0x01, ST_BRIGHTNESS = 0x02, ST_PILOT = 0x04, ST_METER = 0x06, ST_MUTE = 0x07, ST_UNITS = 0x0E, ST_COLOR = 0x16, ST_ARROW_MODE = 0x1B };
 static const char* const SENSITIVITY_NAMES[6] = {"Auto", "AutoNoX", "City", "CityLoX", "CityNoX", "Highway"};
 static const char* const COLOR_NAMES[5] = {"Amber", "Red", "Green", "Blue", "Copper"};
+
+// ---- Cobra RAD 490i settings and markers (verified, vortexopenclaw/radar-detector-protocols 0.7.1)
+// Cobra uses the SAME request/reply commands as Escort (RQ_SETTING_SET 0x83 -> RS_SETTINGS 0x8A, RQ_MARKER_SET 0x93 ->
+// RS_MARKERS 0x97) but its OWN setting numbers and values -- do not reuse the Escort ST_*/*_NAMES tables for a Cobra. The
+// official app writes each change, trusts the echo, and re-sends a value even when it is already selected (it does not skip
+// no-op writes). A RAD 700i is expected to share this map but only sensitivity/brightness are confirmed on it.
+namespace cobra {
+// Setting numbers for RQ_SETTING_SET / RS_SETTINGS on the RAD 490i.
+enum : uint8_t {
+  CST_SENSITIVITY = 0x01,   // 00 Auto, 07 Low, 08 Medium, 09 High, 0A Extreme
+  CST_BRIGHTNESS  = 0x02,   // 00 Full dark, 01 Minimum, 02 Medium, 03 Maximum (no auto)
+  CST_AUTO_MUTE   = 0x07,   // 00 Off, 01 On (a verified write as of 0.7.1)
+  CST_VOICE       = 0x0A,   // 00 Off (writes 0A 00), 01 On
+  CST_UNITS       = 0x0E,   // 00 Imperial, 01 Metric
+  CST_CRUISE      = 0x13,   // speed mph 0x14..0xA0 (20..160) step 5; 00 Off
+  CST_OVER_SPEED  = 0x14,   // Over Speed Alert: mph (On writes 0x14 = 20 mph), 00 Off; min20/max160/step5 inferred
+  CST_LANGUAGE    = 0x15,   // 00 English, 01 Spanish
+  CST_DETAIL      = 0x24,   // 00 Less, 01 More
+  CST_SCREENSAVER = 0x25,   // 00 Off, 01 1 minute, 03 3 minutes
+  CST_QUIET_DRIVE = 0x29,   // 00 Off, 01 On
+  CST_K_LOW_BAND  = 0x2B,   // K Low Band Enable: 00 Off, 01 On
+  CST_CAUTION_AREA= 0x2C,   // 00 Off, 01 On
+};
+// GPS markers: RQ_MARKER_SET (0x93) writes two bytes m1,m2; RS_MARKERS (0x97) echoes the current state. Only m1 is used;
+// m2 stayed 0x00. At login the detector sends RS_MARKER_MASK (0x9B) = the supported switches (0x0B = bits 0,1,3) and
+// RS_MARKERS with the current bits (e.g. 0x1B). Bit 4 is set in the live state but is NOT in the mask; the app preserves it
+// in every write, so always send back every bit you read.
+enum : uint8_t { MK_RED_LIGHT_CAM = 0x01, MK_SPEED_CAM = 0x02, MK_SPEED_TRAP = 0x08 };
+// Band block (RQ_BANDS_SET 0x85 / RS_BANDS 0x8C), byte b0. At login the RAD 490i sends RS_BAND_MASK (0x8F) = 27 00 00 00 00
+// (X, K, Ka Super Wide, laser). CORRECTION (0.7.1): b0 bit 1 is K band, NOT Ka -- the official app labels it K on the RAD
+// 490i and the Escort Max 4, and the RAD 700i's old "Ka" label for this bit was also wrong. b0 bit 0 is X, bit 5 is laser.
+// This is the band-ENABLE mask (which bands the detector watches); it is unrelated to the BAND_* codes decoded from a live
+// alert record below, which are verified separately and unchanged.
+enum : uint8_t { BB_X = 0x01, BB_K = 0x02, BB_KA_SUPERWIDE = 0x04, BB_LASER = 0x20 };
+}  // namespace cobra
 
 // Band codes, from the band byte of an alert record: (r2 & 0x1F) >> 2. Verified on real detectors for K, Ka and laser;
 // the rest (X, Ku, POP, Strelka) are inferred. Photo-radar variants (band byte bit 6 set) are a second table, not seen on
@@ -101,6 +146,9 @@ inline std::vector<uint8_t> build(uint8_t cmd, const uint8_t* data = nullptr, si
 }
 inline std::vector<uint8_t> buildMute(bool on) { const uint8_t d = on ? 1 : 0; return build(RQ_MUTE, &d, 1); }
 inline std::vector<uint8_t> buildSettingSet(uint8_t number, uint8_t value) { const uint8_t d[2] = {number, value}; return build(RQ_SETTING_SET, d, 2); }
+// Build a marker-write packet (F5 03 93 m1 m2), Cobra RAD 490i. Mirror RS_MARKERS: pass back every bit you last read,
+// toggling only the one switch you mean to change (see cobra::MK_* and the undocumented bit 4 the app keeps set).
+inline std::vector<uint8_t> buildMarkerSet(uint8_t m1, uint8_t m2 = 0) { const uint8_t d[2] = {m1, m2}; return build(RQ_MARKER_SET, d, 2); }
 
 // Byte stream in, whole packets out. Bytes before an F5 are dropped, and a length or command byte that cannot be right makes
 // it start over at the next F5, so a lost byte only costs one packet. Bluetooth may split a packet over several notifications
