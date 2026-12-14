@@ -110,7 +110,7 @@ area). The panel on the right has the compass heading, the main alert's band, fr
 MUTE / UNMUTE. Tapping the scope during an alert mutes or unmutes (Alert Buttons on). Idle shows READY, the voltage, the
 sensitivity mode and the phone.
 
-Menu > Color Settings (and Info Box) opens **Scope settings**: phosphor colour (Green, Cyan, White, Night: a dim green for
+Menu > **Scope Settings** (it takes the place of Color Settings; there is no Info Box tile on this look): phosphor colour (Green, Cyan, White, Night: a dim green for
 driving after dark), Speed on / off and Compass on / off. The band colours stay fixed so the band is never hidden. The menus
 take the phosphor colour. The R8W sends its heading as a compass point (N, NE, ...), not degrees.
 

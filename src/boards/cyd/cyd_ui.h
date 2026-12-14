@@ -910,7 +910,7 @@ static void menuItemTap(int i) {
     case I_BRIGHT: gBright = (gBright + 1) % BR_N; prefs.putUChar("bright", (uint8_t)gBright); applyBrightness(); break;
     case I_LAYOUT: openPage(PG_LAYOUT); break;
     case I_COLORS: openPage(PG_COLORS); break;
-    case I_INFO: openPage(CYD_SCOPE ? PG_COLORS : PG_INFO); break;   // Scope: speed and compass are on its own settings page
+    case I_INFO: openPage(PG_INFO); break;
     case I_LINK: setLinkEnabled(!gLinkEnabled); break;
     case I_BTNS: gAlertBtns = !gAlertBtns; savePrefs(); dlog("[ui] alert buttons %s", gAlertBtns ? "on" : "off"); break;
     case I_PAIR: pairingOpen(PAIR_MENU_MS, "menu"); page = PG_MAIN; break;
@@ -922,6 +922,12 @@ static void menuItemTap(int i) {
     case I_EXIT: page = PG_MAIN; break;
   }
 }
+// Where menu item i sits in the grid, or -1 if this build hides it. Scope: Info Box is gone (speed and compass are on the
+// Scope Settings page), the tiles after it move up one place.
+static int menuSlot(int i) {
+  if (CYD_SCOPE && i == I_INFO) return -1;
+  return (CYD_SCOPE && i > I_INFO) ? i - 1 : i;
+}
 static void menuScreen(const View& v, const r8::DetSettings& d) {
   // The accent colour is taken once, when the menu opens. It follows the detector's own setting, which is re-read every
   // couple of seconds; if that value ever changed while the menu was open, the whole menu would repaint.
@@ -932,7 +938,6 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
   snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : CYD_SCOPE ? SC_PH_NAMES[gScPh & 3] : gColSrc ? "Display only" : "Match detector");
-  if (CYD_SCOPE) snprintf(val[I_INFO], 28, "%s", gScMph && gScCmp ? "Speed, compass" : gScMph ? "Speed" : gScCmp ? "Compass" : "Off"); else
   snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : (CYD_REDLINE && gInfo >= IB_LOGO1) ? IB_NAME[IB_SPEED] : infoName(gInfo));
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
@@ -942,7 +947,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_DET], 28, "%s", v.connected && gModelTxt[0] ? gModelTxt : "Find new");
   if (wifiSsid[0]) snprintf(val[I_UPDATE], 28, "%s", wifiSsid); else strcpy(val[I_UPDATE], "set up Wi-Fi");
   strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], "");
-  static const char* const T[I_N] = {"Brightness", "Screen Layout", "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
+  static const char* const T[I_N] = {"Brightness", "Screen Layout", CYD_SCOPE ? "Scope Settings" : "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
                                       "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
   // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
   // whole menu every time made the screen flicker.
@@ -952,12 +957,14 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
     tft.fillScreen(K_BLACK);
     pageTitle("MENU", acc);
     hitClear();
-    for (int i = 0; i < I_N; i++) { ck[i][0] = 0; hitAdd(4 + (i % 3) * (TILE_W + TILE_GX), 30 + (i / 3) * 41, TILE_W, 37, A_ITEM, i); }
+    for (int i = 0; i < I_N; i++) { const int k = menuSlot(i); ck[i][0] = 0; if (k >= 0) hitAdd(4 + (k % 3) * (TILE_W + TILE_GX), 30 + (k / 3) * 41, TILE_W, 37, A_ITEM, i); }
   }
   for (int i = 0; i < I_N; i++) {
+    const int k = menuSlot(i);
+    if (k < 0) continue;
     char tk[48]; snprintf(tk, sizeof tk, "%s|%u", val[i], (unsigned)acc);
     if (!chg(i, tk)) continue;
-    drawTile(4 + (i % 3) * (TILE_W + TILE_GX), 30 + (i / 3) * 41, TILE_W, 37, T[i], val[i], acc);   // 5 rows of 37 px
+    drawTile(4 + (k % 3) * (TILE_W + TILE_GX), 30 + (k / 3) * 41, TILE_W, 37, T[i], val[i], acc);   // 5 rows of 37 px
   }
 }
 
