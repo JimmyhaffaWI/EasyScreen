@@ -4,13 +4,13 @@
 // PC (test/esc_test.cpp).
 //   - Framing, login and command ids: from the protocol description published by https://github.com/qoq/esclib.github.io
 //     (credited in README); the code here is our own.
-//   - GATT service/characteristic ids (the uuid namespace below): recovered from the Drive Smarter Android app's own
-//     constant table (classes3.dex), not from a detector capture and not from the detector's firmware.
-// NOT wired into any firmware build yet (DETECTOR_ESCORT stays 0). With the ids below we now know WHERE to connect and WHAT
-// to write/subscribe; what remains before this can talk to a real detector is (1) the exact alert byte layout -- the
-// records in RS_ALERTS / RS_ALERTS_FR are still handed back raw, their band/frequency/strength/direction meaning unverified
-// -- and (2) a capture from a real detector to confirm the whole connect -> login -> subscribe -> alert flow end to end,
-// including which of ESCORT_LIVE_TX / _RX is write vs notify.
+//   - GATT service/characteristic ids (the uuid namespace below), the alert record layout, the family-byte behaviour and the
+//     Cobra findings: from https://github.com/vortexopenclaw/radar-detector-protocols, captured by passively observing the
+//     Bluetooth traffic of real detectors (not by decompiling the vendor's app or its firmware).
+// NOT wired into any firmware build yet (DETECTOR_ESCORT stays 0). With the ids and the decoded alert layout below we know
+// WHERE to connect, WHAT to write/subscribe and how to read an alert; what remains before this can talk to a real detector
+// is (1) the withheld pre-login step on the Redline 360c and MAX 360c MKII (the MaxCam, Max 4 and both Cobra models log in
+// without it) and (2) verification of the whole flow on our own hardware.
 //
 //   Packet:  F5 | len | cmd | data ...      len counts the command byte plus the data (F5 03 8A 01 05 = cmd 8A, data 01 05).
 //            The command byte has bit 7 set. The published notes say data bytes have bit 7 clear, but real replies carry
@@ -32,18 +32,14 @@ namespace esc {
 enum : uint8_t { SOP = 0xF5 };
 
 // ---------------------------------------------------------------- BLE GATT layout
-// Service and characteristic ids, recovered from the Drive Smarter Android app (classes3.dex -- the app's own BtUuid
-// constant table), not from a detector capture. The names are the app's. TX / RX are named from the app's point of view:
-// the app WRITES its F5 requests to ESCORT_LIVE_TX and SUBSCRIBES to ESCORT_LIVE_RX for the detector's replies. That is the
-// usual convention, but confirm it against a real capture before trusting it (TX/RX are sometimes labelled the other way).
-// Only the radar path is listed: the app's camera, Wi-Fi, account, turn-by-turn and user-credential characteristics are
-// deliberately left out (a radar display has no business reading those, and we exclude them by policy).
+// Service and characteristic ids, from passive Bluetooth captures of real detectors (vortexopenclaw/radar-detector-protocols).
+// TX / RX are verified by direction on hardware: the client WRITES its F5 requests to ESCORT_LIVE_TX and SUBSCRIBES to
+// ESCORT_LIVE_RX for the detector's replies. Only the radar path is listed; the camera, Wi-Fi and other characteristics some
+// models expose are deliberately left out (a radar display has no business reading those).
 namespace uuid {
-// Escort / Beltronics (all Escort characteristics share the base b5e22dXX-31ee-42ab-be6a-9be0837aa344). The app's own code
-// (its E1 method) writes to ESCORT_LIVE_TX and subscribes to the radar RX, so TX = write, RX = notify as named -- that is
-// the app's direction, still to be confirmed on hardware. A detector reports its brand (Escort / Beltronics / Cincinnati /
-// Cobra) inside the F5 protocol once connected (see Maker below), so a Cobra, Beltronics or Cincinnati unit that exposes
-// this Escort service speaks the very same F5 framing, login and commands -- only the brand byte differs.
+// Escort / Beltronics (all Escort characteristics share the base b5e22dXX-31ee-42ab-be6a-9be0837aa344). A detector reports a
+// "family" byte in its F5 95 model reply, but it does not identify the brand (see modelName): a Cobra speaks the very same
+// F5 framing, login and commands on these same characteristics -- see COBRA_IRADAR_SERVICE below.
 static const char* const ESCORT_SERVICE  = "b5e22de9-31ee-42ab-be6a-9be0837aa344";
 static const char* const ESCORT_LIVE_TX  = "b5e22dea-31ee-42ab-be6a-9be0837aa344";   // app -> detector (write): send F5 requests here
 static const char* const ESCORT_LIVE_RX  = "b5e22deb-31ee-42ab-be6a-9be0837aa344";   // detector -> app (notify): subscribe for F5 replies
@@ -282,21 +278,23 @@ inline bool nameLooksEscort(const std::string& n) {
   return l.find("escort") != std::string::npos || l.find("max 3") != std::string::npos || l.find("max360") != std::string::npos ||
          l.find("redline") != std::string::npos || l.find("beltronics") != std::string::npos;
 }
-// Cobra detectors (Cobra and Escort are both Cedar Electronics brands; the Drive Smarter app handles them as two separate
-// services). The model list the app recognises: RAD 480i / 490i / 700i, DualPro 360, Road Scout.
+// Cobra detectors (Cobra and Escort are both Cedar Electronics brands, sharing the F5 protocol over the Cobra service id).
 inline bool nameLooksCobra(const std::string& n) {
   std::string l; for (char c : n) l += (char)tolower((unsigned char)c);
   return l.find("cobra") != std::string::npos || l.find("iradar") != std::string::npos ||
          l.find("rad ") != std::string::npos || l.find("dualpro") != std::string::npos || l.find("road scout") != std::string::npos;
 }
 
-// Known detector models the Drive Smarter app lists (from its supported-device registry). Escort/Beltronics first, then Cobra.
-// Only a hint for a picker / for choosing which service id to look for; being on this list is not proof a given unit works.
+// Detector models known to use this protocol. Escort/Beltronics first, then Cobra. Models marked (v) are confirmed on real
+// hardware in vortexopenclaw/radar-detector-protocols; the rest are expected to be compatible but not yet captured. Only a
+// hint for a picker / for choosing which service id to look for; being on this list is not proof a given unit works.
 static const char* const ESCORT_MODELS[] = {
-  "MAXcam 360c", "MAX 360c MKII", "MAX 360c", "MAX 360 MKII", "MAX 360", "MAX 4", "MAX 3", "Redline 360c", "Redline EX", "iXc",
+  "MAXcam 360c", "MAX 360c MKII", "MAX 4", "Redline 360c",          // (v) captured
+  "MAX 360c", "MAX 360 MKII", "MAX 360", "MAX 3", "Redline EX", "Redline Ci 360c", "iXc",   // expected, untested
 };
 static const char* const COBRA_MODELS[] = {
-  "Cobra DualPro 360", "Cobra RAD 700i", "Cobra RAD 490i", "Cobra RAD 480i", "Cobra Road Scout",
+  "Cobra RAD 700i", "Cobra RAD 490i",                              // (v) captured
+  "Cobra RAD 480i", "Cobra DualPro 360", "Cobra Road Scout",       // expected, untested
 };
 
 }  // namespace esc
