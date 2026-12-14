@@ -14,10 +14,29 @@ int main() {
   { Parser ps; auto r = feedAll(ps, {0xF5, 0x03, 0x8A, 0x01, 0x05}); CHECK(r.size() == 1 && r[0].cmd == 0x8A && r[0].data.size() == 2 && r[0].data[1] == 5);
     int n = 0, last = -1; eachSetting(r[0], [&](uint8_t s, uint8_t v) { n++; last = s * 256 + v; }); CHECK(n == 1 && last == 0x0105); }
   { Parser ps; auto r = feedAll(ps, {0xF5, 0x02, 0x99, 0x0B}); CHECK(r.size() == 1 && r[0].cmd == 0x99 && r[0].data[0] == 0x0B); }   // status example
-  { Parser ps; auto r = feedAll(ps, {0xF5, 0x09, 0x95, 0x00, 'M', 'a', 'x', ' ', '3', '6', '0'}); int mk = -1; CHECK(r.size() == 1 && modelName(r[0], &mk) == "Max 360" && mk == 0); }
-  // a Cobra answers the same F5 95 reply with brand byte 0x0F; the model name decodes the same way
-  { Parser ps; auto r = feedAll(ps, {0xF5, 0x08, 0x95, 0x0F, 'R', 'A', 'D', '4', '8', '0'}); int mk = -1; CHECK(r.size() == 1 && modelName(r[0], &mk) == "RAD480" && mk == MK_COBRA); }
-  CHECK(!strcmp(makerName(MK_ESCORT), "Escort") && !strcmp(makerName(MK_COBRA), "Cobra") && !strcmp(makerName(MK_BELTRONICS), "Beltronics") && !strcmp(makerName(MK_CINCINNATI), "Cincinnati Microwaves") && !strcmp(makerName(0x7F), "Unknown"));
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x09, 0x95, 0x00, 'M', 'a', 'x', ' ', '3', '6', '0'}); int fb = -1; CHECK(r.size() == 1 && modelName(r[0], &fb) == "Max 360" && fb == 0); }
+  // Cobra RAD 490i sends family byte 0x00 (same as Escort), RAD 700i sends 0x03 -- the byte does not identify the brand
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x09, 0x95, 0x03, 'R', 'A', 'D', ' ', '7', '0', '0'}); int fb = -1; CHECK(r.size() == 1 && modelName(r[0], &fb) == "RAD 700" && fb == 3); }
+
+  // Alert decode (verified sample records from vortexopenclaw/radar-detector-protocols)
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x05, 0x82, 0x74, 0x0E, 0x32, 0x1E}); CHECK(r.size() == 1);
+    auto av = alerts(r[0]); CHECK(av.size() == 1);
+    const Alert& a = av[0]; CHECK(a.band == BAND_KA && a.freqMHz == 34676 && a.strength == 30 && a.dir == DIR_NONE && !a.longForm && !a.suppressed); }
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x05, 0x82, 0x57, 0x3C, 0x29, 0x1F}); auto a = alerts(r[0])[0];   // Max 4 K 24.151 GHz
+    CHECK(a.band == BAND_K && a.freqMHz == 24151 && a.strength == 31); }
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x05, 0x82, 0x00, 0x01, 0x38, 0x06}); auto a = alerts(r[0])[0];   // Cobra laser, 128 pps
+    CHECK(a.band == BAND_LASER && a.freqMHz == 0 && a.laserField == 128 && a.strength == 6); }
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x06, 0xA9, 0x2C, 0x08, 0x32, 0x23, 0x00}); auto a = alerts(r[0])[0];  // MKII Ka front arrow, strength in r3
+    CHECK(a.band == BAND_KA && a.longForm && a.dir == DIR_FRONT && a.frontStr == 3 && a.rearStr == 0 && a.strength == 3); }
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x06, 0xA9, 0x67, 0x07, 0x32, 0x40, 0x17}); auto a = alerts(r[0])[0];  // MKII Ka rear arrow, strength in r4
+    CHECK(a.band == BAND_KA && a.dir == DIR_REAR && a.frontStr == 0 && a.rearStr == 0x17 && a.strength == 0x17); }
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x0B, 0xA9, 0x02, 0x00, 0x38, 0x5F, 0x20, 0x72, 0x14, 0x32, 0x28, 0x00}); // Redline laser + Ka in one frame
+    auto av = alerts(r[0]); CHECK(av.size() == 2 && av[0].band == BAND_LASER && av[1].band == BAND_KA && av[1].freqMHz == 35442); }
+  { Parser ps; auto r = feedAll(ps, {0xF5, 0x01, 0x82}); CHECK(r.size() == 1 && isAllClear(r[0]) && alerts(r[0]).empty()); }   // all clear
+  // band-byte bit 5: a locked-out/suppressed K record (0x09) vs a live one (0x29)
+  { AlertRaw sup{{0x59, 0x3C, 0x09, 0x1E, 0}, 4}, live{{0x59, 0x3C, 0x29, 0x1E, 0}, 4};
+    CHECK(decodeAlert(sup).band == BAND_K && decodeAlert(sup).suppressed && !decodeAlert(live).suppressed); }
+  CHECK(!strcmp(bandName(BAND_KA), "Ka") && !strcmp(bandName(BAND_K), "K") && !strcmp(bandName(BAND_LASER), "Laser"));
   // stream handling: junk before, two packets in one go, one split in two, a bad length, a bad command byte
   { Parser ps; auto r = feedAll(ps, {0x00, 0x7F, 0xF5, 2, 0x9E, 1, 0xF5, 2, 0x99, 0x03});
     CHECK(r.size() == 2 && r[0].cmd == 0x9E && r[1].cmd == 0x99); }
