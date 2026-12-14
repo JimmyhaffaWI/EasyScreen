@@ -88,13 +88,10 @@ static void rlPanel() {
   ck[3][0] = ck[4][0] = ck[5][0] = ck[6][0] = 0;          // everything inside repaints over the fresh panel
 }
 // The info box (left square): what Menu > Info Box picks, like the other looks: the detector's own left-display setting
-// (speed, speed + compass, compass, voltage, altitude) or, chosen on the display, speed / voltage / compass / a logo or
-// car brand. Numbers sit on the box colour; a logo sits on black (scaled down to fit the square when it is bigger).
+// (speed, speed + compass, compass, voltage, altitude) or, chosen on the display, speed / voltage / compass / your logo
+// (no car brands on this look). Numbers sit on the box colour; a logo sits on black (scaled down to fit the square when it is bigger).
 static void rlLogo(int which, int x0, int y0, int bw, int bh) {
   const uint16_t* data = nullptr; int w = 0, h = 0;
-#ifdef HAVE_BRANDS
-  if (which >= IB_N && which - IB_N < NBRANDS) { const BrandImg& b = BRANDS[which - IB_N]; data = b.data; w = b.w; h = b.h; }
-#endif
 #ifdef HAVE_LOGO1
   if (which == IB_LOGO1) { data = LOGO1_DATA; w = LOGO1_W; h = LOGO1_H; }
 #endif
@@ -127,7 +124,8 @@ static void rlInfoBox(const View& v, const Snap& s, uint16_t fill, uint16_t txt)
   int left = gInfoMatch ? d.leftDisplay : -1;
   bool logo = false;
   if (!gInfoMatch) {
-    if (gInfo >= IB_LOGO1) logo = true;
+    if (gInfo >= IB_N) left = r8::LD_SPEED;                       // a car brand (picked on another look): no brands here, show speed
+    else if (gInfo >= IB_LOGO1) logo = true;
     else if (gInfo == IB_COMPASS) left = r8::LD_COMPASS;
     else if (gInfo == IB_VOLT) left = r8::LD_VOLTAGE;
     else left = r8::LD_SPEED;

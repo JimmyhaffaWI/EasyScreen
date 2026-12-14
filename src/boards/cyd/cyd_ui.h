@@ -50,7 +50,9 @@ static void buildPickList() {
 #ifdef HAVE_LOGO2
   pickList[NPICK++] = IB_LOGO2;
 #endif
+#if !CYD_REDLINE                                                     // the Redline look offers your logos, no car brands
   for (int i = 0; i < NBRANDS; i++) pickList[NPICK++] = (uint8_t)(IB_N + i);
+#endif
   for (int i = 1; i < NPICK; i++) {                                  // insertion sort by name
     uint8_t v = pickList[i]; int j = i - 1;
     while (j >= 0 && strcasecmp(infoName(pickList[j]), infoName(v)) > 0) { pickList[j + 1] = pickList[j]; j--; }
@@ -914,7 +916,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
   snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : gColSrc ? "Display only" : "Match detector");
-  snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : infoName(gInfo));
+  snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : (CYD_REDLINE && gInfo >= IB_N) ? IB_NAME[IB_SPEED] : infoName(gInfo));
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
   if (pairingActive()) { int s = pairingSecsLeft(); snprintf(val[I_PAIR], 28, "ON %d:%02d", s / 60, s % 60); } else strcpy(val[I_PAIR], "2 minutes");
@@ -965,8 +967,9 @@ static void infoScreen(const r8::DetSettings& d) {
   const uint16_t acc = u565(accentRGB(d));
   static const char* nm[6]; int n = 0, cur = -1;
   nm[n++] = "Match detector"; nm[n++] = "Speed"; nm[n++] = "Voltage"; nm[n++] = "Compass";
-  if (NPICK) nm[n++] = "Logos, brands";
+  if (NPICK) nm[n++] = CYD_REDLINE ? "Logos" : "Logos, brands";
   cur = gInfoMatch ? 0 : (gInfo == IB_SPEED ? 1 : gInfo == IB_VOLT ? 2 : gInfo == IB_COMPASS ? 3 : (NPICK ? 4 : -1));
+  if (CYD_REDLINE && !gInfoMatch && gInfo >= IB_N) cur = 1;          // a car brand from another look shows as Speed here
   optionScreen("INFO BOX", nm, n, cur, acc, "");
 }
 static void infoPick(int i) {
@@ -979,7 +982,7 @@ static void brandScreen(const r8::DetSettings& d) {
   const uint16_t acc = u565(accentRGB(d));
   char key[60]; snprintf(key, sizeof key, "brand|%d|%d|%u", brandPage, gInfo, (unsigned)acc);
   if (!chg(0, key)) return;
-  tft.fillScreen(K_BLACK); pageTitle("LOGOS AND CAR BRANDS", acc); hitClear();
+  tft.fillScreen(K_BLACK); pageTitle(CYD_REDLINE ? "LOGOS" : "LOGOS AND CAR BRANDS", acc); hitClear();
   const int first = brandPage * BRANDS_PER_PAGE;
   for (int k = 0; k < BRANDS_PER_PAGE && first + k < NPICK; k++) {
     const int x = 4 + (k % 2) * 158, y = 32 + (k / 2) * 40;
