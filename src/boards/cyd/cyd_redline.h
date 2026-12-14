@@ -7,7 +7,7 @@
 //
 // Layout (320 x 240, landscape), built to give the panel as much of the screen as possible:
 //   y   0..28   status row: link dot + detector model (left), FRONT arrow (centre), phone state + menu button (right)
-//   y  62..152  the panel (no frame): speed box, frequency box, band badge, a rising 8-bar signal meter, x 22..296;
+//   y  66..146  the panel (no frame, two 80 x 80 boxes): speed box, frequency box, band badge, a rising 8-bar signal meter, x 22..296;
 //               the SIDE arrows sit in the margins left and right of it (x 0..18 / 301..319)
 //   y 162..186  status line (laser gun, mute state, more alerts / link state)
 //   y 200..238  MUTE (left) and LOCK OUT (right) with the REAR arrow between them
@@ -77,10 +77,10 @@ static void rlStatusRow(const View& v, uint16_t acc) {
 
 // ------------------------------------------------------------------ the panel
 static const int RL_PX = 20, RL_PY = 58, RL_PW = 280, RL_PH = 98;   // the area the panel clears (no frame drawn)
-static const int RL_BY = 62, RL_BH = 90;                  // box tops / heights
-static const int RL_SX = 22, RL_SW = 56;                  // speed box
-static const int RL_NX = 82, RL_NW = 106;                 // frequency box
-static const int RL_BCX = 211, RL_BCY = 107, RL_BR = 20;  // band badge
+static const int RL_BY = 66, RL_BH = 80;                  // box tops / heights: the two boxes are 80 x 80 squares
+static const int RL_SX = 22, RL_SW = 80;                  // speed box
+static const int RL_NX = 106, RL_NW = 80;                 // frequency box
+static const int RL_BCX = 210, RL_BCY = 106, RL_BR = 20;  // band badge
 static const int RL_GX = 234, RL_GW = 6, RL_GG = 2;       // signal meter: 8 bars, 6 px wide, 2 px apart, rising left to right
 static void rlPanel() {
   if (!chg(10, "panel")) return;
@@ -90,15 +90,15 @@ static void rlPanel() {
 static void rlSpeed(const char* num, const char* unit, uint16_t fill, uint16_t txt) {
   tft.fillRoundRect(RL_SX, RL_BY, RL_SW, RL_BH, 8, fill);
   static const Fnt* const N[] = {&FB24, &FB18, &FB12};
-  textBox(RL_SX + 2, RL_BY + 10, RL_SW - 4, 44, num, txt, N, 3, MC_DATUM, fill);
-  textBox(RL_SX + 2, RL_BY + 60, RL_SW - 4, 20, unit, txt, L_TINY, 3, MC_DATUM, fill);
+  textBox(RL_SX + 3, RL_BY + 6, RL_SW - 6, 44, num, txt, N, 3, MC_DATUM, fill);
+  textBox(RL_SX + 3, RL_BY + 52, RL_SW - 6, 20, unit, txt, L_TINY, 3, MC_DATUM, fill);
 }
 static void rlNumber(const char* s, const char* unit, uint16_t col, uint16_t fill) {
   tft.fillRoundRect(RL_NX, RL_BY, RL_NW, RL_BH, 8, fill);
   static const Fnt* const N[] = {&FB24, &FB18, &FB12, &FB9};
   if (!unit[0]) { textBox(RL_NX + 3, RL_BY + (RL_BH - 44) / 2, RL_NW - 6, 44, s, col, N, 4, MC_DATUM, fill); return; }   // alone: centred
-  textBox(RL_NX + 3, RL_BY + 10, RL_NW - 6, 44, s, col, N, 4, MC_DATUM, fill);
-  textBox(RL_NX + 3, RL_BY + 60, RL_NW - 6, 20, unit, col, L_TINY, 3, MC_DATUM, fill);
+  textBox(RL_NX + 3, RL_BY + 6, RL_NW - 6, 44, s, col, N, 4, MC_DATUM, fill);
+  textBox(RL_NX + 3, RL_BY + 52, RL_NW - 6, 20, unit, col, L_TINY, 3, MC_DATUM, fill);
 }
 static void rlBadge(const char* s, uint16_t ring, uint16_t txt) {
   tft.fillCircle(RL_BCX, RL_BCY, RL_BR, K_BLACK);
