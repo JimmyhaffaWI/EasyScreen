@@ -967,22 +967,31 @@ static void infoScreen(const r8::DetSettings& d) {
   const uint16_t acc = u565(accentRGB(d));
   static const char* nm[6]; int n = 0, cur = -1;
   nm[n++] = "Match detector"; nm[n++] = "Speed"; nm[n++] = "Voltage"; nm[n++] = "Compass";
-  if (NPICK) nm[n++] = CYD_REDLINE ? "Logos" : "Logos, brands";
   cur = gInfoMatch ? 0 : (gInfo == IB_SPEED ? 1 : gInfo == IB_VOLT ? 2 : gInfo == IB_COMPASS ? 3 : (NPICK ? 4 : -1));
-  if (CYD_REDLINE && !gInfoMatch && gInfo >= IB_N) cur = 1;          // a car brand from another look shows as Speed here
+#if CYD_REDLINE
+  // Redline: no car brands, so the logos (at most two) are listed right here instead of behind a "Logos" page
+  for (int k = 0; k < NPICK && n < 6; k++) { nm[n] = infoName(pickList[k]); if (!gInfoMatch && gInfo == pickList[k]) cur = n; n++; }
+  if (!gInfoMatch && gInfo >= IB_N) cur = 1;                           // a car brand from another look shows as Speed here
+#else
+  if (NPICK) nm[n++] = "Logos, brands";
+#endif
   optionScreen("INFO BOX", nm, n, cur, acc, "");
 }
 static void infoPick(int i) {
   if (i == 0) { gInfoMatch = true; savePrefs(); }
   else if (i <= 3) { gInfoMatch = false; gInfo = i == 1 ? IB_SPEED : i == 2 ? IB_VOLT : IB_COMPASS; prefs.putUChar("ibox", (uint8_t)gInfo); savePrefs(); }
+#if CYD_REDLINE
+  else if (i - 4 < NPICK) { gInfoMatch = false; gInfo = pickList[i - 4]; prefs.putUChar("ibox", (uint8_t)gInfo); savePrefs(); }
+#else
   else { brandPage = 0; openPage(PG_BRAND); return; }
+#endif
   needRepaint = true; resetKeys();
 }
 static void brandScreen(const r8::DetSettings& d) {
   const uint16_t acc = u565(accentRGB(d));
   char key[60]; snprintf(key, sizeof key, "brand|%d|%d|%u", brandPage, gInfo, (unsigned)acc);
   if (!chg(0, key)) return;
-  tft.fillScreen(K_BLACK); pageTitle(CYD_REDLINE ? "LOGOS" : "LOGOS AND CAR BRANDS", acc); hitClear();
+  tft.fillScreen(K_BLACK); pageTitle("LOGOS AND CAR BRANDS", acc); hitClear();
   const int first = brandPage * BRANDS_PER_PAGE;
   for (int k = 0; k < BRANDS_PER_PAGE && first + k < NPICK; k++) {
     const int x = 4 + (k % 2) * 158, y = 32 + (k / 2) * 40;
