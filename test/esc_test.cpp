@@ -84,6 +84,15 @@ int main() {
     CHECK(!strcmp(uuid::ESCORT_SERVICE + 8, uuid::ESCORT_LIVE_TX + 8) && !strcmp(uuid::ESCORT_LIVE_TX + 8, uuid::ESCORT_LIVE_RX + 8));   // same base after the first group
     CHECK(strcmp(uuid::ESCORT_LIVE_TX, uuid::ESCORT_LIVE_RX) && strcmp(uuid::ESCORT_SERVICE, uuid::ESCORT_LIVE_TX));
     CHECK(uuid::DEVICE_INFO_SERVICE == 0x180A && uuid::DI_MODEL == 0x2A24 && uuid::CCCD == 0x2902); }
+  // Cobra RAD 490i settings/marker map (0.7.1): command ids distinct, marker builder frames correctly, bit values as published
+  CHECK(RQ_MARKER_SET == 0x93 && RS_MARKERS == 0x97 && RS_BAND_MASK == 0x8F && RS_MARKER_MASK == 0x9B);
+  CHECK(cobra::CST_DETAIL == 0x24 && cobra::CST_K_LOW_BAND == 0x2B && cobra::CST_CAUTION_AREA == 0x2C && cobra::CST_OVER_SPEED == 0x14);
+  CHECK(cobra::MK_RED_LIGHT_CAM == 0x01 && cobra::MK_SPEED_CAM == 0x02 && cobra::MK_SPEED_TRAP == 0x08);        // bits 0,1,3
+  CHECK((cobra::MK_RED_LIGHT_CAM | cobra::MK_SPEED_CAM | cobra::MK_SPEED_TRAP) == 0x0B);                        // == the 9B supported mask
+  CHECK(cobra::BB_K == 0x02 && cobra::BB_KA_SUPERWIDE == 0x04);                                                // b0 bit1 is K, not Ka
+  { auto m = buildMarkerSet(0x1B);          // echo every bit back incl. the undocumented bit 4; speed-trap off -> clear only its bit
+    CHECK(m.size() == 5 && m[0] == SOP && m[1] == 3 && m[2] == RQ_MARKER_SET && m[3] == 0x1B && m[4] == 0x00);
+    auto off = buildMarkerSet(0x1B & (uint8_t)~cobra::MK_SPEED_TRAP); CHECK(off[3] == 0x13); }
   printf(fails ? "%d FAILED\n" : "all escort tests passed\n", fails);
   return fails != 0;
 }
