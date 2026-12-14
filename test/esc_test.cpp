@@ -54,6 +54,14 @@ int main() {
     CHECK(me.answer(Packet{RS_LOGIN_REQUEST, {1, 2, 3}}).empty());                  // short challenge: no answer
   }
   CHECK(nameLooksEscort("MAX 360c") && nameLooksEscort("Redline 360c") && nameLooksEscort("ESCORT Live") && !nameLooksEscort("R8W") && !nameLooksEscort("DS1"));
+  CHECK(nameLooksCobra("Cobra RAD 480i") && nameLooksCobra("DualPro 360") && nameLooksCobra("Road Scout") && !nameLooksCobra("R8W") && !nameLooksCobra("MAX 360c"));
+  // GATT ids: well-formed 128-bit UUID strings, the Escort characteristics share the service base, TX and RX differ by one nibble
+  { auto wellFormed = [](const char* u) { if (strlen(u) != 36) return false; for (int i = 0; i < 36; i++) { char c = u[i];
+      if (i == 8 || i == 13 || i == 18 || i == 23) { if (c != '-') return false; } else if (!isxdigit((unsigned char)c)) return false; } return true; };
+    CHECK(wellFormed(uuid::ESCORT_SERVICE) && wellFormed(uuid::ESCORT_LIVE_TX) && wellFormed(uuid::ESCORT_LIVE_RX) && wellFormed(uuid::COBRA_IRADAR_SERVICE));
+    CHECK(!strcmp(uuid::ESCORT_SERVICE + 8, uuid::ESCORT_LIVE_TX + 8) && !strcmp(uuid::ESCORT_LIVE_TX + 8, uuid::ESCORT_LIVE_RX + 8));   // same base after the first group
+    CHECK(strcmp(uuid::ESCORT_LIVE_TX, uuid::ESCORT_LIVE_RX) && strcmp(uuid::ESCORT_SERVICE, uuid::ESCORT_LIVE_TX));
+    CHECK(uuid::DEVICE_INFO_SERVICE == 0x180A && uuid::DI_MODEL == 0x2A24 && uuid::CCCD == 0x2902); }
   printf(fails ? "%d FAILED\n" : "all escort tests passed\n", fails);
   return fails != 0;
 }

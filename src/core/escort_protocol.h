@@ -1,9 +1,16 @@
 // escort_protocol.h
-// Escort / Beltronics detectors over Bluetooth: packet framing, the login (challenge and response) and the command ids.
-// Pure C++ (no Arduino dependencies) so it can be unit-tested on a PC (test/esc_test.cpp). Written from the protocol
-// description published by https://github.com/qoq/esclib.github.io (credited in README); the code here is our own.
-// NOT wired into any firmware build yet: the Bluetooth service ids and the alert byte layout are still unknown (they need a
-// capture from a real detector), so there is nothing to connect it to. DETECTOR_ESCORT stays 0.
+// Escort / Beltronics detectors over Bluetooth: packet framing, the login (challenge and response), the command ids and
+// the BLE GATT layout (service and characteristic ids). Pure C++ (no Arduino dependencies) so it can be unit-tested on a
+// PC (test/esc_test.cpp).
+//   - Framing, login and command ids: from the protocol description published by https://github.com/qoq/esclib.github.io
+//     (credited in README); the code here is our own.
+//   - GATT service/characteristic ids (the uuid namespace below): recovered from the Drive Smarter Android app's own
+//     constant table (classes3.dex), not from a detector capture and not from the detector's firmware.
+// NOT wired into any firmware build yet (DETECTOR_ESCORT stays 0). With the ids below we now know WHERE to connect and WHAT
+// to write/subscribe; what remains before this can talk to a real detector is (1) the exact alert byte layout -- the
+// records in RS_ALERTS / RS_ALERTS_FR are still handed back raw, their band/frequency/strength/direction meaning unverified
+// -- and (2) a capture from a real detector to confirm the whole connect -> login -> subscribe -> alert flow end to end,
+// including which of ESCORT_LIVE_TX / _RX is write vs notify.
 //
 //   Packet:  F5 | len | cmd | data ...      len counts the command byte plus the data (F5 03 8A 01 05 = cmd 8A, data 01 05).
 //            The command byte has bit 7 set. The published notes say data bytes have bit 7 clear, but real replies carry
@@ -23,6 +30,27 @@
 namespace esc {
 
 enum : uint8_t { SOP = 0xF5 };
+
+// ---------------------------------------------------------------- BLE GATT layout
+// Service and characteristic ids, recovered from the Drive Smarter Android app (classes3.dex -- the app's own BtUuid
+// constant table), not from a detector capture. The names are the app's. TX / RX are named from the app's point of view:
+// the app WRITES its F5 requests to ESCORT_LIVE_TX and SUBSCRIBES to ESCORT_LIVE_RX for the detector's replies. That is the
+// usual convention, but confirm it against a real capture before trusting it (TX/RX are sometimes labelled the other way).
+// Only the radar path is listed: the app's camera, Wi-Fi, account, turn-by-turn and user-credential characteristics are
+// deliberately left out (a radar display has no business reading those, and we exclude them by policy).
+namespace uuid {
+// Escort / Beltronics (all Escort characteristics share the base b5e22dXX-31ee-42ab-be6a-9be0837aa344).
+static const char* const ESCORT_SERVICE  = "b5e22de9-31ee-42ab-be6a-9be0837aa344";
+static const char* const ESCORT_LIVE_TX  = "b5e22dea-31ee-42ab-be6a-9be0837aa344";   // app -> detector (write): send F5 requests here
+static const char* const ESCORT_LIVE_RX  = "b5e22deb-31ee-42ab-be6a-9be0837aa344";   // detector -> app (notify): subscribe for F5 replies
+// Cobra iRadar: its own service. The app matches on this id for Cobra models; its characteristics are not recovered yet,
+// so there is nothing to read from a Cobra beyond the standard Device Information service below.
+static const char* const COBRA_IRADAR_SERVICE = "2a668fa4-2902-4468-8568-3ebe69a930a0";
+// Standard Device Information (model, serial, firmware, maker) -- same service every detector exposes.
+static const uint16_t DEVICE_INFO_SERVICE = 0x180A;
+static const uint16_t DI_MODEL = 0x2A24, DI_SERIAL = 0x2A25, DI_SW_REVISION = 0x2A28, DI_MANUFACTURER = 0x2A29, DI_PNP_ID = 0x2A50;
+static const uint16_t CCCD = 0x2902;                 // the notify descriptor, written 0x0001 to turn ESCORT_LIVE_RX on
+}  // namespace uuid
 
 // ---- requests (client -> detector)
 enum : uint8_t {
@@ -178,10 +206,28 @@ inline std::string modelName(const Packet& p, int* maker = nullptr) {
   return s;
 }
 // Advertised names are not documented; the ones the Escort app shows start with the model ("MAX 360", "Redline ...").
+// The surest match is the advertised service id (uuid::ESCORT_SERVICE / uuid::COBRA_IRADAR_SERVICE); use the name only as a
+// fallback when the advertisement does not carry the service id.
 inline bool nameLooksEscort(const std::string& n) {
   std::string l; for (char c : n) l += (char)tolower((unsigned char)c);
   return l.find("escort") != std::string::npos || l.find("max 3") != std::string::npos || l.find("max360") != std::string::npos ||
          l.find("redline") != std::string::npos || l.find("beltronics") != std::string::npos;
 }
+// Cobra detectors (Cobra and Escort are both Cedar Electronics brands; the Drive Smarter app handles them as two separate
+// services). The model list the app recognises: RAD 480i / 490i / 700i, DualPro 360, Road Scout.
+inline bool nameLooksCobra(const std::string& n) {
+  std::string l; for (char c : n) l += (char)tolower((unsigned char)c);
+  return l.find("cobra") != std::string::npos || l.find("iradar") != std::string::npos ||
+         l.find("rad ") != std::string::npos || l.find("dualpro") != std::string::npos || l.find("road scout") != std::string::npos;
+}
+
+// Known detector models the Drive Smarter app lists (from its supported-device registry). Escort/Beltronics first, then Cobra.
+// Only a hint for a picker / for choosing which service id to look for; being on this list is not proof a given unit works.
+static const char* const ESCORT_MODELS[] = {
+  "MAXcam 360c", "MAX 360c MKII", "MAX 360c", "MAX 360 MKII", "MAX 360", "MAX 4", "MAX 3", "Redline 360c", "Redline EX", "iXc",
+};
+static const char* const COBRA_MODELS[] = {
+  "Cobra DualPro 360", "Cobra RAD 700i", "Cobra RAD 490i", "Cobra RAD 480i", "Cobra Road Scout",
+};
 
 }  // namespace esc
