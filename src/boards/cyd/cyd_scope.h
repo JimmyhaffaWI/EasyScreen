@@ -3,7 +3,7 @@
 // it is from the car is its signal strength (a stronger signal sits closer to the car) and its colour is the band (amber for
 // X / K / MRCD / cameras, red for Ka and laser). The panel on the right has the compass, the main alert's band, frequency
 // and signal bars, the other alerts and a LOCK OUT / MUTE button. Speed sits in the top-left corner, the menu button in the
-// bottom-left corner. Phosphor colour (green, cyan, white, night), speed and compass are set in Menu > Color Settings.
+// bottom-left corner. Phosphor colour (green, cyan, white, night), speed and compass are set in Menu > Scope Settings.
 // Compiled only with -DCYD_SCOPE=1 (envs cyd_scope, cyd_scope_demo). Included by cyd_ui.h, which uses scopeIdle() and
 // scopeAlert() instead of idleScreen() and alertScreen(). Menus, picker, pairing, Wi-Fi update, touch calibration and
 // layouts are the same code as the default CYD build.
