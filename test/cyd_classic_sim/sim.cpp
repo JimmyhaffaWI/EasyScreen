@@ -70,7 +70,6 @@ int main() {
   g.alerts = r8::AlertSnapshot(); ui::gInfoMatch = false;
   gInfo = IB_VOLT; ui::resetKeys(); settle(); dump("info-volt");
   gInfo = IB_COMPASS; ui::resetKeys(); settle(); dump("info-compass");
-  gInfo = IB_LOGO1; ui::resetKeys(); settle(); dump("info-logo");
   gInfo = IB_N + 1; ui::resetKeys(); settle(); dump("info-brand");                 // a car brand left over from another look: speed
   ui::page = ui::PG_INFO; ui::resetKeys(); settle(); dump("info-menu"); ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
   gInfo = IB_SPEED; ui::gInfoMatch = true; ui::resetKeys();
