@@ -44,7 +44,8 @@ into the Pi). The log records:
 - your marks
 - strong devices no rule knows
 
-With a GPS puck, each entry has its place; without one, its time.
+With a GPS puck, each entry has its place; without one, its time. **Without the USB drive nothing is logged:** the
+Pi still decides and alerts, but the Map, Learn tab and marks need the drive.
 
 **Map tab (phone page).** One drive at a time, or all of them:
 - **Blue:** detector alerts. **Orange:** Pi alerts. **Yellow:** Pi hints. **Green / grey:** your "police" / "not
@@ -93,7 +94,7 @@ The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it
 **What an update does:**
 - **Pi program:** every file is downloaded and checked against its GitHub hash.
 - **Safety:** the new version must load before it replaces the running one, and the old one is kept. If the new one
-  fails to start 4 times in a row, `guard.sh` puts the old one back.
+  fails to start 4 times in a row, or an update stopped halfway, `guard.sh` puts the old one back.
 - **Radio channels:** your state's file.
 - **Spotter firmware:** flashed over its USB cable with esptool, which erases it first, like the installer page.
 - **The read-only card:** stays protected. Each save unlocks its read-only lower layer (`/media/root-ro`) only for the

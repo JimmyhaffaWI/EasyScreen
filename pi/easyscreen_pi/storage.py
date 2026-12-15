@@ -2,7 +2,8 @@
 
 Any USB stick works (FAT32, exFAT or ext4). The Pi uses the first USB disk partition it finds, mounts it at MOUNT if
 nothing else has (FAT: with "flush", so writes reach the stick quickly when the car cuts power), and keeps its files in
-easyscreen/ on it. Without a stick, the log goes to RAM and is gone at the next restart (the phone page says so)."""
+easyscreen/ on it. Without a stick there is NO drive log: the Map, Learn and the Police here / Not police marks need it
+(the phone page says so). The RAM folder (FALLBACK) only holds small working files, never the log."""
 import logging, os, re, subprocess
 
 log = logging.getLogger("storage")

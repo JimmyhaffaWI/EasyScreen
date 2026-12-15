@@ -5,8 +5,15 @@
 D=${ES_DIR:-/opt/easyscreen-pi}
 C=${ES_STARTS:-/run/easyscreen-pi.starts}
 n=$(cat "$C" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$C"
-[ "$n" -ge 4 ] && [ -f "$D/.updated" ] && [ -d "$D/easyscreen_pi.prev" ] || exit 0
-echo "easyscreen-pi: the updated program keeps failing; going back to the previous one"
+# An update that stopped halfway (power cut, full card) can leave no program folder at all: put the previous one back
+# straight away. Otherwise wait for 4 failed starts of an updated program.
+if [ -d "$D/easyscreen_pi.prev" ] && [ ! -d "$D/easyscreen_pi" ]; then
+  echo "easyscreen-pi: no program folder (an update stopped halfway); going back to the previous one"
+elif [ "$n" -ge 4 ] && [ -f "$D/.updated" ] && [ -d "$D/easyscreen_pi.prev" ]; then
+  echo "easyscreen-pi: the updated program keeps failing; going back to the previous one"
+else
+  exit 0
+fi
 back() {
   [ -d "$1$D/easyscreen_pi.prev" ] || return 0
   rm -rf "$1$D/easyscreen_pi.bad"

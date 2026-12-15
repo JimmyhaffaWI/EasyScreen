@@ -18,6 +18,7 @@ class App:
         self.updater = updater or Updater(cfg, persist)
         self.run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, timeout=60, **kw))
         self.sessions = {}
+        self.op_lock = threading.Lock()
         self.storage, self.static_dir = storage, static_dir
         self.job = {"kind": "", "running": False, "lines": [], "result": None, "error": "", "note": ""}
 
@@ -156,6 +157,7 @@ class App:
         return {"fields": fields}
 
     def save_settings(self, form):
+        self._not_busy()
         vals = web.validate(form)
         try:
             text = open(self.conf_path).read()
@@ -183,6 +185,7 @@ class App:
         return out
 
     def wifi_add(self, ssid, password):
+        self._not_busy()
         ssid = (ssid or "").strip()
         if not 1 <= len(ssid.encode()) <= 32:
             raise ValueError("a network name is 1 to 32 characters")
@@ -209,6 +212,8 @@ class App:
 
     # ---- Tools
     def action(self, do):
+        if do in ("restart", "reboot", "repair", "protect-on", "protect-off"):
+            self._not_busy()
         if do == "restart":
             self.later(1, ["systemctl", "restart", "easyscreen-pi"])
             return {"message": "Restarting the service (about 10 s)."}
@@ -233,10 +238,16 @@ class App:
         raise ValueError("unknown action")
 
     # ---- Update (one job at a time, in a thread; the page polls /api/job)
-    def start_job(self, kind, parts=()):
+    def _not_busy(self):
+        """Settings, Wi-Fi and restarts wait until an update job is done (they would restart or save under it)."""
         if self.job["running"]:
-            raise ValueError("an update job is already running")
-        self.job = {"kind": kind, "running": True, "lines": [], "result": None, "error": "", "note": ""}
+            raise ValueError("an update is running; try again when it's done")
+
+    def start_job(self, kind, parts=()):
+        with self.op_lock:                                  # two taps on Install: only one job
+            if self.job["running"]:
+                raise ValueError("an update job is already running")
+            self.job = {"kind": kind, "running": True, "lines": [], "result": None, "error": "", "note": ""}
         threading.Thread(target=self._job, args=(kind, list(parts)), daemon=True).start()
         return {"started": kind}
 
@@ -287,15 +298,18 @@ class App:
                 if "spotter" in parts:
                     self._say("Spotter firmware: downloading...")
                     img = self.updater.spotter_image()
-                    port = self.reader.pause()
+                    paused = False
                     try:
+                        port = self.reader.pause()          # raises if the port isn't confirmed closed
+                        paused = True
                         if not port:
                             raise IOError("no Spotter on USB")
                         self._say("Flashing the Spotter on %s (erases it first, about a minute)..." % port)
                         flash_spotter(port, img, lambda l: self._say("  " + l) if ("%" in l or "Hash" in l or "Erasing" in l or "Hard" in l) else None)
                         self._say("  Spotter flashed.")
                     finally:
-                        self.reader.resume()
+                        if paused:
+                            self.reader.resume()
                         os.remove(img)
                 if "map" in parts:
                     self._build_map()

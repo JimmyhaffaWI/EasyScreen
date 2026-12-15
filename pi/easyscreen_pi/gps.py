@@ -3,7 +3,7 @@ the Spotter's too, and opening that port resets the Spotter.
 
 The puck: the first /dev/serial/by-id entry naming u-blox / GPS / GNSS, else a /dev/ttyACM* port (most u-blox 7/8
 pucks), never the Spotter's. Speed (distance driven) goes to the hub, the position to the area picker."""
-import glob, logging, threading, time
+import glob, logging, math, threading, time
 
 log = logging.getLogger("gps")
 _HINTS = ("u-blox", "ublox", "gps", "gnss", "1546")
@@ -21,13 +21,23 @@ def find_port(setting="auto", avoid=None):
     return None
 
 
-def _deg(v, hemi):
+def _deg(v, hemi, max_deg):
+    """ddmm.mmmm (or dddmm.mmmm) and N/S/E/W -> signed degrees; None for anything a real fix can't be."""
+    if hemi not in (("N", "S") if max_deg == 90 else ("E", "W")):
+        return None
     try:
         x = float(v)
     except ValueError:
         return None
+    if not math.isfinite(x) or x < 0:
+        return None
     d = int(x // 100)
-    r = d + (x - d * 100) / 60
+    m = x - d * 100
+    if m >= 60:
+        return None
+    r = d + m / 60
+    if r > max_deg:
+        return None
     return -r if hemi in ("S", "W") else r
 
 
@@ -50,12 +60,14 @@ def parse_rmc(line):
     f = body.split(",")
     if len(f) < 8 or f[2] != "A":
         return None
-    lat, lon = _deg(f[3], f[4]), _deg(f[5], f[6])
+    lat, lon = _deg(f[3], f[4], 90), _deg(f[5], f[6], 180)
     if lat is None or lon is None:
         return None
     try:
         mps = float(f[7]) * 0.514444 if f[7] else None
     except ValueError:
+        mps = None
+    if mps is not None and not (math.isfinite(mps) and 0 <= mps < 150):
         mps = None
     return lat, lon, mps
 
@@ -66,6 +78,7 @@ class Gps:
         self.setting, self.avoid = setting, avoid
         self.lat = self.lon = None
         self.t = 0.0
+        self.bad = 0                         # sentences that could not be used
         self.port = None                     # the puck's port while it's open
         self.stop = threading.Event()
 
@@ -114,7 +127,11 @@ class Gps:
                     buf += chunk
                     while b"\n" in buf:
                         line, buf = buf.split(b"\n", 1)
-                        self.feed(line.decode(errors="replace"))
+                        try:
+                            self.feed(line.decode(errors="replace"))
+                        except Exception as e:           # one bad sentence never drops the puck's port
+                            self.bad += 1
+                            log.debug("GPS: bad sentence (%s)", e)
                     if len(buf) > 2048:
                         buf = b""
             except Exception as e:

@@ -35,19 +35,26 @@ class SpotterReader:
         self.stop = threading.Event()
         self.paused = threading.Event()                    # set: the port is left alone (the Pi is flashing the Spotter)
         self.closed = threading.Event()
+        self.thread = None
 
     def start(self):
         if self.setting == "off":
             log.info("Spotter off")
             return
-        threading.Thread(target=self._run, name="spotter", daemon=True).start()
+        self.thread = threading.Thread(target=self._run, name="spotter", daemon=True)
+        self.thread.start()
 
     def pause(self, timeout=5.0):
-        """Close the port and leave it alone until resume() (for esptool). Returns the port it was using."""
+        """Close the port and leave it alone until resume() (for esptool). Returns the port it was using. Raises
+        IOError (and stays un-paused) if the reader doesn't confirm the port is closed in time: nothing may flash then."""
         port = self.path or find_port(self.setting)
         self.closed.clear()
         self.paused.set()
-        self.closed.wait(timeout)
+        if self.thread is None or not self.thread.is_alive():
+            return port                                    # no reader running: nothing holds the port
+        if not self.closed.wait(timeout):
+            self.paused.clear()
+            raise IOError("the Spotter's port didn't close within %d s, so nothing was flashed; try again" % timeout)
         return port
 
     def resume(self):

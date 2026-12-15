@@ -113,8 +113,10 @@ class Updater:
             for p, (dst, mode) in EXTRA.items():
                 if p in tree:
                     self.persist.write(dst, self._get(p, tree), mode)
+            # guard.sh watches the next starts from now on: the marker goes down BEFORE the swap, so a swap that fails
+            # halfway (no program folder left) is still put back by guard.sh at the next start
+            self.persist.write(os.path.join(self.app_dir, ".updated"), "1\n")
             self.persist.replace_dir(pkg, os.path.join(self.app_dir, "easyscreen_pi"))
-            self.persist.write(os.path.join(self.app_dir, ".updated"), "1\n")     # guard.sh: watch the next starts
         finally:
             shutil.rmtree(stage, ignore_errors=True)
         log.info("program updated from %s (%d files)", self.cfg.branch, len(files))
