@@ -111,6 +111,23 @@ class Detector(unittest.TestCase):
         self.assertIn(("ps700", "new"), evs)
         self.assertNotIn("band14_ul", [n for n, _ in evs]); self.assertNotIn("ps800", [n for n, _ in evs])
 
+    def test_channel_list(self):                        # dane800: a Madison channel counts, a utility channel between doesn't
+        from easyscreen_pi.config import Band
+        b = Band("dane800", Config(CONF).cp["band:dane800"])
+        self.assertEqual(len(b.channels), 28)
+        self.assertAlmostEqual(b.lo, 809.1625e6, delta=1); self.assertAlmostEqual(b.hi, 815.0125e6, delta=1)
+        freqs = [776e6 + i * 50e3 for i in range(980)]
+
+        def run(tx):
+            d = sdr.BandDetector(b, 10, 25e3, 20); evs = []
+            for k in range(40):
+                dbs = [-40 + self.rng.gauss(0, 1.0) + (18 if 30 <= k < 32 and abs(f - tx) < 25e3 else 0) for f in freqs]
+                e = d.sweep(freqs, dbs, now=float(k))
+                if e: evs.append(e)
+            return evs
+        self.assertIn("new", run(812.2125e6))         # Madison channel (857.2125 output)
+        self.assertEqual(run(810.5e6), [])            # nothing of theirs at 810.5
+
     def test_rtl_power_cmd(self):
         cmd = sdr.rtl_power_cmd(self.cfg)
         self.assertEqual(cmd[:3], ["rtl_power", "-f", "776000k:825000k:50k"]); self.assertIn("-g", cmd); self.assertEqual(cmd[-1], "-")
