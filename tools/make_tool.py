@@ -11,7 +11,8 @@ EasyScreen 1.03, 1.3.1 -> 1.03.1), so the page, its file name dist/EasyScreen-<v
 the firmware inside. An older dist/EasyScreen-*.html is removed."""
 import base64, glob, json, os, re, sys, time, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BOARD_ORDER = ["t4s3", "cyd", "spotter"]   # spotter: the Spotter add-on (docs/SPOTTER.md), no screen
+BOARD_ORDER = ["t4s3", "cyd", "spotter"]   # spotter: the Spotter add-on (docs/SPOTTER.md), no screen; "tab" in its board.json
+                                            # puts it on its own page tab instead of a Board button
 _fw = re.search(r'#define FW_VERSION "(\d+)\.(\d+)\.(\d+)"', open(os.path.join(ROOT, "src", "core", "diag.h")).read())
 if not _fw:
     sys.exit("FW_VERSION \"X.Y.Z\" not found in src/core/diag.h")
@@ -41,6 +42,8 @@ for b in BOARD_ORDER:
             boards[b]["themes"].append({"name": th["name"], "by": th.get("by", ""), "desc": th.get("desc", ""), "realTime": stamp(r_), "demoTime": stamp(d_)})
         infos.append('<div class="row throw" data-bd="%s" hidden><b style="width:120px">Look</b>%s</div>' % (b, "".join(
             '<button type="button" class="thb%s" data-bd="%s" data-th="%d">%s</button>' % (" sel" if i == 0 else "", b, i, th["name"].replace("&", "&amp;")) for i, th in enumerate(ths_))))
+    if cfg.get("tab"):                     # its own tab in the page (tool_template.html), no Board button or info line
+        continue
     buttons.append('<button type="button" class="bdb" data-bd="%s">%s</button>' % (b, cfg["button"].replace("&", "&amp;")))
     info = open(os.path.join(ROOT, b, "tools", "board_info.html"), encoding="utf-8").read().strip()
     infos.append('<div class="mu bdinfo" data-bd="%s" hidden>%s</div>' % (b, info))
