@@ -497,9 +497,10 @@ static void relayInit() {
     gDevInfo[i]->setValue("Uniden");
   }
   data->start(); cmd->start(); di->start();
-  {                                               // the Spotter's service: paired (encrypted) writes only
+  {                                               // the Pi box's (Spotter) service: paired (encrypted) writes only,
+                                                  // and a notify back with the detector's speed (spotSpeedNotify)
     NimBLEService* ss = gSrv->createService(NimBLEUUID(SPOT_SVC_UUID));
-    gSpotChr = ss->createCharacteristic(NimBLEUUID(SPOT_CHR_UUID), NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC);
+    gSpotChr = ss->createCharacteristic(NimBLEUUID(SPOT_CHR_UUID), NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::NOTIFY);
     gSpotChr->setCallbacks(&writeCb);
     ss->start();
   }
@@ -522,6 +523,7 @@ static void relayInit() {
 #if DETECTOR_V1
   for (int k = 0; k < 2; k++) if (gV1RelN[k]) prot += relay_gate_protect_cccd(gV1RelN[k]->getHandle()) == 0;
 #endif
+  if (gSpotChr) prot += relay_gate_protect_cccd(gSpotChr->getHandle()) == 0;
   relay_gate_set_callbacks(gateAllow, gateRejected);
   ble_hs_cfg.store_status_cb = storeStatusCb;      // a full bond store never evicts a detector
   identLoad();
@@ -790,6 +792,28 @@ static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
   relayAdvStart();
 }
 
+// Once a second, to a linked Pi box: "V|<speed>|<heading>" from the detector (speed -1 / heading - when unknown). The Pi
+// uses it for distance driven ("rides along") when it has no GPS of its own. Notify only goes to a subscribed link.
+static void spotSpeedNotify() {
+  static uint32_t t = 0;
+  if (!gSpotChr || millis() - t < 1000) return;
+  t = millis();
+  bool pi = false;
+  portENTER_CRITICAL(&gLinkMux);
+  for (auto& l : gLinks) if (l.used && l.auth && l.spot) pi = true;
+  portEXIT_CRITICAL(&gLinkMux);
+  if (!pi) return;
+  char line[32];
+  {
+    Guard gd;
+    const bool sp = g.connected && g.tel.hasSpeed && g.tel.speed >= 0 && g.tel.speed < 300;
+    const bool hd = g.connected && g.tel.hasHeading && g.tel.heading.size() <= 2;
+    snprintf(line, sizeof line, "V|%d|%s\n", sp ? g.tel.speed : -1, hd ? g.tel.heading.c_str() : "-");
+  }
+  gSpotChr->setValue((const uint8_t*)line, strlen(line));
+  gSpotChr->notify();
+}
+
 // Called from loop(): pairing-mode timeout, "Forget phones", and dropping links that never became authorized.
 #include "NimBLEBoundedWait.h"
 extern volatile uint32_t g_nimbleWaitTimeouts;   // lib/NimBLE-Arduino/src/NimBLEBoundedWait.h
@@ -799,7 +823,7 @@ static void relayPoll() {
   static uint32_t last = 0;
   if (millis() - last < 200) return;
   last = millis();
-  spotOdoTick();                                   // Spotter: distance driven, for "rides along" (spotter_link.h)
+  spotSpeedNotify();
   if (gPairOn && !pairingActive()) pairingClose("timed out");
   if (gPairCloseAt && (int32_t)(millis() - gPairCloseAt) >= 0) {   // a device paired 2.5 s ago: phone or Spotter?
     bool spot = false;

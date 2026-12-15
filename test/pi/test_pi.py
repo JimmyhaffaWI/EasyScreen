@@ -1,5 +1,5 @@
 """Host tests for the Pi box (pi/easyscreen_pi): run  test/pi/run.sh"""
-import asyncio, os, random, stat, sys, tempfile, threading, time, types, unittest
+import asyncio, json, os, random, stat, sys, tempfile, threading, time, types, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "pi"))
@@ -278,6 +278,217 @@ class DisplayLinkFake(unittest.TestCase):
         self.assertTrue(text.startswith("I|pi%s/0.1.2|Spotter|roof|25\nH|b|aa:bb:cc:dd:ee:01|" % SHORT), text)
         self.assertTrue(text.endswith("G|b|aa:bb:cc:dd:ee:01\n"), text)
         del sys.modules["bleak"]
+
+
+class HubDecisions(unittest.TestCase):
+    """Rides along and combinations, on the Pi (the display only shows what the hub sends)."""
+
+    def setUp(self):
+        self.now = [1000.0]
+        self.out = []
+        self.tmp = tempfile.mkdtemp()
+        self.h = hubmod.Hub("", self.out.append, clock=lambda: self.now[0], ride_path=os.path.join(self.tmp, "rides.json"))
+
+    def drive(self, mph, secs, line=None, every=10):
+        for t in range(secs):
+            self.now[0] += 1
+            self.h.display_notify("V|%d|NE" % mph)
+            if line and t % every == 0:
+                self.h.spotter_line(line)
+            if t % 5 == 0:
+                self.h.tick()
+
+    def test_ride_along(self):
+        car = "H|w|02:11:22:33:44:55|F|60|60|-45|Cradlepoint (OUI)|IBR200-car"
+        self.drive(45, 100, car)
+        self.assertTrue(self.h.hits[("w", "02:11:22:33:44:55")].shown)
+        self.drive(45, 70, car)                                    # > 3 km heard without a break: ours
+        self.assertFalse(self.h.hits[("w", "02:11:22:33:44:55")].shown)
+        self.assertIn("G|w|02:11:22:33:44:55", self.out)
+        self.assertEqual(json.load(open(os.path.join(self.tmp, "rides.json"))), ["02:11:22:33:44:55"])
+        h2 = hubmod.Hub("", self.out.append, clock=lambda: self.now[0], ride_path=os.path.join(self.tmp, "rides.json"))
+        n = len(self.out); h2.spotter_line(car)                    # next drive: quiet from the first line
+        self.assertEqual(len(self.out), n)
+
+    def test_alert_weak_and_parked_never_ride(self):
+        cam = "H|b|00:25:df:01:02:03|P|80|80|-40|Axon body cam (BWCDEVICE)|BWCDEVICE"
+        weak = "H|w|00:30:44:aa:bb:cc|F|60|60|-80|Cradlepoint (OUI)|IBR900"
+        self.drive(45, 200, cam); self.assertTrue(self.h.hits[("b", "00:25:df:01:02:03")].shown)
+        self.drive(45, 200, weak); self.assertTrue(self.h.hits[("w", "00:30:44:aa:bb:cc")].shown)
+        park = "H|w|00:30:44:dd:ee:ff|F|60|60|-40|Cradlepoint (OUI)|IBR900"
+        self.drive(0, 600, park); self.assertTrue(self.h.hits[("w", "00:30:44:dd:ee:ff")].shown)
+
+    def test_gps_speed_wins(self):
+        self.h.speed(20.0, "gps"); self.now[0] += 1; self.h.speed(20.0, "gps")
+        self.h.display_notify("V|0|N")                             # ignored while the GPS has a fix
+        self.now[0] += 1; self.h.speed(20.0, "gps")
+        self.assertAlmostEqual(self.h.odo, 40.0)
+
+    def combo_line(self):
+        c = [l for l in self.out if l.startswith("H|r|combo|")]
+        return c[-1] if c else None
+
+    def radio(self, cat="P", name="local_800_p", rule="Local police radio TX (800)"):
+        cfg = Config(None)
+        from easyscreen_pi.config import Band
+        b = Band(name, {"cat": cat, "score": "60" if cat == "P" else "45", "rule": rule, "channels": "811.4625"})
+        d = sdr.BandDetector(b, 10, 25e3, 20); d.peak = 15
+        return d
+
+    def test_combination(self):
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Sierra Wireless (OUI)|MP70")
+        self.assertIsNone(self.combo_line())
+        self.now[0] += 20
+        self.h.sdr_event(self.radio(), "new")                      # a police radio keys up 20 s later: likely police
+        self.assertTrue(self.combo_line().startswith("H|r|combo|P|75|75|"), self.combo_line())
+        self.assertIn("police radio+router", self.combo_line())
+        b14 = sdr.BandDetector(Config(CONF).bands[0], 10, 150e3, 20); b14.peak = 18
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-68|Sierra Wireless (OUI)|MP70")   # its 10 s refresh
+        self.now[0] += 5; self.h.sdr_event(b14, "new")
+        self.assertTrue(self.combo_line().startswith("H|r|combo|P|85|85|"))
+        self.now[0] += 40; self.h.tick()                           # parts not heard for 20 s+: it dissolves
+        self.assertEqual(self.out[-1] if self.out[-1].startswith("G|r|combo") else [l for l in self.out if l.startswith("G|r|combo")][-1], "G|r|combo")
+
+    def test_combination_needs_arriving_together(self):
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Sierra Wireless (OUI)|MP70")
+        for _ in range(30):                                        # the router's been there 5 minutes (a business)
+            self.now[0] += 10; self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Sierra Wireless (OUI)|MP70")
+        self.h.sdr_event(self.radio(), "new")
+        self.assertIsNone(self.combo_line())
+
+    def test_weak_parts_count_but_dont_show(self):
+        ps = self.radio("E", "local_vhf_e", "Local public-safety radio TX (VHF)")
+        ps.b.score = 45
+        self.h.sdr_event(ps, "new")
+        self.assertFalse(any(l.startswith("H|r|sdr-local_vhf_e") for l in self.out))   # 45: under SHOW_MIN
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Cradlepoint (OUI)|R1900")
+        self.assertTrue(self.combo_line().startswith("H|r|combo|P|60|60|"))           # router + PS radio: possible
+
+
+def _uls_zip(path):
+    """A tiny l_LMpriv.zip in the FCC's layout (pipe-delimited, one .dat per record type)."""
+    def rec(*f):
+        return "|".join(str(x) for x in f) + "\r\n"
+    def pad(fields, n):
+        return fields + [""] * (n - len(fields))
+    hd = en = lo = fr = ""
+    lic = [  # usi, call, status, svc, name, county, state, lat dms, lon dms, freqs [(mhz, class)]
+        (1, "KA1", "A", "PW", "DANE, COUNTY OF", "Dane", "WI", (43, 4, 30, "N"), (89, 24, 0, "W"), [(155.43, "FB2"), (159.1, "MO")]),
+        (2, "WQ2", "A", "YE", "CITY OF MADISON POLICE DEPT", "Dane", "WI", (43, 4, 0, "N"), (89, 23, 0, "W"), [(856.4625, "FB2"), (856.7375, "FB8")]),
+        (3, "WQ3", "E", "PW", "EXPIRED VILLAGE", "Dane", "WI", (43, 0, 0, "N"), (89, 0, 0, "W"), [(154.0, "MO")]),
+        (4, "WQ4", "A", "IG", "ACME TRUCKING", "Dane", "WI", (43, 0, 0, "N"), (89, 0, 0, "W"), [(151.0, "MO")]),
+        (5, "WQ5", "A", "SG", "STATE OF WISCONSIN", "Rock", "WI", (42, 40, 0, "N"), (89, 1, 0, "W"), [(772.25, "FB2"), (453.1, "MO")]),
+        (6, "WQ6", "A", "PW", "COOK COUNTY SHERIFF", "Cook", "IL", (41, 50, 0, "N"), (87, 40, 0, "W"), [(460.1, "MO")]),
+    ]
+    for usi, call, st_, svc, name, county, state, la, lo_, fs in lic:
+        hd += rec(*pad(["HD", usi, "", "", call, st_, svc], 10))
+        en += rec(*pad(["EN", usi, "", "", call, "L", "", name], 10))
+        lo += rec(*pad(["LO", usi, "", "", call, "", "", "", "1", "", "", "", "", county, state, "", "", "", "",
+                        la[0], la[1], la[2], la[3], lo_[0], lo_[1], lo_[2], lo_[3]], 30))
+        for mhz, cls in fs:
+            fr += rec(*pad(["FR", usi, "", "", call, "", "1" if cls != "MO" else "2", "1", cls, "", "%.5f" % mhz], 15))
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        for n, t in (("HD.dat", hd), ("EN.dat", en), ("LO.dat", lo), ("FR.dat", fr)):
+            z.writestr(n, t)
+
+
+class Freqs(unittest.TestCase):
+    def setUp(self):
+        from easyscreen_pi import freqs as fq
+        self.fq = fq
+        self.tmp = tempfile.mkdtemp()
+        z = os.path.join(self.tmp, "l_LMpriv.zip"); _uls_zip(z)
+        self.out = os.path.join(self.tmp, "freqs")
+        fq.build(z, self.out, log=lambda *a: None)
+
+    def test_build(self):
+        d = self.fq.load(self.out, "WI")
+        rows = {(r[0], d["names"][r[4]]): r for r in d["rows"]}
+        self.assertIn((159.1, "DANE, COUNTY OF"), rows)                     # mobile: as is
+        self.assertNotIn((155.43, "DANE, COUNTY OF"), rows)                 # VHF base: not a radio's TX
+        self.assertIn((811.4625, "CITY OF MADISON POLICE DEPT"), rows)     # 800 base -> -45
+        self.assertIn((802.25, "STATE OF WISCONSIN"), rows)                # 700 base -> +30
+        self.assertEqual(rows[(811.4625, "CITY OF MADISON POLICE DEPT")][6], 1)
+        self.assertEqual(rows[(159.1, "DANE, COUNTY OF")][6], 0)
+        self.assertFalse(any("EXPIRED" in n or "ACME" in n for n in d["names"]))
+        self.assertAlmostEqual(rows[(159.1, "DANE, COUNTY OF")][1], 43.075, places=3)   # the mobile took the license's site
+        self.assertTrue(os.path.exists(os.path.join(self.out, "IL.json.gz")))
+        self.assertEqual(self.fq.states_near(self.out, 43.07, -89.4, 40), ["WI"])
+        self.assertEqual(self.fq.states_near(self.out, 41.9, -87.7, 40), ["IL"])
+
+    def test_select_and_bands(self):
+        d = self.fq.load(self.out, "WI")
+        dane = self.fq.select(d, ["Dane County"])
+        self.assertEqual(dane, {159.1: 0, 811.4625: 1, 811.7375: 1})
+        self.assertEqual(self.fq.select(d, ["Dane"], police_only=True), {811.4625: 1, 811.7375: 1})
+        near = self.fq.select(d, center=(42.7, -89.0), radius_km=20)      # around Rock County's site
+        self.assertEqual(set(near), {802.25, 453.1})
+        from easyscreen_pi.config import Band
+        bands = {b.name: b for b in self.fq.local_bands(dane, Band)}
+        self.assertEqual(set(bands), {"local_vhf_e", "local_800_p"})
+        self.assertEqual(bands["local_800_p"].cat, "P"); self.assertEqual(bands["local_vhf_e"].score, 45)
+        self.assertEqual(len(bands["local_800_p"].channels), 2); self.assertEqual(bands["local_800_p"].confirm, 1)
+
+    def test_plan_and_area(self):
+        from easyscreen_pi import radio
+        cfg = Config(CONF); cfg.freqs_dir = self.out; cfg.area_state = "WI"; cfg.area_counties = ["Dane"]
+        a = radio.Area(cfg)
+        chans = a.manual()
+        p = radio.plan(cfg, chans)
+        self.assertEqual(len(p), 1)                                          # one dongle: VHF left out
+        names = [b.name for b in p[0][5]]
+        self.assertIn("local_800_p", names); self.assertNotIn("ps800", names); self.assertIn("band14_ul", names)
+        cfg.dongles = 2
+        p = radio.plan(cfg, chans)
+        self.assertEqual([x[0] for x in p], ["SDR 1 (700/800 MHz)", "SDR 2 (VHF)"])
+        self.assertEqual(p[1][1], "1"); self.assertAlmostEqual(p[1][4], 12.5e3)
+        self.assertTrue(p[1][2] < 159.1e6 < p[1][3])
+        self.assertTrue(a.at(42.7, -89.0))                                   # GPS: Rock County now
+        self.assertEqual(set(a.chans), {802.25, 453.1})
+        self.assertFalse(a.at(42.72, -89.01))                                # moved 2 km: keep
+
+    def test_manager_restarts_only_on_range_change(self):
+        from easyscreen_pi import radio
+        started = []
+
+        async def fake_run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="SDR"):
+            started.append((name, lo, hi)); await asyncio.sleep(3600)
+        real = radio.sdrmod.run; radio.sdrmod.run = fake_run
+        try:
+            cfg = Config(CONF); cfg.freqs_dir = self.out; cfg.dongles = 2
+            d = self.fq.load(self.out, "WI")
+
+            async def go():
+                m = radio.SdrManager(cfg, lambda d, e: None)
+                m.apply(self.fq.select(d, ["Dane"])); await asyncio.sleep(0)
+                m.apply(self.fq.select(d, ["Dane"])); await asyncio.sleep(0)      # same: nothing restarts
+                self.assertEqual(len(started), 2)
+                m.apply(self.fq.select(d, ["Rock"])); await asyncio.sleep(0)      # UHF now on SDR 2, 802 on SDR 1
+                self.assertEqual(len(started), 3)
+                self.assertTrue(any(n == "SDR 2 (UHF)" for n, _, _ in started))
+                for t, _, _ in list(m.tasks.values()):
+                    t.cancel()
+            asyncio.run(go())
+        finally:
+            radio.sdrmod.run = real
+
+
+class GpsTest(unittest.TestCase):
+    def test_rmc(self):
+        from easyscreen_pi import gps
+        def nmea(body):
+            c = 0
+            for ch in body:
+                c ^= ord(ch)
+            return "$%s*%02X" % (body, c)
+        r = gps.parse_rmc(nmea("GNRMC,123519,A,4304.500,N,08924.000,W,038.9,084.4,151226,,,A"))
+        self.assertAlmostEqual(r[0], 43.075); self.assertAlmostEqual(r[1], -89.4); self.assertAlmostEqual(r[2], 20.01, places=1)
+        self.assertIsNone(gps.parse_rmc(nmea("GPRMC,123519,V,,,,,,,151226,,,N")))
+        self.assertIsNone(gps.parse_rmc("$GNRMC,123519,A,4304.500,N,08924.000,W,038.9,084.4,151226,,,A*00"))
+        got = []
+        g = gps.Gps(lambda *a: got.append(a)); g.feed(nmea("GPRMC,1,A,4304.500,N,08924.000,W,0,0,151226,,,A"))
+        self.assertEqual(len(got), 1)
 
 
 class AutoPair(unittest.TestCase):

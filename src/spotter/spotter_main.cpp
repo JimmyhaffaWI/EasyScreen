@@ -6,15 +6,18 @@
 // Hardware: any ESP32 dev board (the first one is an ESP32-WROOM-32U with an external 2.4 GHz antenna); an ESP32-C5 adds
 // 5 GHz later. Power from the car's USB. No screen, no buttons needed.
 //
+// It's one half of a kit: the Spotter is plugged into the Pi box (pi/) by USB, and the Pi relays to the display together
+// with its own SDR listening and the decisions (rides along, combinations, lockouts). The Spotter itself has no Bluetooth
+// link to anything: its radio time goes to listening.
+//
 // What it does:
-//  - Bluetooth: continuous passive scan (no scan requests, never advertises while scanning for gear).
+//  - Bluetooth: continuous passive scan (no scan requests, never advertises).
 //  - Wi-Fi: promiscuous receive of beacons and probe responses only, hopping channels 1-13 (1, 6 and 11 most).
 //  - Each sighting is scored by spotter_match.h (signatures from SignalSweep, GPL-3.0). A device is reported from a score
 //    of 60; an alert needs one identifying signal (>= 70).
-//  - Reports, as text lines (docs/SPOTTER.md), on USB serial (115200: a laptop can log a drive) and to the paired
-//    display over Bluetooth. The Spotter pairs with the display like a phone: open Menu > Pair phone on the display
-//    while the Spotter is powered; it finds "...Display", pairs, and remembers it.
-// USB serial commands: "label <text>", "pos <front|roof|rear|...>", "forget" (forget the display), "status", "help".
+//  - Reports, as text lines (docs/SPOTTER.md), on USB serial at 115200: to the Pi box, or a laptop logging a drive.
+// USB serial commands: "label <text>", "pos <front|roof|rear|...>", "hello" (send the I line again), "status", "help".
+// "hub" (the Pi box's heartbeat from Spotter 0.1.2) is accepted and ignored.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <NimBLEDevice.h>
@@ -22,9 +25,7 @@
 #include <esp_wifi.h>
 #include "spotter_match.h"
 
-#define SPOTTER_FW "0.1.2"
-static const char* SPOT_SVC_UUID = "e5c0a000-7d3b-4c6e-9e1d-53706f747472";   // same as src/core/spotter_link.h
-static const char* SPOT_CHR_UUID = "e5c0a001-7d3b-4c6e-9e1d-53706f747472";
+#define SPOTTER_FW "0.2.0"
 
 static Preferences prefs;
 static char gLabel[16] = "Spotter", gPos[10] = "roof";
@@ -41,32 +42,10 @@ struct Sighting {
 static QueueHandle_t gQ;
 static volatile uint32_t gBleN = 0, gWifiN = 0, gDropN = 0;
 
-// ------------------------------------------------------------------ the display link
-static NimBLEAddress gDispAddr;          // the paired display (saved), or a candidate seen advertising
-static bool gDispSaved = false, gDispSeen = false;
-static uint32_t gDispSeenMs = 0, gNextTryMs = 0;
-static NimBLEClient* gCli = nullptr;
-static NimBLERemoteCharacteristic* gChr = nullptr;
-static volatile bool gLinked = false;
-// Hub mode: a Pi box reads this Spotter over USB and relays to the display itself. It sends "hub" every few seconds;
-// while those keep coming the Spotter doesn't link to the display (the display has one add-on slot). No "hub" for
-// HUB_TIMEOUT_MS (Pi off, still booting, unplugged): back to linking directly.
-static uint32_t gHubMs = 0;
-static const uint32_t HUB_TIMEOUT_MS = 15000;
-static bool hubActive() { return gHubMs && millis() - gHubMs < HUB_TIMEOUT_MS; }
-
-static bool isDisplayName(const std::string& n) {
-  return n.size() >= 7 && n.compare(n.size() - 7, 7, "Display") == 0;   // "R8W@Display", "Uniden Display", "V1G2 Display"
-}
-
 class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
   void onResult(NimBLEAdvertisedDevice* d) override {
     gBleN++;
     const NimBLEAddress a = d->getAddress();
-    if (!gLinked) {                                       // look for the display while not linked
-      if (gDispSaved) { if (a == gDispAddr) { gDispSeen = true; gDispSeenMs = millis(); } }
-      else if (d->haveName() && isDisplayName(d->getName())) { gDispAddr = a; gDispSeen = true; gDispSeenMs = millis(); }
-    }
     Sighting s;
     s.proto = 'b';
     memcpy(s.addr, a.getNative(), 6);
@@ -140,14 +119,7 @@ struct Tracked {
 static Tracked gT[48];
 static uint32_t gHits = 0;
 
-static void send(const char* line) {                     // one report: USB serial, and the display when linked
-  Serial.println(line);
-  if (gLinked && gChr) {
-    char b[200];
-    const int n = snprintf(b, sizeof b, "%s\n", line);
-    if (!gChr->writeValue((const uint8_t*)b, n > (int)sizeof b - 1 ? sizeof b - 1 : n, false)) Serial.println("# display write failed");
-  }
-}
+static void send(const char* line) { Serial.println(line); }   // one report, to the Pi box (or a laptop) over USB
 static void clean(char* s) { for (char* p = s; *p; p++) if (*p == '|' || *p < 0x20 || *p > 0x7E) *p = ' '; }
 
 static void report(Tracked& t) {
@@ -201,64 +173,17 @@ static void hello() {
   send(line);
 }
 
-// ------------------------------------------------------------------ connect / pair with the display
-static void linkLost() { gLinked = false; gChr = nullptr; }
-class CliCb : public NimBLEClientCallbacks {
-  void onDisconnect(NimBLEClient*) override { if (gLinked) Serial.println("# display link lost"); linkLost(); }
-};
-static CliCb cliCb;
-static void tryLink() {
-  if (hubActive()) return;
-  if (gLinked || !gDispSeen || millis() < gNextTryMs || millis() - gDispSeenMs > 15000) return;
-  gNextTryMs = millis() + 20000;                          // whatever happens, not again for 20 s
-  NimBLEScan* sc = NimBLEDevice::getScan();
-  sc->stop();
-  esp_wifi_set_promiscuous(false);                       // the radio to Bluetooth for the connect and pairing
-  Serial.printf("# connecting to display %s\n", gDispAddr.toString().c_str());
-  if (!gCli) { gCli = NimBLEDevice::createClient(); gCli->setClientCallbacks(&cliCb, false); gCli->setConnectTimeout(6); }
-  bool ok = gCli->connect(gDispAddr, false);
-  if (ok && !gCli->secureConnection()) { Serial.println("# pairing refused: open Menu > Pair phone on the display"); ok = false; }
-  NimBLERemoteCharacteristic* c = nullptr;
-  if (ok) {
-    NimBLERemoteService* sv = gCli->getService(SPOT_SVC_UUID);
-    c = sv ? sv->getCharacteristic(SPOT_CHR_UUID) : nullptr;
-    if (!c) { Serial.println("# this display has no Spotter service (update its firmware)"); ok = false; }
-  }
-  if (ok) {
-    gChr = c; gLinked = true;
-    Serial.printf("# linked to display %s\n", gDispAddr.toString().c_str());
-    if (!gDispSaved) { prefs.putString("disp", gDispAddr.toString().c_str()); prefs.putUChar("dtype", gDispAddr.getType()); gDispSaved = true; }
-    hello();
-    for (auto& t : gT) if (t.used) report(t);            // what is around right now
-  } else if (gCli->isConnected()) gCli->disconnect();
-  gDispSeen = false;
-  esp_wifi_set_promiscuous(true);
-  scanStart();
-}
-
 // ------------------------------------------------------------------ USB commands
 static void command(char* l) {
   while (*l == ' ') l++;
   if (!strncmp(l, "label ", 6)) { strlcpy(gLabel, l + 6, sizeof gLabel); clean(gLabel); prefs.putString("label", gLabel); hello(); }
   else if (!strncmp(l, "pos ", 4)) { strlcpy(gPos, l + 4, sizeof gPos); clean(gPos); prefs.putString("pos", gPos); hello(); }
-  else if (!strcmp(l, "forget")) {
-    prefs.remove("disp"); gDispSaved = false;
-    if (gCli && gCli->isConnected()) gCli->disconnect();
-    NimBLEDevice::deleteAllBonds();
-    Serial.println("# display forgotten: open Menu > Pair phone on the display to pair again");
-  } else if (!strcmp(l, "hub")) {
-    const bool was = hubActive();
-    gHubMs = millis();
-    if (!was) {
-      Serial.println("# hub mode: a Pi box relays to the display");
-      if (gCli && gCli->isConnected()) gCli->disconnect();   // free the display's add-on slot for the Pi
-      hello();
-    }
-  } else if (!strcmp(l, "status")) {
-    Serial.printf("# %s %s, display %s (%s%s), %d tracked, %u hits, %u dropped sightings, heap %u\n", gLabel, gPos,
-                  gDispSaved ? gDispAddr.toString().c_str() : "none", gLinked ? "linked" : "not linked", hubActive() ? ", via Pi box" : "", tracked(),
+  else if (!strcmp(l, "hello")) { hello(); for (auto& t : gT) if (t.used) report(t); }   // and what's around right now
+  else if (!strcmp(l, "hub")) {}                         // Spotter 0.1.2's Pi heartbeat: nothing to do now
+  else if (!strcmp(l, "status")) {
+    Serial.printf("# %s %s, %d tracked, %u hits, %u dropped sightings, heap %u\n", gLabel, gPos, tracked(),
                   (unsigned)gHits, (unsigned)gDropN, (unsigned)ESP.getFreeHeap());
-  } else if (!strcmp(l, "help")) Serial.println("# commands: label <text> | pos <front|roof|rear> | forget | status | hub (Pi box heartbeat)");
+  } else if (!strcmp(l, "help")) Serial.println("# commands: label <text> | pos <front|roof|rear> | hello | status");
   // Anything else is ignored silently: the EasyScreen installer page and serial monitors send their own probe lines.
 }
 
@@ -269,15 +194,11 @@ void setup() {
   prefs.begin("spotter", false);
   strlcpy(gLabel, prefs.getString("label", "Spotter").c_str(), sizeof gLabel);
   strlcpy(gPos, prefs.getString("pos", "roof").c_str(), sizeof gPos);
-  const String d = prefs.getString("disp", "");
-  if (d.length()) { gDispAddr = NimBLEAddress(d.c_str(), prefs.getUChar("dtype", BLE_ADDR_PUBLIC)); gDispSaved = true; }
-  Serial.printf("# EasyScreen Spotter %s, %d signatures (SignalSweep schema %d), display %s\n", SPOTTER_FW, SPOT_SIG_N,
-                SPOTTER_SIG_SCHEMA, gDispSaved ? d.c_str() : "not paired yet");
+  prefs.remove("disp"); prefs.remove("dtype");          // left by 0.1.x, which linked to the display itself
+  Serial.printf("# EasyScreen Spotter %s, %d signatures (SignalSweep schema %d), USB only (Pi box)\n", SPOTTER_FW, SPOT_SIG_N,
+                SPOTTER_SIG_SCHEMA);
   gQ = xQueueCreate(64, sizeof(Sighting));
   NimBLEDevice::init("EasyScreen-Spotter");
-  NimBLEDevice::setSecurityAuth(true, false, true);      // bond, no MITM (no screen), secure connections
-  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
-  NimBLEDevice::setMTU(247);
   wifiStart();
   scanStart();
   hello();
@@ -301,10 +222,6 @@ void loop() {
     lastBle = gBleN; lastWifi = gWifiN; statMs = now;
     send(line);
   }
-  { static bool hubWas = false; const bool h = hubActive();
-    if (hubWas && !h) Serial.println("# hub mode ended (no Pi box heartbeat): linking to the display directly");
-    hubWas = h; }
-  tryLink();
   while (Serial.available()) {
     const char c = (char)Serial.read();
     if (c == '\n' || c == '\r') { if (cl) { cmd[cl] = 0; command(cmd); cl = 0; } }

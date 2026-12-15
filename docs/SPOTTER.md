@@ -5,6 +5,10 @@ plate readers and road cameras, and fleet routers broadcast, and reports what it
 never transmits to that gear and never decodes anything private: it reads the same public advertisements and network
 beacons a phone sees when it lists nearby Bluetooth devices or Wi-Fi networks.
 
+It's one half of a kit: since Spotter 0.2.0 it only talks to the **Pi box** ([pi/README.md](../pi/README.md)) over
+USB. The Pi adds its RTL-SDR listening and does the deciding (rides along, combinations, local radio channels), and it
+is what links to the display.
+
 **Status: first test build.** The display lists what the Spotter reports on **Menu > Diagnostics**; there are no alerts
 on the main screens yet. The point of this stage is to drive with it, log what it hears, and learn which matches are
 real where you drive before any of it becomes an alert.
@@ -45,18 +49,16 @@ antenna). Power from a car USB port. An ESP32-C5 board would add 5 GHz Wi-Fi lat
 
 ## Setting it up
 
-1. Flash it from the EasyScreen installer page, **Spotter add-on** tab (it wipes the chip first and can show the Spotter's hits live over USB). Or `pio run -e spotter_esp32 -t upload`, or flash `spotter_esp32-full-0x0.bin` at address 0x0.
-2. With the display linked to its detector, open **Menu > Pair phone** on the display.
-3. Power the Spotter. It finds the display (the Bluetooth name that ends in "Display", e.g. `R8W@Display`), pairs, and
-   remembers it. It pairs exactly like a phone and counts toward the display's 4 phone pairings, but it is not shown
-   as a phone. Pairing closes the display's pairing window, so pair a phone and the Spotter one at a time.
-4. **Menu > Diagnostics** shows `Spotter (roof): N hits` and the strongest matches.
+1. Flash it from the EasyScreen installer page, **Spotter + Pi box** tab (it wipes the chip first). Or
+   `pio run -e spotter_esp32 -t upload`, or flash `spotter_esp32-full-0x0.bin` at address 0x0.
+2. Plug it into the Pi box by USB. The Pi finds it by itself (a CP210x / CH340 USB-serial port).
+3. Menu > Diagnostics on the display shows `Pi box (roof): N hits` and the strongest ones.
 
-The display only advertises while its detector is linked, so the Spotter connects once the detector is up, and
-reconnects by itself after a drop.
+To test it before it goes in the car, plug it into a computer instead: the installer tab's "Check the Spotter" card
+shows its hits live.
 
-USB serial (115200) commands: `label <text>` (e.g. `label Grille`), `pos <front|roof|rear>`, `forget` (forget the
-display and pair again), `status`.
+USB serial (115200) commands: `label <text>` (e.g. `label Grille`), `pos <front|roof|rear>`, `hello` (send the `I`
+line and the current hits again), `status`, `help`.
 
 ## Logging a drive
 
@@ -64,11 +66,15 @@ Everything the Spotter reports also goes out on USB serial, one line each, so a 
 `pio device monitor -e spotter_esp32 | tee drive.txt`. Mark which matches were really police (or fire, EMS, a bus...),
 and the list can be tuned from that.
 
-## Protocol (Spotter -> display)
+## Protocol (Spotter -> Pi box -> display)
 
-Text lines, `|`-separated, newline-terminated, written to the display's Spotter characteristic (service
-`e5c0a000-7d3b-4c6e-9e1d-53706f747472`, characteristic `e5c0a001-7d3b-4c6e-9e1d-53706f747472`, write with encryption:
-paired links only). The same lines go to USB serial.
+Text lines, `|`-separated, newline-terminated. The Spotter prints them on USB serial. The Pi box writes the same format
+to the display's Spotter characteristic (service `e5c0a000-7d3b-4c6e-9e1d-53706f747472`, characteristic
+`e5c0a001-7d3b-4c6e-9e1d-53706f747472`, write with encryption: paired links only).
+- **What the Pi passes on:** the Spotter's hits, minus those riding along, plus its own: proto `r` (radio, from the
+  SDR, or `combo` for a combination) and categories `L` (Band 14) and `E` (public safety, not police).
+- **What the display sends back:** a `V|<speed>|<heading>` notification each second on the same characteristic, the
+  detector's speed for the Pi's distance driven.
 
 | Line | Meaning |
 |---|---|
@@ -82,35 +88,9 @@ reader, `F` fleet router, `C` security camera, `L` Band 14 LTE. A Pi box's hello
 its fw (the display then says "Pi box"). `best` >= 70 is an alert. The display keeps up to 12 hits and drops one not updated for 90 s
 (`src/core/spotter_link.h`). Lines starting with `#` on USB serial are the Spotter's own notes, not reports.
 
-## Devices that ride along
-
-Your own phone, a passenger's phone, the car's Wi-Fi, or an AT&T phone on Band 14 (Pi box) can match a rule and then
-stay with you the whole drive. The display drops them by itself:
-
-- **What counts as riding along:** a hit heard without a break (no gap over 30 s) for about 3 km (1.9 mi) of driving,
-  with an in-car signal: -62 dBm or stronger, or +25 dB on a Pi box's SDR. Distance comes from the detector's speed.
-- **What happens to it:** it stays in memory but is never listed. Diagnostics shows "+N in car". Its address is saved
-  (up to 8, Preferences `spotride`), so it's quiet from the start of the next drive too.
-- **Alerts are never hidden.** A hit with best >= 70, such as a body cam in a squad car following you, always shows.
-- **On USB:** `!spotride` lists the saved addresses, `!spotride clear` forgets them.
-
-Many phones change their Bluetooth address every 15 minutes or so. Those get learned again each drive, which is why
-the 3 km rule still applies. Fixed addresses, like a car's Wi-Fi, are remembered.
-
 ## Next steps
 
 - Field logs, then tune: which rules alert, which only list, which go.
-- With a USB GPS on the Pi box: hits logged with location, signals learned as fixed at a spot (like GPS lockouts), and
-  the OpenStreetMap ALPR map preloaded.
 - Alerts on the main screens (a lower priority than radar and laser), per look.
-- A second Spotter (e.g. a forward grille antenna) for a rough front / rear direction.
-- The Raspberry Pi + RTL-SDR side: started, see [pi/README.md](../pi/README.md). Next: field logs of Band 14 and 700/800 MHz
-  activity next to known police cars, then decide whether either should add to a Spotter hit's score.
-
-## With a Pi box
-
-A Raspberry Pi can read the Spotter over USB and relay it to the display together with its own RTL-SDR listening
-(see [pi/README.md](../pi/README.md)). The Pi sends `hub` to the Spotter every 5 s. While those keep coming
-(Spotter 0.1.2 and later), the Spotter drops its own Bluetooth link to the display, so the Pi can use the display's
-one add-on spot. After 15 s without `hub`, it links to the display directly again.
-
+- With a GPS puck on the Pi: hits logged with location, signals learned as fixed at a spot (like GPS lockouts), and
+  the OpenStreetMap plate-reader map preloaded.

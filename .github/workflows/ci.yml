@@ -28,7 +28,7 @@ jobs:
           /tmp/v1test
       - name: Python tools compile
         run: python3 -m py_compile tools/*.py
-      - name: Spotter tests (matcher, rides-along)
+      - name: Spotter matcher test
         run: test/spotter/run.sh
       - name: Pi box tests
         run: |

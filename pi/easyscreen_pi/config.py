@@ -8,10 +8,23 @@ DEFAULTS = {
         # yes: right after the first pairing with the display, make the SD card read-only (overlay) and restart, so the
         # car cutting power can't damage it. Set by the installer page's Pi setup; off for a hand install.
         "auto_protect": "no",
+        # Where things that must survive the read-only SD card go (the ride-along list). auto: the boot partition
+        # (/boot/firmware/easyscreen) when it's writable, else /var/lib/easyscreen-pi.
+        "data_dir": "auto",
+    },
+    # The local public-safety radio channels (pi/freqs/<state>.json.gz, from the FCC's license database).
+    "area": {
+        "state": "",                 # two letters, e.g. WI; empty: no local channels (or GPS only)
+        "counties": "",              # e.g. Dane  or  Dane, Rock; empty: the whole state
+        "gps": "auto",               # auto: with a GPS fix, the channels within radius_km of you (follows you); off
+        "gps_port": "auto",          # auto: a u-blox / GPS USB puck (ttyACM); or a path like /dev/ttyACM0; off
+        "radius_km": "40",
+        "police_only": "no",         # yes: skip channels licensed to non-police names (county / state shared systems!)
+        "freqs_dir": "/opt/easyscreen-pi/freqs",
     },
     "spotter": {
         "port": "auto",              # auto: the first CP210x / CH340 USB serial port; or e.g. /dev/ttyUSB0; "off": no Spotter
-        "heartbeat_s": "5",
+        "heartbeat_s": "0",          # 0: none (Spotter 0.2.0+ talks only to the Pi anyway)
     },
     "sdr": {
         "enabled": "auto",           # auto: use an RTL-SDR if one is plugged in; "off": never
@@ -22,6 +35,13 @@ DEFAULTS = {
         "min_width_khz": "150",      # default burst width for a band without its own min_width_khz
         "hold_s": "20",              # a hit stays this long after the last sweep that saw it
         "bands": "band14_ul, ps700, ps800",
+        # A second RTL-SDR (device 1) watches the local VHF or UHF channels (whichever has more police channels, or
+        # set second_band). Device numbers or serials (rtl_eeprom -s) as rtl_power -d takes them.
+        "dongles": "1",
+        "device0": "0",
+        "device1": "1",
+        "second_band": "auto",       # auto, vhf or uhf
+        "bin_khz_second": "12.5",
     },
     # A band: lo/hi in MHz, cat and score as in the protocol (best >= 70 alerts on its own; none of these do), the rule
     # text the display shows, and an optional neighbour band: when the neighbour is hotter, the energy is put down to
@@ -83,15 +103,43 @@ class Config:
         for n in [x.strip() for x in g("sdr", "bands").split(",") if x.strip()]:
             if cp.has_section("band:" + n):
                 self.bands.append(Band(n, cp["band:" + n], self.min_width_hz))
+        self.dongles = int(g("sdr", "dongles") or "1")
+        self.devices = [g("sdr", "device0"), g("sdr", "device1")]
+        self.second_band = g("sdr", "second_band").lower()
+        self.bin2_hz = float(g("sdr", "bin_khz_second")) * 1e3
+        self.data_dir_setting = g("box", "data_dir")
+        self.area_state = g("area", "state").upper()
+        self.area_counties = [c.strip() for c in g("area", "counties").split(",") if c.strip()]
+        self.area_gps = g("area", "gps").lower()
+        self.gps_port = "off" if self.area_gps == "off" else g("area", "gps_port")
+        self.radius_km = float(g("area", "radius_km"))
+        self.police_only = g("area", "police_only").lower() in ("yes", "true", "1", "on")
+        self.freqs_dir = g("area", "freqs_dir")
         self.display_address = g("display", "address")
         self.auto_pair = g("display", "auto_pair").lower() in ("yes", "true", "1", "on")
         self.auto_protect = g("box", "auto_protect").lower() in ("yes", "true", "1", "on")
         self.name_suffix = g("display", "name_suffix")
 
-    def sweep_range(self):
-        """(lo, hi) in Hz covering every band and neighbour, with a little room."""
+    def data_dir(self):
+        """A folder that survives the read-only (overlay) SD card if possible."""
+        cands = [self.data_dir_setting] if self.data_dir_setting not in ("", "auto") else \
+            ["/boot/firmware/easyscreen", os.path.dirname(self.state_path)]
+        for d in cands:
+            try:
+                os.makedirs(d, exist_ok=True)
+                t = os.path.join(d, ".w")
+                with open(t, "w") as f:
+                    f.write("1")
+                os.remove(t)
+                return d
+            except OSError:
+                continue
+        return None
+
+    def sweep_range(self, bands=None):
+        """(lo, hi) in Hz covering the bands (default: every [sdr] band) and their neighbours, with a little room."""
         edges = []
-        for b in self.bands:
+        for b in (self.bands if bands is None else bands):
             edges += [b.lo, b.hi] + (list(b.neighbour) if b.neighbour else [])
         return (min(edges) - 1e6, max(edges) + 1e6) if edges else (None, None)
 
