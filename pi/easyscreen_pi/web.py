@@ -217,6 +217,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, self.app.compare(qs.get("drive", "last")))
         if path == "/api/learn":
             return self._send(200, self.app.learn())
+        if path == "/api/accuracy":
+            return self._send(200, self.app.accuracy(qs.get("drive", "all")))
         if path in ("/api/export.csv", "/api/export.gpx"):
             fmt = path.rsplit(".", 1)[1]
             body = self.app.export(fmt, qs.get("drive", "all"))
@@ -319,11 +321,11 @@ button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:cente
 .hit{padding:5px 0;border-bottom:1px solid #222832}.hit b{color:var(--am)}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 </style></head><body>
 <header><h1>Easy<b>Screen</b> Pi box</h1><button id="out">Log out</button></header>
-<nav><button data-t="status" class="on">Status</button><button data-t="map">Map</button><button data-t="learn">Learn</button><button data-t="settings">Settings</button><button data-t="update">Update</button><button data-t="wifi">Wi-Fi</button><button data-t="tools">Tools</button></nav>
+<nav><button data-t="status" class="on">Status</button><button data-t="map">Map</button><button data-t="learn">Learn</button><button data-t="acc">Accuracy</button><button data-t="settings">Settings</button><button data-t="update">Update</button><button data-t="wifi">Wi-Fi</button><button data-t="tools">Tools</button></nav>
 <main>
 <section id="t-status"><div class="card"><h2>Was that police?</h2><div class="mu">Tap right after passing something. It saves the spot and what was around, so the Pi learns what police cars near you look like.</div>
 <div class="btns"><button class="pri big" data-m="1">Police here</button><button class="big" data-m="0">Not police</button></div><div class="mu" id="mmsg"></div></div>
-<div class="card"><h2>Now</h2><div id="st"></div></div><div class="card"><h2>Hits on the display</h2><div id="hits" class="mu">None.</div></div></section>
+<div class="card"><h2>Is everything working?</h2><div id="hl"></div></div><div class="card"><h2>Now</h2><div id="st"></div></div><div class="card"><h2>Hits on the display</h2><div id="hits" class="mu">None.</div></div></section>
 <section id="t-map" hidden><div class="card"><div class="btns" style="margin:0"><select id="drive" style="flex:1"></select></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
 <div id="map"></div><div class="card legend mu"><span class="dot" style="background:#3b82f6"></span>detector alert <span class="dot" style="background:#ff9a00"></span>Pi alert <span class="dot" style="background:#e5c07b;width:9px;height:9px"></span>Pi hint
 <span class="dot" style="background:#3ccf85"></span>police (your mark) <span class="dot" style="background:#9aa4b4"></span>not police <span class="sq" style="background:#1d4ed8"></span>police station <span class="sq" style="background:#a855f7"></span>plate reader
@@ -335,6 +337,11 @@ button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:cente
 <div class="card"><h2>Looks like not police</h2><div id="lsi" class="mu">Nothing yet.</div></div>
 <div class="card"><h2>Reported as police gear (approved)</h2><div id="lru" class="mu">None.</div></div>
 <div class="card"><h2>Ignored</h2><div id="lig" class="mu">None.</div></div></section>
+<section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">From your Police here / Not police marks: a Pi hit counts for the mark that covers it (the 2 minutes before it). "Right" is the share of its marked hits that were police. Unmarked hits don't count either way, so mark generously.</div>
+<div class="btns"><select id="adrive" style="flex:1"></select></div></div>
+<div class="card"><h2>Your police marks</h2><div id="asum" class="mu"></div></div>
+<div class="card"><h2>By rule and combination</h2><div id="arules" class="mu">No hits logged yet.</div></div>
+<div class="card"><h2>By program version</h2><div class="mu">After an update, compare: did "right" go up without catching fewer police marks?</div><div id="avers" class="mu"></div></div></section>
 <section id="t-settings" hidden><div class="card"><h2>Settings</h2><div id="set"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
 <div class="btns"><button class="pri" id="check">Check for updates</button></div><div id="upd"></div><pre id="job" hidden></pre></div>
@@ -354,14 +361,24 @@ async function api(p,b){const r=await fetch(p,b===undefined?{}:{method:"POST",he
  if(r.status===401){location.reload();throw new Error("log in")}const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
  document.querySelectorAll("main section").forEach(s=>s.hidden=s.id!=="t-"+b.dataset.t);if(b.dataset.t==="settings")loadSet();if(b.dataset.t==="wifi")loadNets();
- if(b.dataset.t==="map")openMap();if(b.dataset.t==="learn")loadLearn();if(b.dataset.t==="update")loadMapSt()});
+ if(b.dataset.t==="map")openMap();if(b.dataset.t==="learn")loadLearn();if(b.dataset.t==="acc")loadAcc();if(b.dataset.t==="update")loadMapSt()});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
+const HL={ok:["working","ok"],down:["not working","bad"],wait:["waiting",""],off:["not used",""]};
+async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("/api/drives");$("adrive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}">${esc(x.label)}</option>`).join("");$("adrive").onchange=loadAcc}catch(e){}}
+ let a;try{a=await api("/api/accuracy?drive="+encodeURIComponent($("adrive").value||"all"))}catch(e){$("asum").textContent=e.message;return}
+ const pc=(n,d)=>d?` (${Math.round(100*n/d)}%)`:"";
+ $("asum").innerHTML=row("Police marks",a.police_marks)+row("Not police marks",a.not_marks)+row("Pi alerted",a.pi_caught+pc(a.pi_caught,a.police_marks))
+  +row("Your detector alerted",a.detector_caught+pc(a.detector_caught,a.police_marks))+row("Only the Pi",a.pi_only)+row("Neither",a.both_missed,a.both_missed?"bad":"");
+ const tbl=(rs,h)=>rs.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="mu"><th style="text-align:left">${h||"Rule"}</th><th>Alerts</th><th>Hints</th><th>Police</th><th>Not</th><th>Unmarked</th><th>Right</th></tr>`
+  +rs.map(r=>`<tr style="border-top:1px solid #222832"><td>${esc(r.name)}</td><td align=center>${r.alerts}</td><td align=center>${r.hints}</td><td align=center>${r.police}</td><td align=center>${r.not}</td><td align=center>${r.unmarked}</td><td align=center class="${r.right===null?"":r.right>=70?"ok":r.right<40?"bad":""}">${r.right===null?"–":r.right+"%"}</td></tr>`).join("")+"</table>":"None yet.";
+ $("arules").innerHTML=tbl(a.rules);$("avers").innerHTML=tbl(a.versions,"Version")}
 async function loadSt(){try{const s=await api("/api/status");
+ $("hl").innerHTML=(s.health||[]).map(h=>row(h.name,HL[h.state][0]+(h.why?": "+h.why:""),HL[h.state][1])).join("");
  $("st").innerHTML=row("Version",s.version)+row("Display",s.display.up?"linked "+s.display.address:"not linked"+(s.display.address?" ("+s.display.address+")":" (not paired yet)"),s.display.up?"ok":"bad")
  +row("Spotter",s.spotter.up?(s.spotter.fw+" on "+s.spotter.port+", BT "+s.spotter.ble+"/s, Wi-Fi "+s.spotter.wifi+"/s"):"not found",s.spotter.up?"ok":"bad")
  +s.sdr.map(d=>row(d.name,d.bands.join(", "))).join("")+row("Area",s.area||"(none set)")+row("GPS",s.gps)+row("Speed source",s.speed)
  +row("Network",s.net.ssid?s.net.ssid+" ("+s.net.ip+")":s.net.ip||"?")+row("SD card",s.protected?"protected (read-only)":"writable",s.protected?"ok":"")
- +row("USB drive",s.storage.usb?s.storage.free_mb+" MB free":"none: the drive log is lost at restart",s.storage.usb?"ok":"bad")+(s.detector.length?row("Detector",s.detector.join(", ")):"");
+ +row("USB drive",s.storage.usb?s.storage.free_mb+" MB free":"none: nothing is logged",s.storage.usb?"ok":"bad")+(s.detector.length?row("Detector",s.detector.join(", ")):"");
  $("hits").innerHTML=s.hits.length?s.hits.map(h=>`<div class="hit"><b>${esc(h.score>=70?"! ":"")}${esc(h.rule)}</b> ${esc(h.name)} <span class="mu">${esc(h.rssi)} · ${esc(h.ago)} s ago</span></div>`).join(""):"None."}catch(e){}}
 loadSt();setInterval(()=>{if(!$("t-status").hidden)loadSt()},3000);
 async function loadSet(){const s=await api("/api/settings");$("set").innerHTML=s.fields.map(f=>{const id="s_"+f.name.replace(".","_");

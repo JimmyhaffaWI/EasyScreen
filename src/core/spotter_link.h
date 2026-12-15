@@ -11,6 +11,7 @@
 // "M|N|<proto>|<address>" when you lock out one of its alerts ("not police": hidden for the drive, counted in learning).
 //   G|<b|w>|<address>                                       not heard for 60 s
 //   S|<uptime s>|<ble adv/s>|<wifi frames/s>|<tracked>      status, every 30 s
+//   W|<n>|<names>                                           how many of the Pi's inputs are down (Spotter, SDR, USB drive...)
 #pragma once
 
 #include <new>
@@ -37,6 +38,7 @@ struct SpotState {
   uint32_t lines = 0, bad = 0;
   uint16_t bleRate = 0, wifiRate = 0, tracked = 0;
   char ip[16] = "", ssid[33] = "";    // the Pi box's network: its phone page is http://<ip>
+  uint8_t down = 0; char downNames[40] = "";   // the Pi's inputs that aren't working (W line): "+PI ?"
 };
 // On the heap, made when a Spotter first talks (1.3 KB of static RAM the CYD doesn't have to spare); under gLock (Guard)
 static SpotState* gSpotP = nullptr;
@@ -65,6 +67,11 @@ static void spotLine(const char* line) {
   if (f[0][0] == 'I' && !f[0][1] && k >= 4) {
     strlcpy(gSpot.fw, f[1], sizeof gSpot.fw); strlcpy(gSpot.label, f[2], sizeof gSpot.label); strlcpy(gSpot.pos, f[3], sizeof gSpot.pos);
     gSpot.helloMs = now;
+    return;
+  }
+  if (f[0][0] == 'W' && !f[0][1] && k >= 2) {
+    const int n = atoi(f[1]); gSpot.down = (uint8_t)(n < 0 ? 0 : n > 9 ? 9 : n);
+    strlcpy(gSpot.downNames, k >= 3 ? f[2] : "", sizeof gSpot.downNames);
     return;
   }
   if (f[0][0] == 'N' && !f[0][1] && k >= 3) { strlcpy(gSpot.ip, f[1], sizeof gSpot.ip); strlcpy(gSpot.ssid, f[2], sizeof gSpot.ssid); return; }
@@ -133,6 +140,7 @@ static bool spotIsPi(const SpotState& s) { return s.fw[0] == 'p' && s.fw[1] == '
 struct PiView {
   uint8_t link = 0;          // 0 no Pi box, 1 linked, 2 was linked this session and went quiet (shown red)
   uint8_t hints = 0;         // hits scoring 50-69: not alerts, counted on the +PI mark
+  uint8_t down = 0;          // the Pi's inputs that aren't working (Spotter, an SDR dongle, the USB drive): "+PI ?"
   bool on = false;           // an alert to show
   char kind = 'P';           // 'P' POLICE (gear, likely police vehicle), 'C' CAMERA (plate readers, Flock, cameras)
   char tag[15] = "";         // "Body cam", "Router + Ka" ...
@@ -158,6 +166,7 @@ static PiView piView() {
   const bool talking = sp.lastMs && millis() - sp.lastMs < 75000;
   if (!spotIsPi(sp)) return pv;
   if (talking) { pv.link = 1; gPiEver = true; } else { pv.link = gPiEver ? 2 : 0; return pv; }
+  pv.down = sp.down;
   for (int q = 0; q < gPiQuietN;) {                        // a quiet alert the Pi no longer sends: forget it
     bool here = false;
     for (int i = 0; i < sp.n; i++) if (!strcmp(sp.hits[i].id, gPiQuiet[q])) here = true;
@@ -185,12 +194,14 @@ static void piLockOut(const PiView& pv) {                 // NOT POLICE: quiet h
   Guard gd;
   snprintf(gPiMark, sizeof gPiMark, "M|N|%c|%s\n", pv.proto, pv.id);
 }
-// The small mark after "Phone": "+PI" linked, "+PI 2" with two hints, "+PI !" when the Pi box went quiet. "" no Pi box.
+// The small mark after "Phone": "+PI" linked, "+PI 2" with two hints, "+PI ?" when one of the Pi's inputs isn't
+// working (its phone page says which), "+PI !" when the Pi box went quiet. "" no Pi box.
 // alertWord: a look that has no other place for a Pi alert under a radar alert shows "+POLICE" / "+CAMERA" here instead.
 static const char* piMarkText(const PiView& pv, char* buf, size_t n, bool alertWord = false) {
   if (pv.link == 0) { buf[0] = 0; return buf; }
   if (alertWord && pv.on) snprintf(buf, n, "+%s", piKindWord(pv.kind));
   else if (pv.link == 2) snprintf(buf, n, "+PI !");
+  else if (pv.down) snprintf(buf, n, "+PI ?");
   else if (pv.hints) snprintf(buf, n, "+PI %u", (unsigned)pv.hints);
   else snprintf(buf, n, "+PI");
   return buf;

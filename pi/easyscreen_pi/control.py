@@ -2,7 +2,7 @@
 that touches the service's state runs on its event loop (call)."""
 import asyncio, json, logging, os, re, subprocess, threading, time
 
-from . import VERSION, maps, netinfo, web
+from . import VERSION, health, maps, netinfo, web
 from .updater import Updater, flash_spotter
 
 log = logging.getLogger("control")
@@ -62,6 +62,7 @@ class App:
             "hits": [{"rule": x.rule, "name": x.name + (" (passed it)" if x.passed(h.odo) else ""), "score": x.score, "rssi": x.rssi,
                       "ago": int(now - x.last)} for x in shown],
             "detector": ["%s %s" % (a.band, ("%.3f" % a.ghz) if a.ghz else "") for a in h.det.values()],
+            "health": health.check(h, self.link, self.reader, self.sdrs, self.gps, self.storage, self.cfg, now),
         }
 
     def status(self):
@@ -126,6 +127,9 @@ class App:
 
     def compare(self, drive="last"):
         return self._events().compare(*self._range(drive))
+
+    def accuracy(self, drive="all"):
+        return self._events().accuracy(*self._range(drive))
 
     def export(self, fmt, drive="all"):
         t0, t1 = self._range(drive)

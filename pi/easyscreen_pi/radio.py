@@ -5,7 +5,7 @@ Bands: the fixed [sdr] bands (Band 14, the 700 / 800 MHz public-safety bands) pl
 (redone after every 10 km). Dongle 0 watches everything at 700/800 MHz. A second dongle (dongles = 2) watches the local
 VHF or UHF channels. With one dongle those are left out (logged once).
 """
-import asyncio, logging
+import asyncio, logging, time
 
 from . import freqs as fq, sdr as sdrmod
 from .config import Band
@@ -100,6 +100,8 @@ class SdrManager:
     def __init__(self, cfg, on_event):
         self.cfg, self.on_event = cfg, on_event
         self.tasks = {}                      # name -> (task, (device, lo, hi, bin), {sig: detector})
+        self.last = {}                       # name -> time of its last sweep (health)
+        self.why = {}                        # name -> why it isn't listening, "" when it is
 
     def _dets(self, bands, old):
         c = self.cfg
@@ -139,12 +141,37 @@ class SdrManager:
     def _start(self, name, key, dets):
         dev, lo, hi, bin_hz = key
 
+        self.last.setdefault(name, 0.0)
+        self.why[name] = "starting"
+        self.started = getattr(self, "started", {})
+        self.started[name] = time.time()
+
         def on_sweep(freqs, dbs):
+            self.last[name] = time.time()
+            self.why[name] = ""
             for d in list(dets.values()):
                 ev = d.sweep(freqs, dbs)
                 if ev:
                     self.on_event(d, ev)
-        return asyncio.ensure_future(sdrmod.run(self.cfg, on_sweep, lo, hi, bin_hz, dev, name))
+        return asyncio.ensure_future(sdrmod.run(self.cfg, on_sweep, lo, hi, bin_hz, dev, name,
+                                                on_why=lambda why: self.why.__setitem__(name, why)))
+
+    def health(self, now=None):
+        """{dongle name: {state, why}}: ok while it sweeps; down when it hasn't for a while (unplugged, stuck)."""
+        from .health import SDR_STALE_S
+        now = time.time() if now is None else now
+        out = {}
+        for name in self.tasks:
+            why = self.why.get(name, "")
+            if why == "off":
+                out[name] = {"state": "off", "why": "no bands to watch"}
+            elif now - self.last.get(name, 0) < SDR_STALE_S:
+                out[name] = {"state": "ok", "why": ""}
+            elif why == "starting" and now - getattr(self, "started", {}).get(name, 0) < SDR_STALE_S:
+                out[name] = {"state": "wait", "why": "starting"}
+            else:
+                out[name] = {"state": "down", "why": why if why and why != "starting" else "no sweeps for %d s" % SDR_STALE_S}
+        return out
 
     def detectors(self):
         return [d for _t, _k, dets in self.tasks.values() for d in dets.values()]

@@ -230,6 +230,57 @@ class EventLog:
             "events": det + ours + mark,
         }
 
+    def accuracy(self, t0=0, t1=None):
+        """How right the Pi has been, from your marks. A hit or combination counts for the mark that covers it (the
+        mark's 2 minutes before / 15 s after; the nearest one if two do): "police", "not police", or unmarked.
+        Per rule and kind of combination, per program version, and how many police marks the Pi and your detector
+        had alerted on."""
+        ev = self.events(t0, t1, srcs=("det", "hit", "combo", "mark"), limit=200000)
+        marks = [e for e in ev if e["src"] == "mark"]
+
+        def mark_for(e):
+            best = None
+            for m in marks:
+                if m["t"] - MARK_BEFORE_S <= e["t"] <= m["t"] + MARK_AFTER_S:
+                    if best is None or abs(m["t"] - e["t"]) < abs(best["t"] - e["t"]):
+                        best = m
+            return best["kind"] if best else ""
+
+        def blank():
+            return {"alerts": 0, "hints": 0, "police": 0, "not": 0, "unmarked": 0}
+        rules, versions = {}, {}
+        for e in ev:
+            if e["src"] not in ("hit", "combo"):
+                continue
+            name = ("Combination: " + (e["info"].get("parts") or "?")) if e["src"] == "combo" else (e["label"] or e["kind"] or "?")
+            r = rules.setdefault(name, blank())
+            v = versions.setdefault(e["info"].get("v") or "before 0.3.3", blank())
+            alert = (e["score"] or 0) >= 70
+            m = mark_for(e)
+            for x in (r, v):
+                x["alerts" if alert else "hints"] += 1
+                x["police" if m == "police" else "not" if m == "not" else "unmarked"] += 1
+
+        def prec(x):
+            n = x["police"] + x["not"]
+            x["right"] = round(100.0 * x["police"] / n) if n else None      # of the marked ones, % that were police
+            return x
+        police_marks = [m for m in marks if m["kind"] == "police"]
+
+        def covered(m, srcs, min_score=0):
+            return any(e["src"] in srcs and (e["score"] or 0) >= min_score and m["t"] - MARK_BEFORE_S <= e["t"] <= m["t"] + MARK_AFTER_S
+                       for e in ev)
+        pi_caught = [covered(m, ("hit", "combo"), 70) for m in police_marks]
+        det_caught = [covered(m, ("det",)) for m in police_marks]
+        return {
+            "rules": sorted(({"name": k, **prec(x)} for k, x in rules.items()), key=lambda r: (-(r["police"] + r["not"]), r["name"])),
+            "versions": sorted(({"name": k, **prec(x)} for k, x in versions.items()), key=lambda r: r["name"]),
+            "police_marks": len(police_marks), "not_marks": sum(1 for m in marks if m["kind"] == "not"),
+            "pi_caught": sum(pi_caught), "detector_caught": sum(det_caught),
+            "both_missed": sum(1 for p, d in zip(pi_caught, det_caught) if not p and not d),
+            "pi_only": sum(1 for p, d in zip(pi_caught, det_caught) if p and not d),
+        }
+
     def export_csv(self, t0=0, t1=None):
         f = io.StringIO()
         w = csv.writer(f)
