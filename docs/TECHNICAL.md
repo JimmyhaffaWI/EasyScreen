@@ -40,12 +40,17 @@ To rebuild the tool page: `python tools/make_tool.py`. It reads each board's `<b
 ### Releases and the files displays read
 **One version number.** `FW_VERSION` in `src/core/diag.h` is the only place to change it. The installer page takes its
 version from it (firmware 1.3.0 = EasyScreen 1.03, 1.3.1 = 1.03.1; `tools/make_tool.py` names the page
-`dist/EasyScreen-<version>.html`, removes the older page and points `index.html` at the new one), and the release tag must
-be the same number (`v1.3.0`): the release workflow stops if it isn't.
+`dist/EasyScreen-<version>.html`, removes the older page and points `index.html` at the new one).
 
-Pushing a tag `v*` runs `.github/workflows/release.yml`: it builds every board and publishes a GitHub Release with, per board,
+**Releasing is automatic.** Raise the version and push to main: `python tools/bump_version.py patch` for a small update
+(1.3.0 -> 1.3.1), `minor` for a big one (1.3.x -> 1.4.0). On every push to main the release workflow checks whether
+`v<FW_VERSION>` is already released; if not, it builds every board, publishes the GitHub Release (that creates the tag)
+and commits the new files below to `main`. A push that leaves the version alone publishes nothing. A tag pushed by hand
+also works, but it must be the same number (the workflow stops if it isn't).
+
+`.github/workflows/release.yml` builds every board and publishes a GitHub Release with, per board,
 `<board>-full-0x0.bin`, `<board>_demo-full-0x0.bin`, `<board>-update.bin`, `<board>_demo-update.bin` and `<board>-latest.json`.
-For a plain `vX.Y.Z` tag (no `-rc1` suffix) it also commits the same files to `<board>/dist/` on `main` (and rebuilds the installer page).
+For a plain `vX.Y.Z` release (no `-rc1` suffix) it also commits the same files to `<board>/dist/` on `main` (and rebuilds the installer page).
 CYDs in the field read `https://raw.githubusercontent.com/<owner>/EasyScreen/main/cyd/dist/latest.json` and the `-update.bin`
 next to it, so `cyd/dist/` stays where it is and keeps its format; that commit is how it stays current. The Classic and
 Vortex CYD builds report `cyd_classic` and `cyd_vortex` and read `cyd_classic/dist/` and `cyd_vortex/dist/`, which the release
