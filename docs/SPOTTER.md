@@ -87,7 +87,7 @@ its fw (the display then says "Pi box"). `best` >= 70 is an alert. The display k
 - Field logs, then tune: which rules alert, which only list, which go.
 - Alerts on the main screens (a lower priority than radar and laser), per look.
 - A second Spotter (e.g. a forward grille antenna) for a rough front / rear direction.
-- The Raspberry Pi + RTL-SDR side: started, see [pi/README.md](../pi/README.md). Next: field logs of Band 14 and 700 MHz
+- The Raspberry Pi + RTL-SDR side: started, see [pi/README.md](../pi/README.md). Next: field logs of Band 14 and 700/800 MHz
   activity next to known police cars, then decide whether either should add to a Spotter hit's score.
 
 ## With a Pi box

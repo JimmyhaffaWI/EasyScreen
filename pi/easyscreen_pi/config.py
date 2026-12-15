@@ -16,17 +16,21 @@ DEFAULTS = {
         "ppm": "0",
         "bin_khz": "50",
         "threshold_db": "10",        # how far above its usual level a band must rise to count
-        "min_width_khz": "150",      # a real LTE or radio burst is at least this wide; narrower spikes are ignored
+        "min_width_khz": "150",      # default burst width for a band without its own min_width_khz
         "hold_s": "20",              # a hit stays this long after the last sweep that saw it
-        "bands": "band14_ul, ps700",
+        "bands": "band14_ul, ps700, ps800",
     },
     # A band: lo/hi in MHz, cat and score as in the protocol (best >= 70 alerts on its own; none of these do), the rule
     # text the display shows, and an optional neighbour band: when the neighbour is hotter, the energy is put down to
     # it (your own phone on Band 13 right next to Band 14, for example) and not counted.
+    # min_width_khz / confirm: per band (LTE bursts are wide; a P25 radio is one 12.5 kHz channel and may key up for
+    # only a couple of seconds, so radio bands take one bin and one sweep).
     "band:band14_ul": {"lo": "788", "hi": "798", "cat": "L", "score": "50", "rule": "Band 14 uplink (FirstNet / AT&T)",
-                       "neighbour": "777-787"},
+                       "neighbour": "777-787", "min_width_khz": "150", "confirm": "2"},
     "band:ps700": {"lo": "799", "hi": "805", "cat": "P", "score": "60", "rule": "700 MHz public-safety radio TX",
-                   "neighbour": "790-798"},
+                   "neighbour": "790-798", "min_width_khz": "25", "confirm": "1"},
+    "band:ps800": {"lo": "806", "hi": "813.5", "cat": "P", "score": "60", "rule": "800 MHz public-safety radio TX",
+                   "neighbour": "817-824", "min_width_khz": "25", "confirm": "1"},
     "display": {
         "address": "",               # the display's Bluetooth address; empty: the saved one, else the first "...Display"
         "name_suffix": "Display",    # what the display's Bluetooth name ends with ("R8W@Display", "Uniden Display")
@@ -35,12 +39,14 @@ DEFAULTS = {
 
 
 class Band:
-    def __init__(self, name, sec):
+    def __init__(self, name, sec, min_width_hz=150e3, confirm=2):
         self.name = name
         self.lo, self.hi = float(sec["lo"]) * 1e6, float(sec["hi"]) * 1e6
         self.cat, self.score, self.rule = sec.get("cat", "L"), int(sec.get("score", "50")), sec.get("rule", name)
         nb = sec.get("neighbour", "").strip()
         self.neighbour = tuple(float(x) * 1e6 for x in nb.split("-")) if nb else None
+        self.min_width_hz = float(sec["min_width_khz"]) * 1e3 if sec.get("min_width_khz", "").strip() else min_width_hz
+        self.confirm = max(1, min(3, int(sec.get("confirm", "").strip() or confirm)))
 
 
 class Config:
@@ -65,7 +71,7 @@ class Config:
         self.bands = []
         for n in [x.strip() for x in g("sdr", "bands").split(",") if x.strip()]:
             if cp.has_section("band:" + n):
-                self.bands.append(Band(n, cp["band:" + n]))
+                self.bands.append(Band(n, cp["band:" + n], self.min_width_hz))
         self.display_address = g("display", "address")
         self.name_suffix = g("display", "name_suffix")
 

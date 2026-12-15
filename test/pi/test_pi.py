@@ -95,9 +95,25 @@ class Detector(unittest.TestCase):
     def test_warmup(self):
         self.assertEqual(self.feed(lambda f: 20.0 if 792e6 <= f <= 793e6 else 0.0, n=5), [])
 
+    def test_p25_narrowband(self):                      # one 12.5 kHz radio, keyed for 2 s: ps700 sees it, Band 14 doesn't
+        cfg = self.cfg
+        dets = {b.name: sdr.BandDetector(b, cfg.threshold_db, cfg.min_width_hz, cfg.hold_s) for b in cfg.bands}
+        freqs = [776e6 + i * 50e3 for i in range(780)]
+        evs, t = [], 0.0
+        for k in range(40):
+            t += 1
+            key = 30 <= k < 32
+            dbs = [-40 + self.rng.gauss(0, 1.0) + (18 if key and abs(f - 801.5e6) < 1 else 0) for f in freqs]
+            for n, d in dets.items():
+                e = d.sweep(freqs, dbs, now=t)
+                if e:
+                    evs.append((n, e))
+        self.assertIn(("ps700", "new"), evs)
+        self.assertNotIn("band14_ul", [n for n, _ in evs]); self.assertNotIn("ps800", [n for n, _ in evs])
+
     def test_rtl_power_cmd(self):
         cmd = sdr.rtl_power_cmd(self.cfg)
-        self.assertEqual(cmd[:3], ["rtl_power", "-f", "776000k:806000k:50k"]); self.assertIn("-g", cmd); self.assertEqual(cmd[-1], "-")
+        self.assertEqual(cmd[:3], ["rtl_power", "-f", "776000k:825000k:50k"]); self.assertIn("-g", cmd); self.assertEqual(cmd[-1], "-")
 
 
 class HubTest(unittest.TestCase):
@@ -197,7 +213,7 @@ class RtlPowerProcess(unittest.TestCase):
             t.cancel()
         asyncio.run(go())
         self.assertIn(("band14_ul", "new"), evs)
-        self.assertNotIn("ps700", [n for n, _ in evs])
+        self.assertNotIn("ps700", [n for n, _ in evs]); self.assertNotIn("ps800", [n for n, _ in evs])
 
 
 class DisplayLinkFake(unittest.TestCase):
