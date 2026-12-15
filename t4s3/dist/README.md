@@ -7,12 +7,12 @@ https://jimmyhaffawi.github.io/EasyScreen/), rebuilt with `python tools/make_too
 
 | File | What it is |
 |---|---|
-| `t4s3-full-0x0.bin` | Real build, Vortex look. Talks to your detector. Flash at address 0x0 (the installer does this). |
-| `t4s3_demo-full-0x0.bin` | Demo build, Vortex look. Fake alerts, no detector needed. Flash at 0x0. |
+| `t4s3-full-0x0.bin` | Real build, Uniden look. Talks to your detector. Flash at address 0x0 (the installer does this). |
+| `t4s3_demo-full-0x0.bin` | Demo build, Uniden look. Fake alerts, no detector needed. Flash at 0x0. |
 | `t4s3_classic-full-0x0.bin` | Real build, Classic look (the original CYD idle and alert screens). Flash at 0x0. |
 | `t4s3_classic_demo-full-0x0.bin` | Demo build, Classic look. Flash at 0x0. |
 
-The installer page flashes the Vortex look. To use the Classic look, flash a `t4s3_classic` file at address 0x0 with any
+The installer page flashes the Uniden look. To use the Classic look, flash a `t4s3_classic` file at address 0x0 with any
 flasher, or build it from source (`pio run -e t4s3_classic -t upload`).
 
 ## Updates
@@ -22,7 +22,7 @@ display keeps its settings and its pairings with detectors and phones. Another f
 0x0 clears them, see [docs/SETUP.md](../../docs/SETUP.md).
 
 From version 1.3.0 the T4-S3 also updates itself over Wi-Fi: Menu > Update (Software Update), pick
-the home Wi-Fi, then Install latest update. Each look reads its own manifest here: `latest.json` (Vortex),
+the home Wi-Fi, then Install latest update. Each look reads its own manifest here: `latest.json` (Uniden),
 `latest-classic.json`, `latest-scope.json`, `latest-redline.json`, `latest-valentine.json`, so a display never
 switches looks. Version 1.2.2 and older have no Wi-Fi update: install 1.3.0 over USB once.
 
