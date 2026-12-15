@@ -131,6 +131,41 @@ class App:
     def accuracy(self, drive="all"):
         return self._events().accuracy(*self._range(drive))
 
+    # ---- Share what it learned (no addresses, places or times: see EventLog.share_patterns)
+    def share(self):
+        ev = self._events()
+        acc = ev.accuracy(0, None)
+        merged = {}                                         # your own learned gear is named after what it saw: one row
+        for r in acc["rules"]:
+            name = "Learned gear (your own)" if r["name"].startswith("Learned:") else r["name"]
+            m = merged.setdefault(name, dict(r, name=name, alerts=0, hints=0, police=0, unmarked=0, **{"not": 0}))
+            for f in ("alerts", "hints", "police", "not", "unmarked"):
+                m[f] += r[f]
+        for m in merged.values():
+            n = m["police"] + m["not"]
+            m["right"] = round(100.0 * m["police"] / n) if n else None
+        acc["rules"] = list(merged.values())
+        st = self.cfg.load_state()
+        box = st.get("share_id") if isinstance(st.get("share_id"), str) else ""
+        if not box:                                         # a random name for this box, so its files are counted once
+            import secrets
+            box = secrets.token_hex(6)
+            st["share_id"] = box
+            try:
+                self.cfg.save_state(st)
+            except Exception as e:
+                log.debug("share id not saved: %s", e)
+        return {
+            "data": {
+                "kind": "easyscreen-learned", "format": 1, "box": box, "month": time.strftime("%Y-%m"),
+                "pi": VERSION, "spotter": self.hub.sp.get("fw", ""), "state": self.cfg.area_state,
+                "patterns": ev.share_patterns(),
+                "accuracy": {k: acc[k] for k in ("rules", "versions", "police_marks", "not_marks", "pi_caught",
+                                                  "detector_caught", "both_missed", "pi_only")},
+            },
+            "email": self.cfg.share_email,
+        }
+
     def export(self, fmt, drive="all"):
         t0, t1 = self._range(drive)
         return self._events().export_csv(t0, t1) if fmt == "csv" else self._events().export_gpx(t0, t1)
@@ -298,6 +333,9 @@ class App:
                     self._say("Radio channels...")
                     n = self.updater.install_channels()
                     self._say("  %d file(s) saved." % n)
+                    c = self.call(self.hub.load_community, self.cfg.community_path)
+                    if c:
+                        self._say("  Community list: %d police gear patterns." % c)
                     self.call(lambda: self.sdrs.apply(self.area.manual()))
                 if "spotter" in parts:
                     self._say("Spotter firmware: downloading...")

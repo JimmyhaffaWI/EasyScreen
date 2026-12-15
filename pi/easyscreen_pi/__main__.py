@@ -35,6 +35,7 @@ async def cmd_run(cfg, conf_path):
     cfg.persist = persist
     hub = Hub(cfg.label, ride_path=ride_path(cfg))
     hub.persist = persist
+    hub.load_community(cfg.community_path)
     link = DisplayLink(cfg, hub.snapshot, on_notify=hub.display_notify)
     hub.send = link.send
     # The Spotter is read in its own thread; its lines are handled on this loop, like everything else.

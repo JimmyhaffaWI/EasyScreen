@@ -38,6 +38,7 @@ def hit(proto, ident, cat, score, best, rssi, rule, name="", tag=""):
 # The display's short name for a hit (tag_for): the first rule-text match wins.
 TAG_WORDS = [
     (("learned",), "Learned"),
+    (("community:",), "Community"),
     (("body cam", "body 2", "body 3", "body 4", "bwc", "bodyworn", "vievu", "wolfcom", "reveal media", "firstvu"), "Body cam"),
     (("taser",), "Taser"),
     (("signal trigger",), "Axon Signal"),

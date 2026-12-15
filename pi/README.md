@@ -89,6 +89,22 @@ also sent to the display: `+PI ?` in amber after Phone, and the names in Menu �
   before it, the nearest if two do). Unmarked hits count neither way, so mark generously.
 - **By program version:** the same per Pi version (logged since 0.3.3), to see whether an update helped.
 
+## Share what it learned (helps everyone)
+
+Learn tab › **Share what it learned** › *Show what would be shared*: a list of the patterns your marks taught the Pi
+(makers, Bluetooth company + name patterns, Wi-Fi name patterns, service UUIDs) with their police / not-police counts,
+plus the Accuracy numbers. Untick anything you'd rather keep, then **Email it** (to the address in Settings › Share
+email) or **Download the file** and send it yourself.
+
+**Never in the file:** device addresses (single devices), places, times (only the month), your Wi-Fi, the box name,
+or anyone's own device name ("Jim's iPhone"). A name pattern goes only when it was seen at two marks or more. A random
+name for the box (made once) lets the person collecting the files count each box once.
+
+**The community list.** Whoever collects the files runs `python3 tools/merge_learned.py <folder>` (saved emails or
+files). A pattern goes on the list only when at least 3 different boxes called it police gear and few called it not
+police. The list (`pi/community/learned.json`) comes to every Pi with its **Radio channels** update; it counts like
+gear you approved yourself (shown as "Community"), and anything you ignore on your own Learn tab stays ignored.
+
 ## Your phone: settings and updates
 
 The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it from your phone:

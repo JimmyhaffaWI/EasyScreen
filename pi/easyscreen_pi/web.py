@@ -73,6 +73,7 @@ SETTINGS = [
     ("sdr", "gain", "text", 6, "SDR gain (dB, or auto)"),
     ("sdr", "threshold_db", "number", (4, 30), "SDR threshold (dB above usual)"),
     ("update", "branch", "choice", ["main", "test-branch"], "Updates from"),
+    ("share", "email", "email", None, "Share email (Learn tab: where \"Share what it learned\" goes)"),
 ]
 STATES = ("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH "
           "OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR").split()
@@ -88,6 +89,9 @@ def validate(form):
         v = str(form[name]).strip()
         if kind == "text":
             v = re.sub(r"[^A-Za-z0-9 ,.'_-]", "", v)[:arg]
+        elif kind == "email":
+            if v and not re.fullmatch(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}", v):
+                raise ValueError("%s: an email address like name@example.com" % label)
         elif kind == "state":
             v = v.upper()
             if v and v not in STATES:
@@ -217,6 +221,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, self.app.compare(qs.get("drive", "last")))
         if path == "/api/learn":
             return self._send(200, self.app.learn())
+        if path == "/api/share":
+            return self._send(200, self.app.share())
         if path == "/api/accuracy":
             return self._send(200, self.app.accuracy(qs.get("drive", "all")))
         if path in ("/api/export.csv", "/api/export.gpx"):
@@ -336,7 +342,10 @@ button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:cente
 <div class="card"><h2>Looks like police gear</h2><div id="lsp" class="mu">Nothing yet: mark a few police cars.</div></div>
 <div class="card"><h2>Looks like not police</h2><div id="lsi" class="mu">Nothing yet.</div></div>
 <div class="card"><h2>Reported as police gear (approved)</h2><div id="lru" class="mu">None.</div></div>
-<div class="card"><h2>Ignored</h2><div id="lig" class="mu">None.</div></div></section>
+<div class="card"><h2>Ignored</h2><div id="lig" class="mu">None.</div></div>
+<div class="card"><h2>Share what it learned</h2><div class="mu">Helps improve the police-gear list every Pi box gets. It sends the patterns learned from your marks (makers, name patterns) and the Accuracy numbers. Never: device addresses, places, times, your Wi-Fi or box name. Untick anything you'd rather keep.</div>
+<div class="btns"><button id="shp">Show what would be shared</button></div><div id="shl"></div>
+<div class="btns" id="shb" hidden><button class="pri" id="shm">Email it</button><button id="shd">Download the file</button></div><div class="mu" id="shmsg"></div></div></section>
 <section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">From your Police here / Not police marks: a Pi hit counts for the mark that covers it (the 2 minutes before it). "Right" is the share of its marked hits that were police. Unmarked hits don't count either way, so mark generously.</div>
 <div class="btns"><select id="adrive" style="flex:1"></select></div></div>
 <div class="card"><h2>Your police marks</h2><div id="asum" class="mu"></div></div>
@@ -432,6 +441,20 @@ async function loadLearn(){const l=await api("/api/learn");
  $("lsi").innerHTML=lrows(l.suggest_ignore,[["ignore","Ignore"],["rule","Police gear"]])||"Nothing yet.";
  $("lru").innerHTML=lrows(l.rules,[["candidate","Undo"]])||"None.";$("lig").innerHTML=lrows(l.ignored,[["candidate","Undo"]])||"None.";
  document.querySelectorAll("[data-k]").forEach(b=>b.onclick=async()=>{await api("/api/learn",{key:b.dataset.k,status:b.dataset.s});loadLearn()})}
+let SH=null;
+$("shp").onclick=async()=>{try{SH=await api("/api/share")}catch(e){$("shmsg").textContent=e.message;return}
+ const p=SH.data.patterns;
+ $("shl").innerHTML=(p.length?p.map((r,i)=>`<label class="lr" style="margin:0;color:inherit;font-size:15px"><input type="checkbox" data-i="${i}" checked style="width:auto"><span>${esc(r.desc)} <span class="mu">+${r.pos} / −${r.neg}${r.status!=="candidate"?" · "+esc(r.status):""}</span></span></label>`).join(""):"<div class='mu'>No patterns yet: mark a few drives first.</div>")
+  +`<div class="mu" style="margin-top:6px">Also: accuracy for ${SH.data.accuracy.rules.length} rules, your state (${esc(SH.data.state||"none")}), Pi ${esc(SH.data.pi)}, and a random name for this box (${esc(SH.data.box)}) so its files are counted once.</div>`;
+ $("shb").hidden=false;$("shm").hidden=!SH.email;$("shmsg").textContent=SH.email?"":"No share email set (Settings). Download the file and send it yourself."}
+function shData(){const d=JSON.parse(JSON.stringify(SH.data));d.patterns=[...document.querySelectorAll("#shl [data-i]")].filter(c=>c.checked).map(c=>SH.data.patterns[+c.dataset.i]);return d}
+const shFile=()=>"easyscreen-learned-"+SH.data.box+"-"+SH.data.month+".json";
+$("shd").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(shData(),null,1)],{type:"application/json"}));
+ a.download=shFile();document.body.appendChild(a);a.click();a.remove();$("shmsg").textContent="Saved as "+shFile()+"."};
+$("shm").onclick=()=>{const t=JSON.stringify(shData()),big=t.length>6000;
+ if(big)$("shd").click();
+ const body=big?"My EasyScreen learned data is attached ("+shFile()+": it was just downloaded; attach it from Files / Downloads).":"EasyScreen learned data. Please send it as it is:\n\n"+t;
+ location.href="mailto:"+SH.email+"?subject="+encodeURIComponent("EasyScreen learned data "+SH.data.month+" "+SH.data.box)+"&body="+encodeURIComponent(body)};
 async function loadNets(){const r=await api("/api/wifi");$("nets").innerHTML=r.networks.length?r.networks.map(n=>row(n.name,n.active?"connected":"",n.active?"ok":"")).join(""):"None found."}
 $("wadd").onclick=async()=>{try{const r=await api("/api/wifi/add",{ssid:$("wssid").value,password:$("wpsk").value});$("wmsg").textContent=r.message;$("wpsk").value="";loadNets()}catch(e){$("wmsg").textContent="Not added: "+e.message}};
 document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{if(["reboot","protect-on","protect-off"].includes(b.dataset.a)&&!confirm(b.textContent+"?"))return;

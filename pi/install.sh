@@ -56,6 +56,8 @@ rm -rf "$DEST/easyscreen_pi"
 cp -r "$HERE/easyscreen_pi" "$DEST/"
 install -m 755 "$HERE/guard.sh" "$DEST/guard.sh"                          # puts the old program back if an update fails
 if [ -d "$HERE/freqs" ]; then rm -rf "$DEST/freqs"; cp -r "$HERE/freqs" "$DEST/"; fi   # local channels (FCC)
+mkdir -p "$DEST/freqs"
+[ -f "$HERE/community/learned.json" ] && cp "$HERE/community/learned.json" "$DEST/freqs/learned.json"   # community police-gear list
 cat > /usr/local/bin/easyscreen-pi <<EOF
 #!/bin/sh
 cd $DEST && exec $DEST/venv/bin/python -m easyscreen_pi "\$@"
