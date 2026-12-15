@@ -10,6 +10,15 @@
 #ifndef THEME_CLASSIC
 #define THEME_CLASSIC 0
 #endif
+#ifndef THEME_SCOPE
+#define THEME_SCOPE 0
+#endif
+#ifndef THEME_REDLINE
+#define THEME_REDLINE 0
+#endif
+#ifndef THEME_VALENTINE
+#define THEME_VALENTINE 0
+#endif
 #define MENU_CLOSE_ON_ALERT 1
 #define BOARD_BOOT_PIN 0
 #define TEST_HOOKS 0
@@ -43,6 +52,7 @@ static int pairingSecsLeft() { return 0; }
 static void pairingOpen(uint32_t, const char*) {}
 static const uint32_t PAIR_MENU_MS = 120000;
 static bool ds1Now() { return false; }
+static bool gV1Active = false;                 // a Valentine 1 linked (core); never in the simulator
 static void setLinkEnabled(bool on) { gLinkEnabled = on; }
 static Preferences prefs;
 static int gBright = 5, gBrightPct = 100;
@@ -137,7 +147,7 @@ static void setTel(const char* raw) { r8::Telemetry t; r8::parseTelemetry(raw, t
 int main(int argc, char** argv) {
   const char* dir = argc > 1 ? argv[1] : ".";
   const bool por = argc > 2 && !strcmp(argv[2], "port");
-  const char* th = THEME_CLASSIC ? "classic" : "vortex";
+  const char* th = THEME_CLASSIC ? "classic" : THEME_SCOPE ? "scope" : THEME_REDLINE ? "redline" : THEME_VALENTINE ? "valentine" : "vortex";
   char nm[96];
   #define SHOT(n) do { snprintf(nm, sizeof nm, "%s-%s-%s", th, por ? "portrait" : "landscape", n); dump(dir, nm); } while (0)
   gShot = true;                                       // like the device screenshots: model + phone shown, steady speed

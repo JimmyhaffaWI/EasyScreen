@@ -12,6 +12,20 @@
 #ifndef THEME_CLASSIC
 #define THEME_CLASSIC 0      // 1 = the Classic theme (CYD look) for the idle and alert screens: t4s3_classic.h
 #endif
+// Looks that came from the CYD, drawn shape by shape into one canvas (t4s3_gfx.h): Scope, Redline, Valentine One.
+#ifndef THEME_SCOPE
+#define THEME_SCOPE 0        // 1 = the Scope look (radar scope): t4s3_scope.h
+#endif
+#ifndef THEME_REDLINE
+#define THEME_REDLINE 0      // 1 = the Redline look (Escort Redline 360 display strip): t4s3_redline.h
+#endif
+#ifndef THEME_VALENTINE
+#define THEME_VALENTINE 0    // 1 = the Valentine One look (V1 Gen2 front panel): t4s3_valentine.h
+#endif
+#define THEME_GFX (THEME_SCOPE || THEME_REDLINE || THEME_VALENTINE)
+#if THEME_SCOPE                // Share Tech Mono for the Scope look (fonts/font_stm*.c), declared outside namespace ui
+LV_FONT_DECLARE(font_stm20) LV_FONT_DECLARE(font_stm26) LV_FONT_DECLARE(font_stm34) LV_FONT_DECLARE(font_stm44) LV_FONT_DECLARE(font_stm58)
+#endif
 
 namespace ui {
 
@@ -63,9 +77,19 @@ static int abOf(r8::BandGrp b) {
 // A Valentine 1's own display is red and can't be changed, so in Match-detector mode everything follows that red.
 static const uint32_t V1_RED = 0xFF2A1E;
 static bool v1Look() { return !gColSrc && gV1Active; }
+#if THEME_GFX
+static uint32_t thAccent(uint32_t def);   // the look's menu colour (t4s3_scope.h / t4s3_redline.h / t4s3_valentine.h)
+static const char* thMenuTitle();         // the Colors tile of the menu: its title and value on this look
+static const char* thMenuValue();
+static void thLoad();                     // the look's own settings from preferences
+#endif
 static uint32_t accentRGB(const r8::DetSettings& d) {
-  if (v1Look()) return V1_RED;
-  return r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7];
+  const uint32_t c = v1Look() ? V1_RED : r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7];
+#if THEME_GFX
+  return thAccent(c);
+#else
+  return c;
+#endif
 }
 static uint32_t arrowRGB(const r8::DetSettings& d, r8::BandGrp b, char dir) {
   if (gColSrc) return r8::ARROW_PALETTE[gArrowCol[abOf(b)] % 7];
@@ -1157,7 +1181,11 @@ static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
   auto at = [&](int i) { return cell(i % cols, i / cols, cols, rows, y0); };
   Cell c;
   c = at(0); mOrient = tile(scr, c.x, c.y, c.w, c.h, "Orientation", acc); onTap(mOrient.btn, "Orientation", goPage, PG_ORIENT);
+#if THEME_GFX
+  c = at(1); mColors = tile(scr, c.x, c.y, c.w, c.h, thMenuTitle(), acc); onTap(mColors.btn, "Colors", goPage, PG_COLORS);
+#else
   c = at(1); mColors = tile(scr, c.x, c.y, c.w, c.h, "Colors", acc); onTap(mColors.btn, "Colors", goPage, PG_COLORS);
+#endif
   c = at(2); mLink = tile(scr, c.x, c.y, c.w, c.h, "Radar Link", acc); onTap(mLink.btn, "Radar Link", toggleLink);
   c = at(por ? 4 : 3); mPair = tile(scr, c.x, c.y, c.w, c.h, "Pair phone", acc); onTap(mPair.btn, "Pair phone", startPairing);
   c = at(por ? 5 : 4); mForget = tile(scr, c.x, c.y, c.w, c.h, "Forget phones", acc); onTap(mForget.btn, "Forget phones", goPage, PG_FORGET);
@@ -1171,7 +1199,11 @@ static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
 static void updateMenu(const View& v) {
   tileValue(mDet, v.connected && gModelTxt[0] ? gModelTxt : "Find new");
   tileValue(mOrient, (String(orientName(gOrient)) + (gHud ? " + HUD" : "")).c_str());
+#if THEME_GFX
+  tileValue(mColors, thMenuValue());
+#else
   tileValue(mColors, gColSrc ? "Display only" : "Match detector");
+#endif
   tileValue(mLink, !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   char b[32];
   if (v.connected && v.hasVolt) snprintf(b, sizeof b, "%.1fV", v.volt); else strcpy(b, "log, counters");
@@ -1651,6 +1683,16 @@ static void updateDiag(const View& v) {
 #if THEME_CLASSIC
 #include "t4s3_classic.h"
 #endif
+#if THEME_GFX
+#include "t4s3_gfx.h"
+#if THEME_SCOPE
+#include "t4s3_scope.h"
+#elif THEME_REDLINE
+#include "t4s3_redline.h"
+#else
+#include "t4s3_valentine.h"
+#endif
+#endif
 
 // ------------------------------------------------------------------ screen switching
 static void build(Kind k, const Snap& s) {
@@ -1660,13 +1702,20 @@ static void build(Kind k, const Snap& s) {
 #if THEME_CLASSIC
     case K_IDLE:   clBuildIdle(scr, s.det); break;
     case K_ALERT:  clBuildAlert(scr, s.det); break;
+#elif THEME_GFX
+    case K_IDLE:   thBuildIdle(scr, s.det); break;
+    case K_ALERT:  thBuildAlert(scr, s.det); break;
 #else
     case K_IDLE:   buildIdle(scr, s.det); break;
     case K_ALERT:  buildAlert(scr, s.det); break;
 #endif
     case K_MENU:   buildMenu(scr, s.det); break;
     case K_ORIENT: buildOrient(scr, s.det); break;
+#if THEME_GFX
+    case K_COLORS: thColorsBuild(scr, s.det); break;
+#else
     case K_COLORS: buildColors(scr, s.det); break;
+#endif
     case K_DIAG:   buildDiag(scr, s.det); break;
     case K_FORGET: buildForget(scr, s.det); break;
     case K_FINDDET: buildFindDet(scr, s.det); break;
@@ -1703,6 +1752,9 @@ static void begin() {
   }
   gColSrc = prefs.getUChar("colsrc", 0) ? 1 : 0;
   gFrameCol = prefs.getUChar("frame", 5) & 7;
+#if THEME_GFX
+  thLoad();
+#endif
   if (!t4::begin(gOrient, gHud)) {
     // Seen after a crash restart: the panel stayed dark and the display hung here until unplugged. A software restart
     // doesn't reset the panel bus, a deep-sleep wake does (full system reset), so try that up to 3 times in a row.
@@ -1768,13 +1820,20 @@ static void loop(const View& vIn) {
 #if THEME_CLASSIC
     case K_IDLE:   clUpdateIdle(v, s); break;
     case K_ALERT:  clUpdateAlert(v, s); break;
+#elif THEME_GFX
+    case K_IDLE:   thUpdateIdle(v, s); break;
+    case K_ALERT:  thUpdateAlert(v, s); break;
 #else
     case K_IDLE:   updateIdle(v, s); break;
     case K_ALERT:  updateAlert(v, s); break;
 #endif
     case K_MENU:   updateMenu(v); break;
     case K_ORIENT: updateOrient(s.det); break;
+#if THEME_GFX
+    case K_COLORS: thColorsUpdate(s.det); break;
+#else
     case K_COLORS: updateColors(s.det); break;
+#endif
     case K_DIAG:   updateDiag(v); break;
     case K_FINDDET: updateFindDet(); break;
     default: break;

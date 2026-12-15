@@ -5,8 +5,10 @@ The display reads this file from GitHub (raw.githubusercontent.com/<owner>/<repo
 whether an update is newer (its build string differs from the one it runs) and to check the download (size, MD5, SHA-256).
 The format is the one the first CYD releases shipped: keep every existing key (displays in the field read it).
 
-Usage:  python tools/make_manifest.py <board> [dist-folder]
-        <board>-update.bin and <board>_demo-update.bin must be in the folder (default <board>/dist).
+Usage:  python tools/make_manifest.py <board> [dist-folder] [manifest-name]
+        <board>-update.bin and <board>_demo-update.bin must be in the folder (default <board>/dist). manifest-name
+        (default latest.json) is for a second look of one board that keeps its own manifest in the same folder, e.g.
+        python tools/make_manifest.py t4s3_scope t4s3/dist latest-scope.json
 CI runs this on a release tag and publishes the result (see .github/workflows/release.yml)."""
 import hashlib
 import json
@@ -30,7 +32,7 @@ for kind, name in (("real", board + "-update.bin"), ("demo", board + "_demo-upda
     out["size_" + kind] = len(data)
     out["md5_" + kind] = hashlib.md5(data).hexdigest()
     out["sha256_" + kind] = hashlib.sha256(data).hexdigest()
-path = os.path.join(d, "latest.json")
+path = os.path.join(d, sys.argv[3] if len(sys.argv) > 3 else "latest.json")
 json.dump(out, open(path, "w"), indent=1)
 open(path, "a").write("\n")
 print(json.dumps(out, indent=1))

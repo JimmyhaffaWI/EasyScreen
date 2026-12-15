@@ -52,6 +52,81 @@
    ],
    "real": "t4s3/dist/t4s3_classic-full-0x0.bin",
    "demo": "t4s3/dist/t4s3_classic_demo-full-0x0.bin"
+  },
+  {
+   "name": "Scope",
+   "by": "Jimmyhaffa",
+   "desc": "The detector drawn as a radar scope: a turning sweep with your car in the middle, every alert a blip (direction = where it sits, strength = how close, colour = band). Compass, speed and four phosphor colours.",
+   "shots": [
+    [
+     "docs/images/t4s3-scope-theme/landscape-01_idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/t4s3-scope-theme/landscape-10_ka_multi.png",
+     "Ka with more alerts"
+    ],
+    [
+     "docs/images/t4s3-scope-theme/landscape-15_laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/t4s3-scope-theme/landscape-13_x_locked_out.png",
+     "Locked out"
+    ]
+   ],
+   "real": "t4s3/dist/t4s3_scope-full-0x0.bin",
+   "demo": "t4s3/dist/t4s3_scope_demo-full-0x0.bin"
+  },
+  {
+   "name": "Redline",
+   "by": "Jimmyhaffa",
+   "desc": "Laid out like an Escort Redline 360 display: speed box, frequency box, band badge and a rising signal meter, with four direction arrows around them. A colour for each part.",
+   "shots": [
+    [
+     "docs/images/t4s3-redline-theme/landscape-01_idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/t4s3-redline-theme/landscape-10_ka_multi.png",
+     "Ka with more alerts"
+    ],
+    [
+     "docs/images/t4s3-redline-theme/landscape-15_laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/t4s3-redline-theme/landscape-13_x_locked_out.png",
+     "Locked out"
+    ]
+   ],
+   "real": "t4s3/dist/t4s3_redline-full-0x0.bin",
+   "demo": "t4s3/dist/t4s3_redline_demo-full-0x0.bin"
+  },
+  {
+   "name": "Valentine One",
+   "by": "Jimmyhaffa",
+   "desc": "Modelled on the front of a Valentine One Gen2: the 7-segment alert count, band letters, signal bars and three big arrows. A colour for each part. Works with any detector.",
+   "shots": [
+    [
+     "docs/images/t4s3-valentine-theme/landscape-01_idle.png",
+     "Idle"
+    ],
+    [
+     "docs/images/t4s3-valentine-theme/landscape-10_ka_multi.png",
+     "Ka with more alerts"
+    ],
+    [
+     "docs/images/t4s3-valentine-theme/landscape-15_laser.png",
+     "Laser"
+    ],
+    [
+     "docs/images/t4s3-valentine-theme/landscape-13_x_locked_out.png",
+     "Locked out"
+    ]
+   ],
+   "real": "t4s3/dist/t4s3_valentine-full-0x0.bin",
+   "demo": "t4s3/dist/t4s3_valentine_demo-full-0x0.bin"
   }
  ]
 }

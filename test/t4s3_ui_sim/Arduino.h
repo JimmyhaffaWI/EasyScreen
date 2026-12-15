@@ -33,6 +33,7 @@ static inline int digitalRead(int pin) { return pin == 0 ? (simBoot ? LOW : HIGH
 #define MALLOC_CAP_SPIRAM 0
 static inline void* heap_caps_malloc(size_t n, int) { return malloc(n); }
 struct SerialStub {
+  void flush() {}
   int printf(const char* f, ...) __attribute__((format(printf, 2, 3))) { va_list ap; va_start(ap, f); int n = vprintf(f, ap); va_end(ap); return n; }
   void println(const char* s = "") { puts(s); }
 };
