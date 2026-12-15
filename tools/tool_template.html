@@ -477,11 +477,15 @@ $("bFlash").onclick = async () => {
     // Both boards: skip the settings area (NVS, 0x9000 to 0xE000) so an update keeps the display's settings, its pairings
     // with detectors and phones, the saved detectors and (CYD) the touch calibration. Everything else in the image is
     // written as one piece from address 0. A .bin you choose yourself is written whole.
-    const parts = ((board === "t4s3" || board === "cyd" || board === "spotter") && which !== "file" && data.length > 0xE000)
+    // The Spotter is wiped completely first (eraseAll): whatever firmware and settings the ESP32 had before go, and its
+    // image is written whole. A re-flash means pairing it with the display again.
+    const wipe = board === "spotter" && which !== "file";
+    if (wipe) say("Erasing the whole chip first (about 15-30 s)…");
+    const parts = ((board === "t4s3" || board === "cyd") && which !== "file" && data.length > 0xE000)
       ? [{data: data.slice(0, 0x9000), address: 0}, {data: data.slice(0xE000), address: 0xE000}]
       : [{data, address: 0}];
     await loader.writeFlash({fileArray: parts, flashSize: "keep", flashMode: "keep", flashFreq: "keep",
-      eraseAll: false, compress: true,
+      eraseAll: wipe, compress: true,
       reportProgress: (i, w, t) => { const p = w / t * 100; $("pbar").style.width = p.toFixed(1) + "%"; say("Writing… " + p.toFixed(0) + "%"); }});
     $("pbar").style.width = "100%"; say("Done. Restarting the display…");
     try { await loader.after("hard_reset"); } catch (e) {}
