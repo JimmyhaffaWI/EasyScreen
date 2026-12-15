@@ -1,8 +1,8 @@
 """What the phone page (web.py) can see and do in the running service. Called from the web server's threads; anything
 that touches the service's state runs on its event loop (call)."""
-import asyncio, logging, os, re, subprocess, threading, time
+import asyncio, json, logging, os, re, subprocess, threading, time
 
-from . import VERSION, netinfo, web
+from . import VERSION, maps, netinfo, web
 from .updater import Updater, flash_spotter
 
 log = logging.getLogger("control")
@@ -10,13 +10,15 @@ NM_DIR = "/etc/NetworkManager/system-connections"
 
 
 class App:
-    def __init__(self, cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, updater=None, run=None):
+    def __init__(self, cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, updater=None, run=None,
+                 storage=None, static_dir="/opt/easyscreen-pi/static"):
         self.cfg, self.conf_path, self.loop = cfg, conf_path, loop
         self.hub, self.area, self.sdrs, self.link, self.reader, self.gps = hub, area, sdrs, link, reader, gps
         self.persist = persist
         self.updater = updater or Updater(cfg, persist)
         self.run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, timeout=60, **kw))
         self.sessions = {}
+        self.storage, self.static_dir = storage, static_dir
         self.job = {"kind": "", "running": False, "lines": [], "result": None, "error": "", "note": ""}
 
     def call(self, fn, *a, timeout=10):
@@ -56,14 +58,89 @@ class App:
             "spotter": {"up": sp_up, "fw": h.sp["fw"], "port": self.reader.path or "", "ble": h.sp_rates[0], "wifi": h.sp_rates[1]},
             "sdr": [{"name": n, "bands": [b.b.name for b in dets.values()]} for n, (_t, _k, dets) in self.sdrs.tasks.items()],
             "area": self.area.where, "gps": gps, "speed": speed,
-            "hits": [{"rule": x.rule, "name": x.name, "score": x.score, "rssi": x.rssi, "ago": int(now - x.last)} for x in shown],
+            "hits": [{"rule": x.rule, "name": x.name + (" (passed it)" if x.passed(h.odo) else ""), "score": x.score, "rssi": x.rssi,
+                      "ago": int(now - x.last)} for x in shown],
+            "detector": ["%s %s" % (a.band, ("%.3f" % a.ghz) if a.ghz else "") for a in h.det.values()],
         }
 
     def status(self):
         s = self.call(self._status)
         s["net"] = netinfo.current()
         s["protected"] = bool(self.persist and self.persist.active)
+        s["storage"] = {"usb": bool(self.storage and self.storage.usb()), "free_mb": self.storage.free_mb() if self.storage else 0}
         return s
+
+    # ---- Map, drives, comparison, marks, learning
+    def data_dir(self):
+        return self.storage.find() if self.storage else None
+
+    def map_file(self):
+        d = self.data_dir()
+        return os.path.join(d, "%s.pmtiles" % self.cfg.area_state) if d and self.cfg.area_state else ""
+
+    def places_file(self):
+        d = self.data_dir()
+        return os.path.join(d, "places-%s.json" % self.cfg.area_state) if d and self.cfg.area_state else ""
+
+    def map_info(self):
+        mf, pf = self.map_file(), self.places_file()
+        info = {"state": self.cfg.area_state, "usb": bool(self.storage and self.storage.usb()), "map": False, "places": []}
+        if mf and os.path.exists(mf):
+            st = os.stat(mf)
+            info.update(map=True, map_mb=st.st_size >> 20, map_date=time.strftime("%Y-%m-%d", time.localtime(st.st_mtime)))
+        try:
+            with open(pf) as f:
+                pl = json.load(f)
+            info.update(places=pl["places"], places_n=len(pl["places"]), places_date=pl.get("date", "?"))
+        except (OSError, ValueError, KeyError):
+            pass
+        pos = self.hub.position() if hasattr(self.hub, "position") else None
+        if pos:
+            info["center"] = [pos[0], pos[1]]
+        return info
+
+    def _events(self):
+        ev = getattr(self.hub, "events", None)
+        if not ev:
+            raise ValueError("the drive log needs the USB drive")
+        return ev
+
+    def drives(self):
+        out = []
+        for t0, t1, n in self._events().drives():
+            out.append({"t0": t0, "t1": t1, "n": n, "label": "%s, %d min, %d events" % (
+                time.strftime("%a %b %d %H:%M", time.localtime(t0)), max(1, int((t1 - t0) / 60)), n)})
+        return out
+
+    def _range(self, drive):
+        if drive in ("all", "", None):
+            return 0, None
+        ds = self._events().drives()
+        if not ds:
+            return 0, None
+        i = len(ds) - 1 if drive == "last" else int(drive)
+        if not 0 <= i < len(ds):
+            raise ValueError("no such drive")
+        return ds[i][0] - 60, ds[i][1] + 60
+
+    def compare(self, drive="last"):
+        return self._events().compare(*self._range(drive))
+
+    def export(self, fmt, drive="all"):
+        t0, t1 = self._range(drive)
+        return self._events().export_csv(t0, t1) if fmt == "csv" else self._events().export_gpx(t0, t1)
+
+    def mark(self, police):
+        n = self.call(self.hub.mark, police)
+        return {"message": "Saved as %s (%d things around counted). Thanks: that's how it learns." % (
+            "police" if police else "not police", n)}
+
+    def learn(self):
+        return self._events().learn_table()
+
+    def learn_set(self, key, status):
+        self._events().set_status(key, status)
+        return {"ok": True}
 
     # ---- Settings
     def settings(self):
@@ -163,6 +240,33 @@ class App:
         threading.Thread(target=self._job, args=(kind, list(parts)), daemon=True).start()
         return {"started": kind}
 
+    def _build_map(self):
+        st = self.cfg.area_state
+        d = self.data_dir()
+        if not st or not (self.storage and self.storage.usb()):
+            raise IOError("needs your state (Settings) and the USB drive")
+        self._say("Finding %s's outline..." % maps.STATE_NAMES.get(st, st))
+        bbox = maps.state_bbox(st)
+        self._say("  %.3f, %.3f to %.3f, %.3f" % bbox)
+        url = maps.latest_build()
+        self._say("Cutting %s out of %s (to zoom %d)..." % (st, url.rsplit("/", 1)[1], maps.MAXZOOM))
+        last = [0]
+
+        def prog(done, total):
+            pct = int(done * 100 / max(1, total))
+            if pct >= last[0] + 5 or done == total:
+                last[0] = pct
+                self._say("  %d%% (%d of %d map tiles)" % (pct, done, total))
+        maps.extract(maps.http_range(url), bbox, os.path.join(d, "%s.pmtiles" % st), progress=prog)
+        self._say("Police stations and plate readers from OpenStreetMap...")
+        pl = maps.fetch_places(st)
+        with open(self.places_file() + ".tmp", "w") as f:
+            json.dump({"date": time.strftime("%Y-%m-%d"), "places": pl}, f)
+        os.replace(self.places_file() + ".tmp", self.places_file())
+        self.call(lambda: setattr(self.hub, "places", pl))
+        self._say("  %d police stations, %d plate readers." % (sum(p["k"] == "police" for p in pl), sum(p["k"] == "alpr" for p in pl)))
+        self.job["note"] = "Offline map ready: open the Map tab."
+
     def _say(self, line):
         self.job["lines"] = (self.job["lines"] + [line])[-60:]
         log.info("update: %s", line)
@@ -193,6 +297,8 @@ class App:
                     finally:
                         self.reader.resume()
                         os.remove(img)
+                if "map" in parts:
+                    self._build_map()
                 if "pi" in parts:
                     self._say("Pi program...")
                     n = self.updater.install_pi()

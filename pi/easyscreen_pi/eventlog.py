@@ -1,0 +1,221 @@
+"""The drive log (SQLite on the USB flash drive) and what the Pi learns from your marks.
+
+events: everything worth putting on the map, with time and (with a GPS puck) place:
+    det    a radar / laser alert from your detector (via the display)
+    hit    a hit the Pi showed on the display (Spotter, SDR, learned)
+    combo  a "police vehicle" combination
+    mark   your mark: police / not police
+    unk    a strong device that matched no rule (for learning)
+learn: features of devices (maker, Bluetooth company + name pattern, Wi-Fi name pattern, a device's own address) with how
+often they were around when you marked police (pos) or not police (neg). The phone page's Learn tab shows suggestions:
+    police gear   pos >= 2, neg == 0  -> you approve: status "rule" (the Pi then reports it, score 65, and counts it as
+                                         police gear in combinations)
+    ignore        neg >= 2, pos == 0  -> a single device's own address is ignored by itself; patterns need your OK
+"""
+import csv, io, json, math, os, re, sqlite3, threading, time
+
+MARK_BEFORE_S = 120          # a mark covers what was around in the two minutes before it...
+MARK_AFTER_S = 15            # ...and just after
+COMMON_CIDS = {"004c", "0006", "00e0", "0075", "0087", "0157", "038f", "02e5"}   # Apple, Microsoft, Google, Samsung, ...
+
+
+def norm(name):
+    """A name pattern: serial-number-looking parts become '#'."""
+    return re.sub(r"[0-9A-Fa-f]{4,}|\d+", "#", (name or "").strip())[:24]
+
+
+def features(proto, addr, pub, cid, u16, name):
+    """[(key, description)] for one device (U line, or a hit)."""
+    out = [("id:" + addr.lower(), "this device (%s)" % addr.lower())]
+    if proto == "w":
+        out.append(("woui:" + addr[:8].lower(), "Wi-Fi maker %s" % addr[:8].upper()))
+        if name:
+            out.append(("ssid:" + norm(name), "Wi-Fi named like \"%s\"" % norm(name)))
+        return out
+    if pub:
+        out.append(("oui:" + addr[:8].lower(), "Bluetooth maker %s" % addr[:8].upper()))
+    if cid and cid != "-" and cid.lower() not in COMMON_CIDS:
+        k = "cid:" + cid.lower() + (":" + norm(name) if name else "")
+        out.append((k, "Bluetooth company 0x%s%s" % (cid.lower(), " named like \"%s\"" % norm(name) if name else "")))
+    if name:
+        out.append(("bname:" + norm(name), "Bluetooth named like \"%s\"" % norm(name)))
+    if u16 and u16 != "-":
+        out.append(("u16:" + u16.lower(), "Bluetooth services %s" % u16.lower()))
+    return out
+
+
+def km(lat1, lon1, lat2, lon2):
+    r = math.pi / 180
+    a = math.sin((lat2 - lat1) * r / 2) ** 2 + math.cos(lat1 * r) * math.cos(lat2 * r) * math.sin((lon2 - lon1) * r / 2) ** 2
+    return 12742 * math.asin(math.sqrt(min(1.0, a)))
+
+
+class EventLog:
+    def __init__(self, path, clock=time.time):
+        self.path, self.clock = path, clock
+        self.lock = threading.Lock()
+        self.db = sqlite3.connect(path, check_same_thread=False, timeout=10)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, t REAL, lat REAL, lon REAL, src TEXT, kind TEXT,
+                key TEXT, label TEXT, score INTEGER, rssi INTEGER, info TEXT);
+            CREATE INDEX IF NOT EXISTS ev_t ON events(t);
+            CREATE TABLE IF NOT EXISTS learn (key TEXT PRIMARY KEY, descr TEXT, pos INTEGER DEFAULT 0, neg INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'candidate', first REAL, last REAL);
+        """)
+        self.db.commit()
+        self._status = {r[0]: r[1] for r in self.db.execute("SELECT key, status FROM learn WHERE status != 'candidate'")}
+        self.recent = []                                      # (t, [feature keys]) of the last few minutes, for marks
+
+    def close(self):
+        with self.lock:
+            self.db.close()
+
+    # ---- writing
+    def add(self, src, kind="", key="", label="", score=0, rssi=0, info=None, pos=None, t=None):
+        t = self.clock() if t is None else t
+        lat, lon = (pos or (None, None))[:2]
+        with self.lock:
+            self.db.execute("INSERT INTO events (t, lat, lon, src, kind, key, label, score, rssi, info) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            (t, lat, lon, src, kind, key, label, int(score or 0), int(rssi or 0), json.dumps(info or {})))
+            self.db.commit()
+
+    def seen(self, keys, t=None):
+        """Feature keys of a device that's around now (kept a few minutes, for marks)."""
+        t = self.clock() if t is None else t
+        self.recent.append((t, list(keys)))
+        cut = t - MARK_BEFORE_S - 60
+        while self.recent and self.recent[0][0] < cut:
+            self.recent.pop(0)
+
+    def mark(self, police, pos=None, t=None, descs=None):
+        """Your mark: everything seen around it counts for (police) or against (not police). Returns the keys counted."""
+        t = self.clock() if t is None else t
+        keys = {}
+        for ts, ks in self.recent:
+            if t - MARK_BEFORE_S <= ts <= t + MARK_AFTER_S:
+                for k in ks:
+                    keys[k] = (descs or {}).get(k, k)
+        col = "pos" if police else "neg"
+        with self.lock:
+            for k, d in keys.items():
+                self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (k, d, t, t))
+                self.db.execute("UPDATE learn SET %s = %s + 1, last = ? WHERE key = ?" % (col, col), (t, k))
+                if not police and k.startswith("id:"):            # one device marked "not police" twice, never police
+                    row = self.db.execute("SELECT pos, neg, status FROM learn WHERE key = ?", (k,)).fetchone()
+                    if row and row[0] == 0 and row[1] >= 2 and row[2] == "candidate":
+                        self.db.execute("UPDATE learn SET status = 'ignore' WHERE key = ?", (k,))
+                        self._status[k] = "ignore"
+            self.db.commit()
+        self.add("mark", "police" if police else "not", label="Police" if police else "Not police",
+                 info={"keys": len(keys)}, pos=pos, t=t)
+        return sorted(keys)
+
+    def set_status(self, key, status):
+        if status not in ("candidate", "rule", "ignore"):
+            raise ValueError("status: candidate, rule or ignore")
+        with self.lock:
+            self.db.execute("UPDATE learn SET status = ? WHERE key = ?", (status, key))
+            self.db.commit()
+        if status == "candidate":
+            self._status.pop(key, None)
+        else:
+            self._status[key] = status
+
+    def status_of(self, keys):
+        """'ignore' if any key is ignored, else the description key of a 'rule', else None."""
+        st = [self._status.get(k) for k in keys]
+        if "ignore" in st:
+            return "ignore"
+        for k in keys:
+            if self._status.get(k) == "rule":
+                return k
+        return None
+
+    # ---- reading (phone page)
+    def learn_table(self):
+        with self.lock:
+            rows = self.db.execute("SELECT key, descr, pos, neg, status, last FROM learn ORDER BY last DESC LIMIT 400").fetchall()
+        out = {"rules": [], "ignored": [], "suggest_police": [], "suggest_ignore": []}
+        for k, d, p, n, st, last in rows:
+            r = {"key": k, "desc": d, "pos": p, "neg": n, "last": last}
+            if st == "rule":
+                out["rules"].append(r)
+            elif st == "ignore":
+                out["ignored"].append(r)
+            elif p >= 2 and n == 0 and not k.startswith("id:"):
+                out["suggest_police"].append(r)
+            elif n >= 2 and p == 0:
+                out["suggest_ignore"].append(r)
+        return out
+
+    def events(self, t0=0, t1=None, srcs=("det", "hit", "combo", "mark"), limit=5000):
+        t1 = self.clock() + 1 if t1 is None else t1
+        q = "SELECT t, lat, lon, src, kind, key, label, score, rssi, info FROM events WHERE t >= ? AND t <= ? AND src IN (%s) ORDER BY t LIMIT ?" \
+            % ",".join("?" * len(srcs))
+        with self.lock:
+            rows = self.db.execute(q, (t0, t1) + tuple(srcs) + (limit,)).fetchall()
+        return [{"t": r[0], "lat": r[1], "lon": r[2], "src": r[3], "kind": r[4], "key": r[5], "label": r[6], "score": r[7],
+                 "rssi": r[8], "info": json.loads(r[9] or "{}")} for r in rows]
+
+    def drives(self, gap_s=1800):
+        """[(start, end, events)] split where nothing happened for gap_s."""
+        with self.lock:
+            ts = [r[0] for r in self.db.execute("SELECT t FROM events WHERE src != 'unk' ORDER BY t")]
+        out = []
+        for t in ts:
+            if out and t - out[-1][1] <= gap_s:
+                out[-1][1] = t
+                out[-1][2] += 1
+            else:
+                out.append([t, t, 1])
+        return [tuple(d) for d in out]
+
+    def compare(self, t0=0, t1=None, window_s=30, dist_m=500):
+        """Detector alerts against this project's hits: which matched (close in time, and in place when both have one)."""
+        ev = self.events(t0, t1)
+        det = [e for e in ev if e["src"] == "det"]
+        ours = [e for e in ev if e["src"] in ("hit", "combo")]
+        mark = [e for e in ev if e["src"] == "mark"]
+
+        def close(a, b):
+            if abs(a["t"] - b["t"]) > window_s:
+                return False
+            if None in (a["lat"], b["lat"]):
+                return True
+            return km(a["lat"], a["lon"], b["lat"], b["lon"]) * 1000 <= dist_m
+        for e in det:
+            e["match"] = any(close(e, o) for o in ours)
+        for o in ours:
+            o["match"] = any(close(o, e) for e in det)
+        alerts = [o for o in ours if o["score"] >= 70]
+        return {
+            "detector_alerts": len(det), "detector_with_ours": sum(e["match"] for e in det),
+            "our_alerts": len(alerts), "our_alerts_with_detector": sum(o["match"] for o in alerts),
+            "our_hints": len(ours) - len(alerts),
+            "marks_police": sum(1 for m in mark if m["kind"] == "police"), "marks_not": sum(1 for m in mark if m["kind"] == "not"),
+            "events": det + ours + mark,
+        }
+
+    def export_csv(self, t0=0, t1=None):
+        f = io.StringIO()
+        w = csv.writer(f)
+        w.writerow(["time", "lat", "lon", "source", "kind", "label", "score", "rssi", "key"])
+        for e in self.events(t0, t1, srcs=("det", "hit", "combo", "mark", "unk"), limit=200000):
+            w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["t"])), e["lat"], e["lon"], e["src"], e["kind"],
+                        e["label"], e["score"], e["rssi"], e["key"]])
+        return f.getvalue()
+
+    def export_gpx(self, t0=0, t1=None):
+        from xml.sax.saxutils import escape
+        out = ['<?xml version="1.0" encoding="UTF-8"?>',
+               '<gpx version="1.1" creator="EasyScreen Pi box" xmlns="http://www.topografix.com/GPX/1/1">']
+        for e in self.events(t0, t1):
+            if e["lat"] is None:
+                continue
+            out.append('<wpt lat="%.6f" lon="%.6f"><time>%s</time><name>%s</name><type>%s</type></wpt>' % (
+                e["lat"], e["lon"], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(e["t"])),
+                escape("%s %s" % (e["label"], e["kind"])), escape(e["src"])))
+        out.append("</gpx>")
+        return "\n".join(out) + "\n"

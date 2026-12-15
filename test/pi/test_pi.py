@@ -341,7 +341,7 @@ class HubDecisions(unittest.TestCase):
         self.now[0] += 20
         self.h.sdr_event(self.radio(), "new")                      # a police radio keys up 20 s later: likely police
         self.assertTrue(self.combo_line().startswith("H|r|combo|P|75|75|"), self.combo_line())
-        self.assertIn("police radio+router", self.combo_line())
+        self.assertIn("radio+router", self.combo_line())
         b14 = sdr.BandDetector(Config(CONF).bands[0], 10, 150e3, 20); b14.peak = 18
         self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-68|Sierra Wireless (OUI)|MP70")   # its 10 s refresh
         self.now[0] += 5; self.h.sdr_event(b14, "new")
@@ -706,6 +706,194 @@ class ControlTest(unittest.TestCase):
             self.assertRaises(ValueError, app.action, "nonsense")
             self.assertIn("Pair phone", app.action("repair")["message"])
         asyncio.run(go())
+
+
+class DriveLog(unittest.TestCase):
+    """eventlog.py: marks teach features, suggestions, ignore, the detector comparison, exports."""
+
+    def setUp(self):
+        from easyscreen_pi import eventlog
+        self.el = eventlog
+        self.now = [10000.0]
+        self.log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "drives.db"), clock=lambda: self.now[0])
+
+    def test_learning(self):
+        fs = self.el.features("b", "00:11:22:aa:bb:cc", True, "0a12", "fe6c", "GTX-1234")
+        keys = [k for k, _ in fs]
+        self.assertIn("oui:00:11:22", keys); self.assertIn("cid:0a12:GTX-#", keys); self.assertIn("bname:GTX-#", keys)
+        self.assertFalse(any(k.startswith("cid:004c") for k, _ in self.el.features("b", "aa:bb:cc:dd:ee:ff", False, "004c", "-", "")))
+        for i in range(2):                                   # two police cars with the same kind of gear
+            self.now[0] += 600
+            self.log.seen(["id:aa:%02d" % i, "bname:GTX-#", "oui:00:11:22"])
+            self.log.mark(True, pos=(43.07, -89.4), descs={"bname:GTX-#": "Bluetooth named like \"GTX-#\""})
+        lt = self.log.learn_table()
+        self.assertEqual({r["key"] for r in lt["suggest_police"]}, {"bname:GTX-#", "oui:00:11:22"})
+        self.assertFalse(any(r["key"].startswith("id:") for r in lt["suggest_police"]))     # one device: never a rule
+        self.log.set_status("bname:GTX-#", "rule")
+        self.assertEqual(self.log.status_of(["id:zz", "bname:GTX-#"]), "bname:GTX-#")
+        for i in range(2):                                   # the same bus twice, marked not police
+            self.now[0] += 600
+            self.log.seen(["id:bus", "ssid:MetroBus-#"])
+            self.log.mark(False)
+        self.assertEqual(self.log.status_of(["id:bus"]), "ignore")                   # a single device: ignored by itself
+        self.assertIsNone(self.log.status_of(["ssid:MetroBus-#"]))                   # a pattern: only suggested
+        self.assertIn("ssid:MetroBus-#", [r["key"] for r in self.log.learn_table()["suggest_ignore"]])
+        self.now[0] += 600; self.log.seen(["bname:GTX-#"]); self.log.mark(False)       # one "not": off the police list
+        self.assertNotIn("bname:GTX-#", [r["key"] for r in self.log.learn_table()["suggest_police"]])
+
+    def test_compare_and_export(self):
+        L = self.log
+        L.add("det", "KA", label="KA 34.700 GHz", score=5, pos=(43.07, -89.40), t=1000)
+        L.add("combo", "P", label="Likely police vehicle", score=75, pos=(43.0705, -89.4005), t=1012)
+        L.add("det", "K", label="K 24.150 GHz", score=3, pos=(43.20, -89.10), t=2000)          # a door opener
+        L.add("hit", "F", label="Cradlepoint (OUI)", score=60, pos=(43.30, -89.00), t=3000)
+        L.add("combo", "P", label="Likely police vehicle", score=75, t=3010)                   # no GPS: time only
+        L.add("det", "KA", label="KA", score=4, t=3020)
+        c = L.compare()
+        self.assertEqual((c["detector_alerts"], c["detector_with_ours"], c["our_alerts"], c["our_alerts_with_detector"], c["our_hints"]),
+                         (3, 2, 2, 2, 1))
+        self.assertEqual(L.drives(gap_s=500), [(1000, 1012, 2), (2000, 2000, 1), (3000, 3020, 3)])
+        csv_ = L.export_csv(); self.assertIn("Likely police vehicle", csv_); self.assertEqual(csv_.count("\n"), 7)
+        gpx = L.export_gpx(); self.assertEqual(gpx.count("<wpt"), 4); self.assertIn('lat="43.070000"', gpx)
+
+
+class HubEvidence(unittest.TestCase):
+    """Detector alerts in combinations, learned gear, ignored devices, police stations, approaching."""
+
+    def setUp(self):
+        from easyscreen_pi import eventlog
+        self.now = [5000.0]
+        self.out = []
+        self.h = hubmod.Hub("", self.out.append, clock=lambda: self.now[0])
+        self.h.events = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: self.now[0])
+        self.pos = [None]
+        self.h.position = lambda: self.pos[0]
+
+    def combo(self):
+        c = [l for l in self.out if l.startswith("H|r|combo|")]
+        return c[-1] if c else ""
+
+    def test_detector_alert_counts(self):
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Sierra Wireless (OUI)|MP70")
+        self.now[0] += 5
+        self.h.display_notify("V|40|N\nA|1|KA,34.700,5,F\n")
+        self.assertTrue(self.combo().startswith("H|r|combo|P|75|75|"), self.combo())          # router + Ka: alert
+        self.assertIn("Ka/laser+router", self.combo())
+        ev = self.h.events.events()
+        self.assertEqual([e["src"] for e in ev if e["src"] in ("det", "combo")], ["det", "combo"])
+        self.now[0] += 10; self.h.display_notify("A|0|\n"); self.now[0] += 30; self.h.tick()
+        self.assertEqual(self.h.det, {})
+
+    def test_k_alone_with_router_is_only_possible(self):
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Sierra Wireless (OUI)|MP70")
+        self.h.display_notify("A|1|K,24.150,3,F")
+        self.assertTrue(self.combo().startswith("H|r|combo|P|60|60|"))
+        self.h.display_notify("A|1|MRCD,0.000,6,F")                                           # photo radar: not a car
+        self.assertTrue(self.combo().startswith("H|r|combo|P|60|60|"))
+
+    def test_learned_and_ignored(self):
+        self.h.spotter_line("U|b|11:22:33:44:55:66|-60|0|0a12|-|GTX-9981")
+        self.assertFalse(any(l.startswith("H|") for l in self.out))                            # unknown: not shown
+        self.h.events.set_status("bname:GTX-#", "rule")
+        self.now[0] += 70; self.h.spotter_line("U|b|11:22:33:44:55:77|-60|0|0a12|-|GTX-4410")
+        hl = [l for l in self.out if l.startswith("H|b|11:22:33:44:55:77|P|65|65|")]
+        self.assertTrue(hl and "Learned: Bluetooth named like" in hl[0], self.out)
+        self.h.events.set_status("id:00:30:44:aa:bb:cc", "ignore")
+        n = len(self.out)
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Cradlepoint (OUI)|IBR900")
+        self.assertEqual(len(self.out), n)                                                     # ignored: nothing shown
+
+    def test_police_station(self):
+        self.h.places = [{"k": "police", "lat": 43.0731, "lon": -89.3838, "name": "Madison Police North"}]
+        self.pos[0] = (43.0735, -89.3840)                                                      # ~50 m away
+        self.h.spotter_line("H|b|00:25:df:01:02:03|P|80|80|-50|Axon body cam (BWCDEVICE)|BWCDEVICE")
+        line = [l for l in self.out if l.startswith("H|b|00:25:df")][-1]
+        self.assertEqual(line.split("|")[5], "69")                                             # shown, never an alert
+        self.assertIsNone(self.h.hits[("b", "00:25:df:01:02:03")].kind())
+
+    def test_approaching_bonus(self):
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-82|Sierra Wireless (OUI)|MP70")
+        self.now[0] += 5; self.h.display_notify("A|1|KA,34.700,3,F")
+        self.now[0] += 5; self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Sierra Wireless (OUI)|MP70")
+        self.assertTrue(self.combo().startswith("H|r|combo|P|80|80|"), self.combo())
+        self.assertIn("approaching", self.combo())
+
+    def test_mark_counts_whats_around(self):
+        self.h.spotter_line("U|b|11:22:33:44:55:66|-60|1|0a12|-|GTX-9981")
+        self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Sierra Wireless (OUI)|MP70")
+        n = self.h.mark(True)
+        self.assertGreaterEqual(n, 5)
+        keys = {r["key"] for r in self.h.events.learn_table()["suggest_police"]}
+        self.assertEqual(keys, set())                                                          # one mark: not enough yet
+
+
+class StorageTest(unittest.TestCase):
+    def test_find(self):
+        from easyscreen_pi.storage import Storage
+        mnt = tempfile.mkdtemp(); fb = tempfile.mkdtemp(); ran = []
+        mounted = {}
+        st = Storage(run=lambda cmd: (ran.append(cmd), mounted.update({cmd[-2]: cmd[-1]}), types.SimpleNamespace(returncode=0, stderr=""))[2],
+                     partitions=lambda: ["/dev/sda1"], mounted=lambda d: mounted.get(d), mount_dir=mnt, fallback=fb)
+        d = st.find()
+        self.assertEqual(d, os.path.join(mnt, "easyscreen")); self.assertTrue(st.usb())
+        self.assertEqual(ran[0][:3], ["mount", "-o", "noatime,flush"])
+        self.assertEqual(st.find(), d); self.assertEqual(len(ran), 1)                       # already mounted: kept
+        none = Storage(partitions=lambda: [], mount_dir=mnt, fallback=fb)
+        self.assertEqual(none.find(), fb); self.assertFalse(none.usb())
+
+    def test_partitions(self):
+        from easyscreen_pi import storage
+        f = tempfile.NamedTemporaryFile("w", delete=False)
+        f.write("major minor  #blocks  name\n\n 179 0 31166976 mmcblk0\n 179 1 524288 mmcblk0p1\n 8 0 15633408 sda\n 8 1 15632384 sda1\n 8 16 7 sdb\n")
+        f.close()
+        self.assertEqual(storage._partitions(f.name), ["/dev/sda1", "/dev/sdb"])
+
+
+class MapServing(unittest.TestCase):
+    """The offline map cut (from a made-up world map) and the web server's range requests on it."""
+
+    def test_extract_and_range(self):
+        from pmtiles.writer import Writer
+        from pmtiles.reader import Reader, MmapSource
+        from pmtiles.tile import zxy_to_tileid, TileType, Compression
+        from easyscreen_pi import maps, web
+        tmp = tempfile.mkdtemp(); src = os.path.join(tmp, "planet.pmtiles")
+        with open(src, "wb") as f:
+            w = Writer(f)
+            ids = sorted((zxy_to_tileid(z, x, y), z, x, y) for z in range(7) for x in range(1 << z) for y in range(1 << z))
+            for tid, z, x, y in ids:
+                w.write_tile(tid, ("%d/%d/%d" % (z, x, y)).encode())
+            w.finalize({"tile_type": TileType.MVT, "tile_compression": Compression.GZIP, "min_zoom": 0, "max_zoom": 6,
+                        "min_lon_e7": -1800000000, "min_lat_e7": -850000000, "max_lon_e7": 1800000000, "max_lat_e7": 850000000,
+                        "center_zoom": 0, "center_lon_e7": 0, "center_lat_e7": 0}, {"attribution": "test"})
+        data = open(src, "rb").read()
+        out = os.path.join(tmp, "WI.pmtiles")
+        n = maps.extract(lambda o, l: data[o:o + l], (-92.9, 42.49, -86.8, 47.1), out, maxzoom=5)
+        self.assertGreater(n, 5)
+        with open(out, "rb") as f:
+            r = Reader(MmapSource(f))
+            x, y = maps.lonlat_tile(5, -89.4, 43.07)
+            self.assertEqual(r.get(5, x, y), ("5/%d/%d" % (x, y)).encode()); self.assertIsNone(r.get(5, 0, 0))
+        self.assertTrue(maps.near_police([{"k": "police", "lat": 43.0731, "lon": -89.3838, "name": "x"}], 43.0735, -89.384))
+        self.assertFalse(maps.near_police([{"k": "police", "lat": 43.0731, "lon": -89.3838, "name": "x"}], 43.09, -89.384))
+
+        class FakeApp:
+            sessions = {"tok": time.time() + 100}
+            cfg = types.SimpleNamespace(web_password="x")
+            static_dir = tmp
+            def map_file(self): return out
+            def login_note(self): return ""
+        srv = web.serve(FakeApp(), 0)
+        import http.client
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+            c.request("GET", "/tiles/WI.pmtiles", headers={"Cookie": "es_session=tok", "Range": "bytes=0-6"})
+            r = c.getresponse(); body = r.read()
+            self.assertEqual((r.status, body, r.getheader("Content-Range").split("/")[1]), (206, b"PMTiles", str(os.path.getsize(out))))
+            c.request("GET", "/tiles/WI.pmtiles", headers={"Range": "bytes=0-6"}); r = c.getresponse(); r.read()
+            self.assertEqual(r.status, 401)                                                     # not logged in
+        finally:
+            srv.shutdown()
 
 
 class AutoPair(unittest.TestCase):

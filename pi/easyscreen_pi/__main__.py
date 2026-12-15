@@ -11,7 +11,7 @@
   Stop the service first for pair, sdr and spotter (sudo systemctl stop easyscreen-pi): only one program can use the
   Spotter's port, the SDR or pairing at a time.
 """
-import argparse, asyncio, logging, os, sys, time
+import argparse, asyncio, json, logging, os, sys, time
 
 from . import VERSION, freqs as fq, netinfo, sdr as sdrmod, web
 from .persist import Persist
@@ -51,6 +51,34 @@ async def cmd_run(cfg, conf_path):
             sdrs.apply(area.chans)
     gps = Gps(lambda lat, lon, mps: loop.call_soon_threadsafe(on_fix, lat, lon, mps), cfg.gps_port, lambda: reader.path)
     gps.start()
+    hub.position = lambda: (gps.lat, gps.lon) if gps.lat is not None and time.time() - gps.t < 10 else None
+
+    # The USB flash drive: the drive log (map + learning), the offline map and the places live there.
+    from .eventlog import EventLog
+    from .storage import Storage
+    storage = Storage()
+
+    def open_storage():
+        d = storage.find()
+        if storage.usb() and hub.events is None:
+            try:
+                hub.events = EventLog(os.path.join(d, "drives.db"))
+                logging.info("drive log on the USB drive (%s)", d)
+            except Exception as e:
+                logging.warning("drive log not opened: %s", e)
+        if storage.usb() and not hub.places and cfg.area_state:
+            try:
+                with open(os.path.join(d, "places-%s.json" % cfg.area_state)) as f:
+                    hub.places = json.load(f)["places"]
+            except (OSError, ValueError, KeyError):
+                pass
+        if not storage.usb() and hub.events is not None:          # pulled out
+            try:
+                hub.events.close()
+            except Exception:
+                pass
+            hub.events = None
+    await loop.run_in_executor(None, open_storage)
 
     async def ticker():
         n = 0
@@ -61,6 +89,8 @@ async def cmd_run(cfg, conf_path):
             if n % 3 == 1:                         # every 15 s: the Pi's network, for the display (its page address)
                 net = await loop.run_in_executor(None, netinfo.current)
                 hub.set_net(net["ip"], net["ssid"])
+            if n % 6 == 0:                         # every 30 s: a USB drive plugged in or pulled out
+                await loop.run_in_executor(None, open_storage)
             if n == 12:                            # a minute up: this version works (guard.sh stops watching)
                 try:
                     os.remove("/run/easyscreen-pi.starts")
@@ -71,7 +101,7 @@ async def cmd_run(cfg, conf_path):
 
     if cfg.web_port:
         try:
-            web.serve(App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist), cfg.web_port)
+            web.serve(App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, storage=storage), cfg.web_port)
         except OSError as e:
             logging.warning("phone page not started (port %d: %s)", cfg.web_port, e)
     logging.info("EasyScreen Pi box %s: %s", VERSION, ", ".join("%s: %d bands" % (p[0], len(p[5])) for p in plan(cfg, area.chans)) or "no SDR bands")

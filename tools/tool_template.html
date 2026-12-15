@@ -204,7 +204,8 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <ul class="mu" style="margin:4px 0 0 18px;padding:0">
   <li>An ESP32 dev board for the Spotter (classic ESP32, e.g. ESP32-WROOM-32U with an external 2.4 GHz antenna; not an S3 or C-series).</li>
   <li>A Raspberry Pi 3 or later, a 16 GB+ microSD card, and a 2.5 A car USB supply.</li>
-  <li>An RTL-SDR (e.g. Nooelec NESDR Smart v5) with an antenna for 700–800 MHz. Optional: a second RTL-SDR for VHF/UHF, and a USB GPS puck (u-blox) so the Pi follows you.</li>
+  <li>An RTL-SDR (e.g. Nooelec NESDR Smart v5) with an antenna for 700–800 MHz. Optional: a second RTL-SDR for VHF/UHF, and a USB GPS puck (u-blox) so the Pi follows you and puts everything on a map.</li>
+  <li>A USB flash drive (any size; 8 GB+ for the offline map) for the drive log and the map. The SD card stays read-only.</li>
   <li>A display already running EasyScreen 1.3.0 or later (Display tab).</li>
  </ul>
 </div>
@@ -255,6 +256,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
   <li>Put the card in the Pi, plug in the Spotter, the SDR(s) and the GPS puck if you have one, and power it <b>at home, in Wi-Fi range</b>. The first start installs EasyScreen from GitHub (and, if needed, your state's radio channels from the FCC): give it 15 to 25 minutes.</li>
   <li>In the car, with the display linked to the detector, open Menu &gt; <b>Pair phone</b> on the display. The Pi finds it and pairs by itself within about a minute.</li>
   <li>Menu &gt; <b>Diagnostics</b> shows "Pi box (roof): N hits". With "Protect the SD card" on, the Pi restarts once right after pairing; that's normal.</li>
+  <li><b>Offline map:</b> once, at home on Wi-Fi, open the Pi's page (below) &gt; Update &gt; <b>Build the offline map</b>. Then the Map tab shows your drives: your detector's alerts next to the Pi's, and your "Police here" / "Not police" marks.</li>
   <li><b>Settings and updates from your phone:</b> turn on your hotspot, start the car, and open <b>http://easyscreen-pi.local</b> (or the "Pi page" address on the display's Diagnostics). Log in with the Pi password. Updates only happen when you tap Install.</li>
  </ol>
  <details style="margin-top:10px"><summary class="mu">Setting it up by hand instead (SSH)</summary>

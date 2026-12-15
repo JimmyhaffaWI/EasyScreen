@@ -18,7 +18,7 @@ Spotter (ESP32) ── USB ──> Raspberry Pi + RTL-SDR (+ GPS puck) ── Bl
 
 | On the display | Means | Alert? |
 |---|---|---|
-| **Police** "Likely police vehicle (2–3+ signals)" | Several kinds of police-car gear first heard together, within 60 s: a fleet router, police Bluetooth / Wi-Fi gear (body cams, in-car video), a Band 14 burst, a police radio keying up | yes: 75 with police gear or a police radio among two kinds; 85 with three or more |
+| **Police** "Likely police vehicle" (the name lists the parts, e.g. `Ka/laser+router`) | Different kinds of evidence first heard together, within 60 s: a fleet router, police Bluetooth / Wi-Fi gear (body cams, in-car video, gear you approved), a Band 14 burst, a radio keying up, **your detector's own alert** (Ka or laser count like police gear; K is weaker; photo radar doesn't count) | yes: 75 with police gear, a police radio or a Ka / laser alert among two kinds; 85 with three or more; +5 and "approaching" while it's getting stronger fast |
 | **Police** "Possible police vehicle" | Two kinds, neither of them police gear or a police radio (a fleet router + a Band 14 burst, say: an ambulance looks like that too) | no (60) |
 | Spotter hits (Police, Road cam, Fleet, Camera) | From the Spotter's signatures (SignalSweep) | its rules: one identifying signal (best ≥ 70) |
 | **Police** "Local police radio TX" | A radio keyed up on a channel licensed to a police / sheriff name near you | no (60) |
@@ -34,6 +34,44 @@ rule and stay with you all drive.
   when it has a fix.
 - **Alerts never ride.** A squad car following you stays visible.
 - `sudo easyscreen-pi forget-rides` clears the list.
+
+## The map, your marks, and learning
+
+Everything the Pi decides goes into a drive log on the **USB flash drive** (FAT32, exFAT or ext4; any size, plug it
+into the Pi). The log records:
+- your detector's alerts (passed on by the display)
+- the Pi's hits and combinations
+- your marks
+- strong devices no rule knows
+
+With a GPS puck, each entry has its place; without one, its time.
+
+**Map tab (phone page).** One drive at a time, or all of them:
+- **Blue:** detector alerts. **Orange:** Pi alerts. **Yellow:** Pi hints. **Green / grey:** your "police" / "not
+  police" marks.
+- **Police stations and mapped plate readers** from OpenStreetMap.
+- **Filled marker:** your detector and the Pi agreed, within 30 s and 500 m. **Hollow:** only one of them saw it.
+- **The stats line** gives the same counts: detector alerts the Pi also saw, Pi alerts your detector also saw.
+- **Downloads:** CSV (spreadsheet) and GPX (Google Earth and other map apps).
+
+**Offline map.** Update tab › "Build the offline map", once, at home on Wi-Fi. It cuts your state out of Protomaps'
+OpenStreetMap world map (vector tiles, to zoom 14, a few hundred MB onto the USB drive), and saves the state's police
+stations and plate readers from OpenStreetMap. The phone draws it with Leaflet + protomaps-leaflet, served by the Pi, so
+the map works with no signal. Until it's built, the Map tab uses OpenStreetMap's online map through the phone.
+
+**Your marks.** On the Status tab, tap **Police here** or **Not police** right after passing something. The Pi counts
+every feature of what was around in the two minutes before (makers, Bluetooth company + name pattern, Wi-Fi name
+pattern, each device itself):
+- **Learn tab, "Looks like police gear":** features seen at 2+ police marks and no "not police" ones. Approve one
+  and the Pi reports devices with it (score 65), and they count as police gear in combinations.
+- **Learn tab, "Looks like not police":** the reverse (the same city bus twice, say). A single device marked "not
+  police" twice is ignored by itself; patterns wait for your OK.
+
+**Police stations** (needs a GPS fix and the places file): a hit first heard within 200 m of one still shows, but
+never alerts and doesn't count in combinations (squads parked at the station).
+
+**Behaviour:** a hit whose signal rose 6 dB+ in the last 20 s is approaching (+5 to a combination). One whose signal
+peaked and has dropped 8 dB+ while you drove 250 m+ is marked "passed it" on the Status tab (often a parked car).
 
 ## Your phone: settings and updates
 
@@ -154,6 +192,9 @@ and password from the form.
 
 - `easyscreen_pi/` is the program:
   - `web.py`, `control.py`: the phone page
+  - `eventlog.py`: drive log and learning
+  - `maps.py`: offline map and places
+  - `storage.py`: the USB drive
   - `updater.py`: updates
   - `persist.py`: saving through the read-only card
   - `hub.py`: decisions

@@ -8,7 +8,7 @@ Python's own HTTP server in a thread (no extra packages). Anything that touches 
 event loop (App.call). POSTs need the session cookie (SameSite=Strict) and an X-ES header that only the page's own
 script sends.
 """
-import base64, hashlib, hmac, html, http.server, json, logging, os, re, secrets, socketserver, subprocess, threading, time
+import base64, hashlib, hmac, html, http.server, json, logging, mimetypes, os, re, secrets, socketserver, subprocess, threading, time
 from urllib.parse import parse_qs, urlparse
 
 from . import VERSION
@@ -148,8 +148,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return {}
         return {k: v[0] for k, v in parse_qs(raw.decode(errors="replace")).items()}
 
+    def _file(self, fpath, ctype):
+        """A file, with HTTP range support (the offline map is read in pieces by the phone)."""
+        try:
+            size = os.path.getsize(fpath)
+            f = open(fpath, "rb")
+        except OSError:
+            return self._send(404, {"error": "not found"})
+        with f:
+            rng = re.match(r"bytes=(\d+)-(\d*)$", self.headers.get("Range", ""))
+            start, end = 0, size - 1
+            if rng:
+                start = int(rng.group(1))
+                end = min(int(rng.group(2)) if rng.group(2) else size - 1, size - 1)
+                if start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", "bytes */%d" % size)
+                    self.end_headers()
+                    return
+            self.send_response(206 if rng else 200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "max-age=86400")
+            if rng:
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+            self.end_headers()
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(left, 1 << 16))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
     def do_GET(self):
-        path = urlparse(self.path).path
+        u = urlparse(self.path)
+        path, qs = u.path, {k: v[0] for k, v in parse_qs(u.query).items()}
         if path == "/":
             return self._send(200, PAGE if self._session() else LOGIN.replace("__MSG__", self.app.login_note()), "text/html")
         if not self._session():
@@ -164,6 +200,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, {"networks": self.app.wifi_list()})
         if path == "/api/job":
             return self._send(200, self.app.job)
+        if path.startswith("/static/"):               # Leaflet + protomaps-leaflet, installed on the Pi
+            name = os.path.basename(path)
+            ct = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            return self._file(os.path.join(self.app.static_dir, name), ct)
+        if path.startswith("/tiles/") and path.endswith(".pmtiles"):
+            return self._file(self.app.map_file(), "application/octet-stream")
+        if path == "/api/map":
+            return self._send(200, self.app.map_info())
+        if path == "/api/drives":
+            return self._send(200, {"drives": self.app.drives()})
+        if path == "/api/compare":
+            return self._send(200, self.app.compare(qs.get("drive", "last")))
+        if path == "/api/learn":
+            return self._send(200, self.app.learn())
+        if path in ("/api/export.csv", "/api/export.gpx"):
+            fmt = path.rsplit(".", 1)[1]
+            body = self.app.export(fmt, qs.get("drive", "all"))
+            return self._send(200, body, "text/csv" if fmt == "csv" else "application/gpx+xml",
+                              {"Content-Disposition": "attachment; filename=easyscreen-%s.%s" % (time.strftime("%Y%m%d-%H%M"), fmt)})
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -190,6 +245,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, self.app.start_job("install", f.get("parts") or []))
             if path == "/api/wifi/add":
                 return self._send(200, self.app.wifi_add(f.get("ssid", ""), f.get("password", "")))
+            if path == "/api/mark":
+                return self._send(200, self.app.mark(bool(f.get("police"))))
+            if path == "/api/learn":
+                return self._send(200, self.app.learn_set(f.get("key", ""), f.get("status", "")))
             if path == "/api/action":
                 return self._send(200, self.app.action(f.get("do", "")))
             if path == "/logout":
@@ -237,15 +296,33 @@ button.pri{background:linear-gradient(90deg,#ffb000,#ff9a00);color:#1a1100;borde
 button:disabled{opacity:.45}.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #222832}.row:last-child{border:0}
 .row span:first-child{color:var(--mu)}.ok{color:var(--ok)}.bad{color:var(--bad)}.mu{color:var(--mu);font-size:13px}label{display:block;margin:8px 0 3px;color:var(--mu);font-size:13px}
 input,select{width:100%}pre{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;background:#0a0c10;border-radius:9px;padding:10px;max-height:60vh;overflow:auto}
+#map{height:62vh;border-radius:12px;margin:0 0 12px;background:#1b1f27}.legend span.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px 0 10px;vertical-align:middle}
+.legend span.sq{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;vertical-align:middle}.btnl{color:inherit;text-decoration:none;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
+button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #222832}.lr span{flex:1}.lr button{padding:6px 10px}
 .hit{padding:5px 0;border-bottom:1px solid #222832}.hit b{color:var(--am)}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 </style></head><body>
 <header><h1>Easy<b>Screen</b> Pi box</h1><button id="out">Log out</button></header>
-<nav><button data-t="status" class="on">Status</button><button data-t="settings">Settings</button><button data-t="update">Update</button><button data-t="wifi">Wi-Fi</button><button data-t="tools">Tools</button></nav>
+<nav><button data-t="status" class="on">Status</button><button data-t="map">Map</button><button data-t="learn">Learn</button><button data-t="settings">Settings</button><button data-t="update">Update</button><button data-t="wifi">Wi-Fi</button><button data-t="tools">Tools</button></nav>
 <main>
-<section id="t-status"><div class="card"><h2>Now</h2><div id="st"></div></div><div class="card"><h2>Hits on the display</h2><div id="hits" class="mu">None.</div></div></section>
+<section id="t-status"><div class="card"><h2>Was that police?</h2><div class="mu">Tap right after passing something. It saves the spot and what was around, so the Pi learns what police cars near you look like.</div>
+<div class="btns"><button class="pri big" data-m="1">Police here</button><button class="big" data-m="0">Not police</button></div><div class="mu" id="mmsg"></div></div>
+<div class="card"><h2>Now</h2><div id="st"></div></div><div class="card"><h2>Hits on the display</h2><div id="hits" class="mu">None.</div></div></section>
+<section id="t-map" hidden><div class="card"><div class="btns" style="margin:0"><select id="drive" style="flex:1"></select></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
+<div id="map"></div><div class="card legend mu"><span class="dot" style="background:#3b82f6"></span>detector alert <span class="dot" style="background:#ff9a00"></span>Pi alert <span class="dot" style="background:#e5c07b;width:9px;height:9px"></span>Pi hint
+<span class="dot" style="background:#3ccf85"></span>police (your mark) <span class="dot" style="background:#9aa4b4"></span>not police <span class="sq" style="background:#1d4ed8"></span>police station <span class="sq" style="background:#a855f7"></span>plate reader
+<div style="margin-top:6px">Filled: matched (a detector alert with a Pi hit within 30 s / 500 m, or the other way round). Hollow: only one of them saw it.</div></div>
+<div class="card"><h2>Without a place (no GPS fix)</h2><div id="nopos" class="mu">None.</div></div>
+<div class="card"><div class="btns"><a id="csv" class="btnl">Download CSV</a><a id="gpx" class="btnl">Download GPX</a></div><div class="mu" id="mapnote"></div></div></section>
+<section id="t-learn" hidden><div class="card"><h2>Learned from your marks</h2><div class="mu">The Pi notes which devices were around when you marked police or not police. Approve what looks right: police gear is then reported (and counts in combinations); ignored things never show.</div></div>
+<div class="card"><h2>Looks like police gear</h2><div id="lsp" class="mu">Nothing yet: mark a few police cars.</div></div>
+<div class="card"><h2>Looks like not police</h2><div id="lsi" class="mu">Nothing yet.</div></div>
+<div class="card"><h2>Reported as police gear (approved)</h2><div id="lru" class="mu">None.</div></div>
+<div class="card"><h2>Ignored</h2><div id="lig" class="mu">None.</div></div></section>
 <section id="t-settings" hidden><div class="card"><h2>Settings</h2><div id="set"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
-<div class="btns"><button class="pri" id="check">Check for updates</button></div><div id="upd"></div><pre id="job" hidden></pre></div></section>
+<div class="btns"><button class="pri" id="check">Check for updates</button></div><div id="upd"></div><pre id="job" hidden></pre></div>
+<div class="card"><h2>Offline map and places</h2><div id="mapst" class="mu"></div><div class="btns"><button id="mapb">Build the offline map</button></div>
+<div class="mu">Downloads your state's part of the OpenStreetMap world map (Protomaps, a few hundred MB) and its police stations and plate readers onto the USB drive. Use home Wi-Fi for this one, not the hotspot.</div></div></section>
 <section id="t-wifi" hidden><div class="card"><h2>Saved Wi-Fi networks</h2><div id="nets" class="mu"></div></div>
 <div class="card"><h2>Add a network</h2><label>Name (SSID)</label><input id="wssid" autocomplete="off"><label>Password</label><input id="wpsk" type="password" autocomplete="off">
 <div class="btns"><button class="pri" id="wadd">Add</button></div><div class="mu" id="wmsg"></div></div></section>
@@ -259,13 +336,15 @@ const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c
 async function api(p,b){const r=await fetch(p,b===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-ES":"1"},body:JSON.stringify(b)});
  if(r.status===401){location.reload();throw new Error("log in")}const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
- document.querySelectorAll("main section").forEach(s=>s.hidden=s.id!=="t-"+b.dataset.t);if(b.dataset.t==="settings")loadSet();if(b.dataset.t==="wifi")loadNets()});
+ document.querySelectorAll("main section").forEach(s=>s.hidden=s.id!=="t-"+b.dataset.t);if(b.dataset.t==="settings")loadSet();if(b.dataset.t==="wifi")loadNets();
+ if(b.dataset.t==="map")openMap();if(b.dataset.t==="learn")loadLearn();if(b.dataset.t==="update")loadMapSt()});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
 async function loadSt(){try{const s=await api("/api/status");
  $("st").innerHTML=row("Version",s.version)+row("Display",s.display.up?"linked "+s.display.address:"not linked"+(s.display.address?" ("+s.display.address+")":" (not paired yet)"),s.display.up?"ok":"bad")
  +row("Spotter",s.spotter.up?(s.spotter.fw+" on "+s.spotter.port+", BT "+s.spotter.ble+"/s, Wi-Fi "+s.spotter.wifi+"/s"):"not found",s.spotter.up?"ok":"bad")
  +s.sdr.map(d=>row(d.name,d.bands.join(", "))).join("")+row("Area",s.area||"(none set)")+row("GPS",s.gps)+row("Speed source",s.speed)
- +row("Network",s.net.ssid?s.net.ssid+" ("+s.net.ip+")":s.net.ip||"?")+row("SD card",s.protected?"protected (read-only)":"writable",s.protected?"ok":"");
+ +row("Network",s.net.ssid?s.net.ssid+" ("+s.net.ip+")":s.net.ip||"?")+row("SD card",s.protected?"protected (read-only)":"writable",s.protected?"ok":"")
+ +row("USB drive",s.storage.usb?s.storage.free_mb+" MB free":"none: the drive log is lost at restart",s.storage.usb?"ok":"bad")+(s.detector.length?row("Detector",s.detector.join(", ")):"");
  $("hits").innerHTML=s.hits.length?s.hits.map(h=>`<div class="hit"><b>${esc(h.score>=70?"! ":"")}${esc(h.rule)}</b> ${esc(h.name)} <span class="mu">${esc(h.rssi)} · ${esc(h.ago)} s ago</span></div>`).join(""):"None."}catch(e){}}
 loadSt();setInterval(()=>{if(!$("t-status").hidden)loadSt()},3000);
 async function loadSet(){const s=await api("/api/settings");$("set").innerHTML=s.fields.map(f=>{const id="s_"+f.name.replace(".","_");
@@ -285,6 +364,40 @@ async function run(p,b){$("check").disabled=true;try{await api(p,b||{})}catch(e)
  clearInterval(polling);polling=setInterval(async()=>{let j;try{j=await api("/api/job")}catch(e){return}showJob(j);if(!j.running){clearInterval(polling);$("check").disabled=false;
   if(j.error)$("upd").innerHTML+=`<div class="bad">${esc(j.error)}</div>`;if(j.kind==="install"&&!j.error)$("upd").innerHTML=`<div class="ok">Done. ${esc(j.note||"")}</div>`}},1000)}
 $("check").onclick=()=>run("/api/update/check");
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=async()=>{try{const r=await api("/api/mark",{police:b.dataset.m==="1"});$("mmsg").textContent=r.message}catch(e){$("mmsg").textContent=e.message}});
+async function loadMapSt(){try{const m=await api("/api/map");$("mapst").innerHTML=row("State",m.state||"(set it in Settings)")+row("Offline map",m.map?m.map_mb+" MB, "+m.map_date:"not built yet",m.map?"ok":"")
+ +row("Places",m.places_n?m.places_n+" ("+m.places_date+")":"none yet",m.places_n?"ok":"")+row("USB drive",m.usb?"yes":"no (needed)",m.usb?"ok":"bad");$("mapb").disabled=!m.usb||!m.state}catch(e){}}
+$("mapb").onclick=()=>{if(confirm("Download the offline map (a few hundred MB)? Use home Wi-Fi."))run("/api/update/install",{parts:["map"]})};
+let lmap=null,layer=null,places=null;
+function loadJs(src){return new Promise((ok,bad)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=bad;document.head.appendChild(s)})}
+async function openMap(){if(!window.L){const c=document.createElement("link");c.rel="stylesheet";c.href="/static/leaflet.css";document.head.appendChild(c);
+  try{await loadJs("/static/leaflet.js")}catch(e){$("mapnote").textContent="The map library isn't installed on the Pi (run install.sh again).";return}}
+ const m=await api("/api/map");
+ if(!lmap){lmap=L.map("map",{zoomControl:true}).setView(m.center||[43.07,-89.4],m.map?9:7);
+  if(m.map){try{if(!window.protomapsL)await loadJs("/static/protomaps-leaflet.js");protomapsL.leafletLayer({url:"/tiles/"+m.state+".pmtiles",flavor:"dark",lang:"en",
+    attribution:'© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> contributors · <a href="https://protomaps.com">Protomaps</a>'}).addTo(lmap)}catch(e){}}
+  else{L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(lmap);
+   $("mapnote").textContent="Online map (needs the phone's internet). Build the offline map on the Update tab."}
+  places=L.layerGroup().addTo(lmap);(m.places||[]).forEach(p=>L.marker([p.lat,p.lon],{icon:L.divIcon({className:"",html:`<div style="width:10px;height:10px;background:${p.k==="police"?"#1d4ed8":"#a855f7"}"></div>`})}).bindPopup(esc(p.name)).addTo(places));
+  layer=L.layerGroup().addTo(lmap)}
+ const d=await api("/api/drives");$("drive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}"${i===d.drives.length-1?" selected":""}>${esc(x.label)}</option>`).join("");
+ $("drive").onchange=showDrive;showDrive()}
+const COL={det:"#3b82f6",combo:"#ff9a00",mark:"#3ccf85"};
+async function showDrive(){const v=$("drive").value;const c=await api("/api/compare?drive="+encodeURIComponent(v));
+ $("csv").href="/api/export.csv?drive="+v;$("gpx").href="/api/export.gpx?drive="+v;
+ $("stats").innerHTML=`Detector alerts: <b>${c.detector_alerts}</b> (${c.detector_with_ours} with a Pi hit) · Pi alerts: <b>${c.our_alerts}</b> (${c.our_alerts_with_detector} with a detector alert) · Pi hints: ${c.our_hints} · Your marks: ${c.marks_police} police, ${c.marks_not} not`;
+ layer.clearLayers();const pts=[],nopos=[];
+ c.events.forEach(e=>{const t=new Date(e.t*1000).toLocaleTimeString();const txt=`<b>${esc(e.label)}</b><br>${esc(t)} · ${e.src==="det"?"detector, strength "+e.score:e.src==="mark"?"your mark":"score "+e.score}${e.info&&e.info.parts?"<br>"+esc(e.info.parts):""}${e.info&&e.info.station?"<br>at "+esc(e.info.station):""}`;
+  if(e.lat==null){nopos.push(`<div class="hit">${esc(t)} <b>${esc(e.label)}</b></div>`);return}
+  let col=COL[e.src]||"#ff9a00",r=8;if(e.src==="hit"){col=e.score>=70?"#ff9a00":"#e5c07b";r=e.score>=70?8:6}if(e.src==="mark"&&e.kind!=="police")col="#9aa4b4";
+  L.circleMarker([e.lat,e.lon],{radius:r,color:col,weight:2,fillColor:col,fillOpacity:(e.src==="mark"||e.match)?0.85:0.1}).bindPopup(txt).addTo(layer);pts.push([e.lat,e.lon])});
+ $("nopos").innerHTML=nopos.length?nopos.join(""):"None.";if(pts.length)lmap.fitBounds(pts,{padding:[30,30],maxZoom:15});setTimeout(()=>lmap.invalidateSize(),50)}
+function lrows(list,btns){return list.length?list.map(r=>`<div class="lr"><span>${esc(r.desc)} <span class="mu">+${r.pos} / −${r.neg}</span></span>${btns.map(b=>`<button data-k="${esc(r.key)}" data-s="${b[0]}">${b[1]}</button>`).join("")}</div>`).join(""):null}
+async function loadLearn(){const l=await api("/api/learn");
+ $("lsp").innerHTML=lrows(l.suggest_police,[["rule","Police gear"],["ignore","Ignore"]])||"Nothing yet: mark a few police cars.";
+ $("lsi").innerHTML=lrows(l.suggest_ignore,[["ignore","Ignore"],["rule","Police gear"]])||"Nothing yet.";
+ $("lru").innerHTML=lrows(l.rules,[["candidate","Undo"]])||"None.";$("lig").innerHTML=lrows(l.ignored,[["candidate","Undo"]])||"None.";
+ document.querySelectorAll("[data-k]").forEach(b=>b.onclick=async()=>{await api("/api/learn",{key:b.dataset.k,status:b.dataset.s});loadLearn()})}
 async function loadNets(){const r=await api("/api/wifi");$("nets").innerHTML=r.networks.length?r.networks.map(n=>row(n.name,n.active?"connected":"",n.active?"ok":"")).join(""):"None found."}
 $("wadd").onclick=async()=>{try{const r=await api("/api/wifi/add",{ssid:$("wssid").value,password:$("wpsk").value});$("wmsg").textContent=r.message;$("wpsk").value="";loadNets()}catch(e){$("wmsg").textContent="Not added: "+e.message}};
 document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{if(["reboot","protect-on","protect-off"].includes(b.dataset.a)&&!confirm(b.textContent+"?"))return;
