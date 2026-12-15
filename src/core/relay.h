@@ -803,12 +803,24 @@ static void spotSpeedNotify() {
   for (auto& l : gLinks) if (l.used && l.auth && l.spot) pi = true;
   portEXIT_CRITICAL(&gLinkMux);
   if (!pi) return;
-  char line[32];
+  // ...and the detector's alerts: "A|<n>|<band>,<GHz>,<strength 1-8>,<dir F/S/R/N>;..." (up to 4), "A|0" when clear.
+  // The Pi logs them on its map and counts a radar / laser alert towards its combinations.
+  char line[160];
   {
     Guard gd;
     const bool sp = g.connected && g.tel.hasSpeed && g.tel.speed >= 0 && g.tel.speed < 300;
     const bool hd = g.connected && g.tel.hasHeading && g.tel.heading.size() <= 2;
-    snprintf(line, sizeof line, "V|%d|%s\n", sp ? g.tel.speed : -1, hd ? g.tel.heading.c_str() : "-");
+    int n = snprintf(line, sizeof line, "V|%d|%s\n", sp ? g.tel.speed : -1, hd ? g.tel.heading.c_str() : "-");
+    const auto& al = g.alerts.alerts;
+    const int na = g.connected ? (int)(al.size() < 4 ? al.size() : 4) : 0;
+    n += snprintf(line + n, sizeof line - n, "A|%d|", na);
+    for (int i = 0; i < na && n < (int)sizeof line - 24; i++) {
+      char band[8]; strlcpy(band, al[i].band.c_str(), sizeof band);
+      for (char* c = band; *c; c++) if (*c == ' ' || *c == ',' || *c == ';' || *c == '|') *c = '_';
+      n += snprintf(line + n, sizeof line - n, "%s%s,%.3f,%d,%c", i ? ";" : "", band, al[i].hasFreq ? al[i].freqGhz : 0.0f,
+                    al[i].strength, al[i].dir);
+    }
+    if (n < (int)sizeof line - 1) { line[n++] = '\n'; line[n] = 0; }
   }
   gSpotChr->setValue((const uint8_t*)line, strlen(line));
   gSpotChr->notify();

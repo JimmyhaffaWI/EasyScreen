@@ -5,6 +5,7 @@
   G|proto|id                                     a hit is gone
   S|uptime|ble/s|wifi/s|tracked                  status, every 30 s
   N|ip|wifi name                                 the Pi box's network (its phone page address), on change
+  U|proto|addr|rssi|pub|company|uuid16s|name     a strong device that matched no rule (Spotter -> Pi only, for learning)
   # text                                         a note (never sent to the display)
 
 proto: b Bluetooth, w Wi-Fi, r radio (the Pi box's SDR). cat: P police, R road camera, F fleet router, C camera,
@@ -52,9 +53,11 @@ def parse(line):
     if line[0] == "#":
         return "#", [line[1:].strip()]
     f = line.split("|")
-    need = {"I": 4, "H": 9, "G": 3, "S": 5}.get(f[0])
+    need = {"I": 4, "H": 9, "G": 3, "S": 5, "U": 8}.get(f[0])
     if need is None or len(f) < need:
         return None, None
     if f[0] == "H" and len(f) > 9:                     # a name with '|' in it: keep it whole
         f = f[:8] + ["|".join(f[8:])]
+    if f[0] == "U" and len(f) > 8:
+        f = f[:7] + ["|".join(f[7:])]
     return f[0], f

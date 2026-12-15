@@ -25,7 +25,7 @@
 #include <esp_wifi.h>
 #include "spotter_match.h"
 
-#define SPOTTER_FW "0.2.0"
+#define SPOTTER_FW "0.3.0"
 
 static Preferences prefs;
 static char gLabel[16] = "Spotter", gPos[10] = "roof";
@@ -130,6 +130,34 @@ static void report(Tracked& t) {
   send(line);
   t.sentMs = millis(); t.lastSentRssi = t.rssi;
 }
+// Strong devices that match no rule: "U|b|<addr>|<rssi>|<pub 0/1>|<company id hex or ->|<uuid16s, or ->|<name>" and
+// "U|w|<bssid>|<rssi>|1|-|-|<ssid>", each at most once a minute. The Pi box learns new police gear from these (devices
+// that keep turning up next to cars you marked as police) and drops what turns up next to the ones you marked not.
+static const int U_RSSI = -75;
+struct Unk { uint8_t key[7]; uint32_t ms; };
+static Unk gU[96];
+static void reportUnknown(char proto, const uint8_t addr[6], int8_t rssi, bool pub, const SpotAdv* a, const char* name) {
+  if (rssi < U_RSSI) return;
+  const uint32_t now = millis();
+  int slot = 0;
+  for (int i = 0; i < (int)(sizeof gU / sizeof gU[0]); i++) {
+    if (gU[i].key[0] == (uint8_t)proto && !memcmp(gU[i].key + 1, addr, 6)) {
+      if (now - gU[i].ms < 60000) return;
+      slot = i; break;
+    }
+    if (gU[i].ms < gU[slot].ms) slot = i;
+  }
+  gU[slot].key[0] = (uint8_t)proto; memcpy(gU[slot].key + 1, addr, 6); gU[slot].ms = now ? now : 1;
+  char mac[18]; spotMacStr(addr, mac);
+  char cid[8] = "-", u16[40] = "-", nm[33];
+  if (a && a->mfg && a->mfgLen >= 2) snprintf(cid, sizeof cid, "%04x", a->mfg[0] | (a->mfg[1] << 8));
+  if (a && a->n16) { int o = 0; for (int i = 0; i < a->n16 && i < 4; i++) o += snprintf(u16 + o, sizeof u16 - o, "%s%04x", i ? "," : "", a->uuid16[i]); }
+  strlcpy(nm, name ? name : "", sizeof nm); clean(nm);
+  char line[120];
+  snprintf(line, sizeof line, "U|%c|%s|%d|%d|%s|%s|%s", proto, mac, rssi, pub ? 1 : 0, cid, u16, nm);
+  send(line);
+}
+
 static void handle(const Sighting& s) {
   SpotResult r;
   char id[18], name[33] = "";
@@ -139,12 +167,13 @@ static void handle(const Sighting& s) {
     r = spotMatchBle(a);
     spotMacStr(a.addr, id);
     strlcpy(name, a.name, sizeof name);
+    if (!r.listed()) { reportUnknown('b', a.addr, s.rssi, a.publicAddr, &a, a.name); return; }
   } else {
     memcpy(name, s.data, s.len); name[s.len] = 0;
     r = spotMatchWifi(s.addr, name);
     spotMacStr(s.addr, id);
+    if (!r.listed()) { reportUnknown('w', s.addr, s.rssi, true, nullptr, name); return; }
   }
-  if (!r.listed()) return;
   int slot = -1, free = -1, oldest = 0;
   for (int i = 0; i < (int)(sizeof gT / sizeof gT[0]); i++) {
     if (gT[i].used && gT[i].proto == s.proto && !strcmp(gT[i].id, id)) { slot = i; break; }

@@ -29,7 +29,28 @@ systemctl enable --now bluetooth >/dev/null
 echo "== program in $DEST"
 mkdir -p "$DEST"
 [ -x "$DEST/venv/bin/python" ] || python3 -m venv --system-site-packages "$DEST/venv"
-"$DEST/venv/bin/pip" install -q --upgrade "bleak>=0.22" "esptool>=4.7,<5"   # esptool: Spotter updates from the phone page
+"$DEST/venv/bin/pip" install -q --upgrade "bleak>=0.22" "esptool>=4.7,<5" "pmtiles>=3.4,<4"   # esptool: Spotter updates; pmtiles: offline map
+echo "== map viewer (Leaflet, protomaps-leaflet; checked against npm's published checksums)"
+mkdir -p "$DEST/static" /mnt/easyscreen-usb
+"$DEST/venv/bin/python" - "$DEST/static" <<'PY'
+import base64, hashlib, io, sys, tarfile, urllib.request
+out = sys.argv[1]
+pkgs = [("https://registry.npmjs.org/leaflet/-/leaflet-1.9.4.tgz",
+         "sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA==",
+         {"package/dist/leaflet.js": "leaflet.js", "package/dist/leaflet.css": "leaflet.css"}),
+        ("https://registry.npmjs.org/protomaps-leaflet/-/protomaps-leaflet-5.1.0.tgz",
+         "sha512-N0YY1Gbw5nZ9n8VUOvwHKm/w3zhTTuaZEeMZl8doHemeM4ujGPp2otI6t4Sgqrz8iM4svx2rpG1Q17rHkOWSaA==",
+         {"package/dist/protomaps-leaflet.js": "protomaps-leaflet.js"})]
+for url, integrity, files in pkgs:
+    data = urllib.request.urlopen(url, timeout=120).read()
+    if "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode() != integrity:
+        sys.exit("checksum mismatch: " + url)
+    with tarfile.open(fileobj=io.BytesIO(data)) as t:
+        for src, dst in files.items():
+            with open(out + "/" + dst, "wb") as f:
+                f.write(t.extractfile(src).read())
+print("   ok")
+PY
 rm -rf "$DEST/easyscreen_pi"
 cp -r "$HERE/easyscreen_pi" "$DEST/"
 install -m 755 "$HERE/guard.sh" "$DEST/guard.sh"                          # puts the old program back if an update fails

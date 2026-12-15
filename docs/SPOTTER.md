@@ -73,8 +73,11 @@ to the display's Spotter characteristic (service `e5c0a000-7d3b-4c6e-9e1d-53706f
 `e5c0a001-7d3b-4c6e-9e1d-53706f747472`, write with encryption: paired links only).
 - **What the Pi passes on:** the Spotter's hits, minus those riding along, plus its own: proto `r` (radio, from the
   SDR, or `combo` for a combination) and categories `L` (Band 14) and `E` (public safety, not police).
-- **What the display sends back:** a `V|<speed>|<heading>` notification each second on the same characteristic, the
-  detector's speed for the Pi's distance driven.
+- **What the display sends back:** a notification each second on the same characteristic, with the detector's
+  speed (`V|<speed>|<heading>`, for the Pi's distance driven) and its current alerts
+  (`A|<n>|<band>,<GHz>,<strength>,<dir>;...`, for the Pi's map and combinations).
+- **Strong devices no rule matches** go to the Pi only: `U|<b|w>|<address>|<rssi>|<public 0/1>|<company id>|<uuid16s>|<name>`,
+  at most once a minute each (Spotter 0.3.0+). The Pi learns new police gear from them, using your marks.
 
 | Line | Meaning |
 |---|---|

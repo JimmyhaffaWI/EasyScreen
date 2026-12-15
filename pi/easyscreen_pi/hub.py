@@ -1,59 +1,113 @@
 """The Pi box's decisions, and what it tells the display. The display only shows what comes from here.
 
-In: the Spotter's lines (USB), the SDR's band events, speed (from the display's "V" notifications, or a GPS puck).
-Out: protocol lines for the display (hello, hits, gone, status).
+In: the Spotter's lines (USB), the SDR's band events, the display's notifications ("V" speed, "A" your detector's
+alerts), the GPS, your marks (phone page).
+Out: protocol lines for the display (hello, hits, gone, status, network); every decision also goes to the drive log
+(eventlog.py) for the map.
 
 Decisions:
-  - Rides along: a hit heard without a break for RIDE_M of driving, at an in-car signal, is in our own car (a phone,
-    the car's Wi-Fi, an AT&T phone on Band 14). It's never shown again (remembered across drives). Alerts never ride.
-  - Combinations: several kinds of police-car gear turning up together (a fleet router, police Bluetooth / Wi-Fi gear,
-    a Band 14 burst, a public-safety radio keying up), all first heard within COMBO_WINDOW_S of each other, become one
-    "police vehicle" hit. Two kinds with police gear or a police radio among them: an alert (75). Three or more: 85.
+  - Rides along: a hit heard without a break for RIDE_M of driving, at an in-car signal, is in our own car. It's never
+    shown again (remembered across drives). Alerts never ride.
+  - Learned: a device matching a feature you approved as police gear (Learn tab) becomes a hit (score 65, counts as
+    police gear); one you (or two "not police" marks) set to ignore is never shown and never counts.
+  - Police stations (OpenStreetMap, with a GPS fix): a hit first heard within 200 m of one is shown but never alerts
+    and doesn't count in combinations (squads parked at the station).
+  - Combinations: different kinds of evidence first heard within COMBO_WINDOW_S of each other become one "police
+    vehicle" hit: a fleet router, police Bluetooth / Wi-Fi gear, a Band 14 burst, a public-safety radio keying up, and
+    your detector's own alerts (Ka or laser counts like police gear; K is weaker). Two kinds with police gear, a
+    police radio or a Ka / laser alert among them: an alert (75). Three or more: 85. +5 while getting stronger fast
+    (approaching).
   - Only hits scoring SHOW_MIN or more go to the display (weaker ones still count towards combinations).
 """
 import json, logging, os, time
+from collections import deque
 
 from . import SHORT, protocol
+from .eventlog import features
 
 log = logging.getLogger("hub")
 SPOTTER_STALE_S = 75
-HIT_STALE_S = 90                 # like the display: a hit not refreshed for this long is gone
-RIDE_M = 3000.0                  # ~1.9 miles heard without a break
-RIDE_GAP_S = 30                  # a longer silence starts a new run
-RIDE_RSSI = -62                  # Bluetooth / Wi-Fi: about what a device inside the car gives
-RIDE_RSSI_SDR = -75              # SDR hits carry -100 + dB above usual: +25 dB
+HIT_STALE_S = 90
+RIDE_M = 3000.0
+RIDE_GAP_S = 30
+RIDE_RSSI = -62
+RIDE_RSSI_SDR = -75
 RIDE_MAX = 16
 COMBO_WINDOW_S = 60
-COMBO_ACTIVE_S = 20              # a part must have been heard this recently
+COMBO_ACTIVE_S = 20
 SHOW_MIN = 50
+LEARNED_SCORE = 65
+STATION_M = 200
+APPROACH_DB = 6               # stronger by this much within APPROACH_S: approaching
+APPROACH_S = 20
 COMBO_KEY = ("r", "combo")
+STRONG_KINDS = {"gear", "radio", "radarS"}
+KIND_LABEL = {"router": "router", "gear": "gear", "lte": "B14", "radio": "radio", "psradio": "PS radio",   # display: 24 chars
+              "radarS": "Ka/laser", "radarW": "K"}
 
 
 class Hit:
     __slots__ = ("proto", "id", "cat", "score", "best", "rssi", "rule", "name", "first", "last", "run_odo", "rssi_avg",
-                 "ride", "shown", "sent", "sent_rssi")
+                 "ride", "shown", "sent", "sent_rssi", "ignored", "station", "hist", "logged")
 
     def __init__(self, proto, ident, now, odo):
         self.proto, self.id = proto, ident
         self.cat, self.score, self.best, self.rssi, self.rule, self.name = "-", 0, 0, -127, "", ""
         self.first = self.last = now
         self.run_odo, self.rssi_avg = odo, None
-        self.ride = self.shown = False
+        self.ride = self.shown = self.ignored = self.logged = False
+        self.station = None
         self.sent, self.sent_rssi = 0.0, -127
+        self.hist = deque(maxlen=40)                   # (time, rssi, odometer)
 
     def line(self):
-        return protocol.hit(self.proto, self.id, self.cat, self.score, self.best, self.rssi, self.rule, self.name)
+        best = min(self.best, protocol.ALERT_BEST - 1) if self.station else self.best    # at a police station: no alert
+        return protocol.hit(self.proto, self.id, self.cat, self.score, best, self.rssi, self.rule, self.name)
 
     def kind(self):
         """What this hit is evidence of, for combinations (None: doesn't count)."""
+        if self.ignored or self.station:
+            return None
         if self.proto in ("b", "w"):
             return {"F": "router", "P": "gear"}.get(self.cat)
         if self.proto == "r" and self.id != COMBO_KEY[1]:
             return {"L": "lte", "P": "radio", "E": "psradio"}.get(self.cat)
         return None
 
+    def approaching(self, now):
+        old = [r for t, r, _o in self.hist if now - APPROACH_S <= t <= now - 3]
+        return bool(old) and self.rssi - min(old) >= APPROACH_DB
 
-KIND_LABEL = {"router": "router", "gear": "police gear", "lte": "Band 14", "radio": "police radio", "psradio": "PS radio"}
+    def passed(self, odo):
+        """Heard over 250 m of our driving, strongest somewhere in the middle and well down since: we drove past it
+        (often a parked car)."""
+        if len(self.hist) < 3 or odo - self.hist[0][2] < 250:
+            return False
+        peak = max(self.hist, key=lambda h: h[1])
+        return peak[1] - self.rssi >= 8 and peak[2] > self.hist[0][2] + 50
+
+
+class DetPart:
+    """One of your detector's alerts, as a part of a combination."""
+    __slots__ = ("band", "ghz", "strength", "dir", "first", "last", "ride")
+
+    def __init__(self, band, ghz, strength, d, now):
+        self.band, self.ghz, self.strength, self.dir, self.first, self.last, self.ride = band, ghz, strength, d, now, now, False
+
+    @property
+    def rssi(self):
+        return -95 + 5 * self.strength
+
+    def kind(self):
+        b = self.band.upper()
+        if b.startswith("KA") or b == "LASER":
+            return "radarS"
+        if b.startswith("K") or b == "X":
+            return "radarW"
+        return None                                    # MRCD / MRCT / RT: fixed photo radar, not a car
+
+    def approaching(self, now):
+        return False
 
 
 class Hub:
@@ -66,14 +120,20 @@ class Hub:
         self.sp_last = 0.0
         self.sp_rates = (0, 0, 0)
         self.hits = {}                                 # (proto, id) -> Hit
-        self.odo = 0.0                                 # metres driven
-        self.speed_t = None                            # last speed sample
+        self.det = {}                                  # (band, GHz) -> DetPart: your detector's alerts right now
+        self.odo = 0.0
+        self.speed_t = None
         self.gps_speed_t = -1e9
         self.ride_path = ride_path
-        self.persist = None                            # set by the service: saves through the read-only SD card
+        self.persist = None
         self.ride_ids = self._ride_load()
         self.status_t = clock()
-        self.net = ("", "")                            # the Pi's address and Wi-Fi name, for the display
+        self.net = ("", "")
+        self.events = None                             # EventLog (drive log + learning), when there's a USB drive
+        self.position = lambda: None                   # () -> (lat, lon) with a GPS fix, else None
+        self.places = []                               # police stations / plate readers (maps.fetch_places)
+        self.descs = {}                                # feature key -> description, for marks
+        self.combo_score_logged = 0
 
     # ---- hello / status / snapshot
     def hello_line(self):
@@ -94,7 +154,14 @@ class Hub:
             self.net = (ip, ssid)
             self.send(protocol.net(ip, ssid))
 
-    # ---- motion: metres driven, from the display's speed or the GPS (GPS wins while it has a fix)
+    def _log(self, *a, **kw):
+        if self.events:
+            try:
+                self.events.add(*a, pos=self.position(), **kw)
+            except Exception as e:
+                log.debug("log: %s", e)
+
+    # ---- motion
     def speed(self, mps, source="display"):
         now = self.clock()
         if source == "gps":
@@ -102,11 +169,11 @@ class Hub:
         elif now - self.gps_speed_t < 3:
             return
         if self.speed_t is not None and mps is not None and mps >= 0:
-            self.odo += mps * min(2.0, max(0.0, now - self.speed_t))     # a gap: don't count it at the last speed
+            self.odo += mps * min(2.0, max(0.0, now - self.speed_t))
         self.speed_t = now if mps is not None and mps >= 0 else None
 
     def display_notify(self, text):
-        """A "V|<mph>|<heading>" line from the display."""
+        """The display's lines: "V|<mph>|<heading>" and "A|<n>|<band>,<GHz>,<strength>,<dir>;...", once a second."""
         for line in text.splitlines():
             f = line.strip().split("|")
             if len(f) >= 2 and f[0] == "V":
@@ -115,8 +182,34 @@ class Hub:
                 except ValueError:
                     continue
                 self.speed(mph * 0.44704 if mph >= 0 else None)
+            elif len(f) >= 2 and f[0] == "A":
+                self._det_alerts(f[2] if len(f) > 2 else "")
 
-    # ---- the ride-along memory (kept where it survives the read-only SD card, see Config.data_dir)
+    # ---- your detector's alerts
+    def _det_alerts(self, body):
+        now = self.clock()
+        seen = set()
+        for part in filter(None, body.split(";")):
+            p = part.split(",")
+            if len(p) < 4:
+                continue
+            try:
+                band, ghz, strength, d = p[0].replace("_", " "), float(p[1]), int(p[2]), p[3][:1]
+            except ValueError:
+                continue
+            key = (band, round(ghz, 2))
+            seen.add(key)
+            a = self.det.get(key)
+            if a is None:
+                a = self.det[key] = DetPart(band, ghz, strength, d, now)
+                self._log("det", band, key="%s %.3f" % (band, ghz), label="%s %s" % (band, ("%.3f GHz" % ghz) if ghz else ""),
+                          score=strength, info={"dir": d})
+            a.strength, a.dir, a.last = max(a.strength, strength), d, now
+        for key in [k for k in self.det if k not in seen and now - self.det[k].last > 3]:
+            del self.det[key]
+        self._combo()
+
+    # ---- the ride-along memory
     def _ride_load(self):
         try:
             with open(self.ride_path) as f:
@@ -153,19 +246,34 @@ class Hub:
             except Exception:
                 pass
 
+    # ---- your marks (phone page)
+    def mark(self, police):
+        if not self.events:
+            raise ValueError("marks need the USB drive (the drive log lives there)")
+        keys = self.events.mark(police, self.position(), descs=self.descs)
+        return len(keys)
+
     # ---- a hit came in (Spotter or SDR): update, decide, tell the display
-    def _update(self, proto, ident, cat, score, best, rssi, rule, name):
+    def _update(self, proto, ident, cat, score, best, rssi, rule, name, ignored=False):
         now = self.clock()
         key = (proto, ident)
         h = self.hits.get(key)
         if h is None:
             h = self.hits[key] = Hit(proto, ident, now, self.odo)
             h.ride = ident in self.ride_ids
+            pos = self.position()
+            if pos and self.places:
+                from .maps import near_police
+                st = near_police(self.places, pos[0], pos[1], STATION_M)
+                h.station = st["name"] if st else None
         elif now - h.last > RIDE_GAP_S:
-            h.run_odo, h.rssi_avg = self.odo, None                  # a new run
+            h.run_odo, h.rssi_avg, h.logged = self.odo, None, False      # a new run
+            h.hist.clear()
         h.cat, h.score, h.best, h.rssi, h.rule, h.name, h.last = cat, score, best, rssi, rule, name, now
+        h.ignored = ignored
+        h.hist.append((now, rssi, self.odo))
         h.rssi_avg = rssi if h.rssi_avg is None else (3 * h.rssi_avg + rssi) / 4
-        if h.best >= protocol.ALERT_BEST:
+        if h.best >= protocol.ALERT_BEST and not h.ignored:
             h.ride = False
         elif not h.ride and self.odo - h.run_odo >= RIDE_M and h.rssi_avg >= (RIDE_RSSI_SDR if proto == "r" else RIDE_RSSI):
             h.ride = True
@@ -176,11 +284,15 @@ class Hub:
 
     def _publish(self, h, force=False):
         now = self.clock()
-        show = not h.ride and h.score >= SHOW_MIN
+        show = not h.ride and not h.ignored and h.score >= SHOW_MIN
         if show:
             if not h.shown or force or now - h.sent >= 10 or h.rssi - h.sent_rssi >= 6:
                 h.shown, h.sent, h.sent_rssi = True, now, h.rssi
                 self.send(h.line())
+            if not h.logged and h.id != COMBO_KEY[1]:
+                h.logged = True
+                self._log("hit", h.cat, key="%s %s" % (h.proto, h.id), label=h.rule, score=h.best, rssi=h.rssi,
+                          info={"name": h.name, "station": h.station})
         elif h.shown:
             h.shown = False
             self.send(protocol.gone(h.proto, h.id))
@@ -195,13 +307,14 @@ class Hub:
     # ---- combinations
     def _combo(self):
         now = self.clock()
-        parts = sorted((h for h in self.hits.values() if not h.ride and h.kind() and now - h.last <= COMBO_ACTIVE_S),
-                       key=lambda h: h.first)
+        parts = [h for h in self.hits.values() if not h.ride and h.kind() and now - h.last <= COMBO_ACTIVE_S]
+        parts += [a for a in self.det.values() if a.kind() and now - a.last <= COMBO_ACTIVE_S]
+        parts.sort(key=lambda h: h.first)
         best_set, best_score = [], 0
-        for i, a in enumerate(parts):                  # the group first heard within COMBO_WINDOW_S of each other
+        for i, a in enumerate(parts):
             grp = [b for b in parts[i:] if b.first - a.first <= COMBO_WINDOW_S]
             kinds = {b.kind() for b in grp}
-            strong = bool(kinds & {"gear", "radio"})
+            strong = bool(kinds & STRONG_KINDS)
             score = 85 if len(kinds) >= 3 else 75 if len(kinds) == 2 and strong else 60 if len(kinds) == 2 else 0
             if score > best_score:
                 best_set, best_score = grp, score
@@ -210,10 +323,14 @@ class Hub:
             if cur:
                 log.info("combination gone")
                 self._drop(COMBO_KEY)
+                self.combo_score_logged = 0
             return
+        appr = any(b.approaching(now) for b in best_set)
+        if appr:
+            best_score = min(95, best_score + 5)
         kinds = sorted({b.kind() for b in best_set})
         name = "+".join(KIND_LABEL[k] for k in kinds)
-        rule = ("Likely police vehicle" if best_score >= protocol.ALERT_BEST else "Possible police vehicle") + " (%d signals)" % len(kinds)
+        rule = ("Likely police vehicle" if best_score >= protocol.ALERT_BEST else "Possible police vehicle") + (" approaching" if appr else "")
         if cur is None:
             cur = self.hits[COMBO_KEY] = Hit(*COMBO_KEY, now=now, odo=self.odo)
             log.info("combination: %s (%d) %s", rule, best_score, name)
@@ -221,8 +338,24 @@ class Hub:
         cur.cat, cur.score, cur.best, cur.rule, cur.name, cur.last = "P", best_score, best_score, rule, name, now
         cur.rssi = max(b.rssi for b in best_set)
         self._publish(cur, force=changed)
+        if best_score > self.combo_score_logged:
+            self.combo_score_logged = best_score
+            self._log("combo", "P", key="combo", label=rule, score=best_score, rssi=cur.rssi, info={"parts": name})
 
     # ---- from the Spotter (on the event loop)
+    def _features(self, proto, addr, pub, cid, u16, name, rule=None):
+        fs = features(proto, addr, pub, cid, u16, name) + ([("rule:" + rule, "rule \"%s\"" % rule)] if rule else [])
+        for k, d in fs:
+            self.descs[k] = d
+        if len(self.descs) > 5000:
+            self.descs = dict(list(self.descs.items())[-2000:])
+        keys = [k for k, _ in fs]
+        st = None
+        if self.events:
+            self.events.seen(keys)
+            st = self.events.status_of(keys)
+        return fs, st
+
     def spotter_line(self, line):
         kind, f = protocol.parse(line)
         if kind is None:
@@ -238,9 +371,23 @@ class Hub:
                 self.send(self.hello_line())
         elif kind == "H":
             try:
-                self._update(f[1], f[2], f[3], int(f[4]), int(f[5]), int(f[6]), f[7], f[8])
+                score, best, rssi = int(f[4]), int(f[5]), int(f[6])
             except ValueError:
                 return
+            _fs, st = self._features(f[1], f[2], f[1] == "w", "-", "-", f[8], rule=f[7])
+            self._update(f[1], f[2], f[3], score, best, rssi, f[7], f[8], ignored=st == "ignore")
+        elif kind == "U":
+            try:
+                rssi = int(f[3])
+            except ValueError:
+                return
+            fs, st = self._features(f[1], f[2], f[4] == "1", f[5], f[6], f[7])
+            if st and st != "ignore":                  # a feature you approved as police gear
+                desc = dict(fs).get(st, st)
+                self._update(f[1], f[2], "P", LEARNED_SCORE, LEARNED_SCORE, rssi, ("Learned: " + desc)[:40], f[7])
+            elif self.events:
+                self.events.add("unk", f[1], key=f[2], label=f[7], rssi=rssi, info={"cid": f[5], "u16": f[6], "pub": f[4]},
+                                pos=self.position())
         elif kind == "G":
             self._drop((f[1], f[2]))
         elif kind == "S":
@@ -261,16 +408,20 @@ class Hub:
             if what == "new":
                 log.info("SDR: %s +%d dB", det.b.rule, round(det.peak))
             k, f = protocol.parse(det.line())
+            if self.events:
+                self.events.seen(["sdr:" + det.b.name])
+                self.descs["sdr:" + det.b.name] = det.b.rule
             self._update("r", f[2], f[3], int(f[4]), int(f[5]), int(f[6]), f[7], f[8])
         elif what == "gone" and key in self.hits:
             log.info("SDR: %s gone", det.b.rule)
             self._drop(key)
 
     def tick(self):
-        """Every few seconds: drop stale hits, refresh the combination, and a status line when the Spotter is quiet."""
         now = self.clock()
         for key in [k for k, h in self.hits.items() if k != COMBO_KEY and now - h.last > HIT_STALE_S]:
             self._drop(key)
+        for key in [k for k, a in self.det.items() if now - a.last > 5]:
+            del self.det[key]
         self._combo()
         if now - self.sp_last >= 30 and now - self.status_t >= 30:
             self.status_t = now
