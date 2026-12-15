@@ -1643,10 +1643,13 @@ static void updateDiag(const View& v) {
     SpotState sp; spotSnapshot(sp);
     if (sp.lastMs && millis() - sp.lastMs < 75000) {
       const bool named = sp.label[0] && strcmp(sp.label, "Spotter");
-      snprintf(it, sizeof it, "%s%s%s (%s): %d hit%s, BLE %u/s, Wi-Fi %u/s", spotIsPi(sp) ? "Pi box" : "Spotter", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
-               sp.n, sp.n == 1 ? "" : "s", (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
+      const int shown = spotShown(sp), rides = sp.n - shown;
+      char rd[28] = "";
+      if (rides) snprintf(rd, sizeof rd, " (+%d riding along)", rides);
+      snprintf(it, sizeof it, "%s%s%s (%s): %d hit%s%s, BLE %u/s, Wi-Fi %u/s", spotIsPi(sp) ? "Pi box" : "Spotter", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
+               shown, shown == 1 ? "" : "s", rd, (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
       packItem(b, sizeof b, ls, it, w);
-      for (int i = 0; i < sp.n && i < 3; i++) {
+      for (int i = 0; i < shown && i < 3; i++) {             // ride-alongs are sorted last: never listed
         const SpotHit& h = sp.hits[i];
         snprintf(it, sizeof it, "%s%s %d %s", h.best >= 70 ? "! " : "", spotCatName(h.cat), (int)h.rssi, h.rule);
         strlcat(b, "\n", sizeof b); ls = (int)strlen(b);
