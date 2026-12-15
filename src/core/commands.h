@@ -101,6 +101,14 @@ static bool serialCommand(const char* c) {
     Serial.printf(ok ? "@OK forgot %s\n" : "@ERR %s is the current detector or not paired\n", c + 10); return true;
   }
 #endif
+  if (!strcmp(c, "spotride") || !strcmp(c, "spotride clear")) {      // Spotter devices learned as riding in our car
+    if (c[8]) { spotRideClear(); Serial.println("@OK spotride cleared"); return true; }
+    Guard gd;
+    Serial.printf("@SPOTRIDE %d", gRideN);
+    for (int i = 0; i < gRideN; i++) Serial.printf(" %s", gRide[i]);
+    Serial.println();
+    return true;
+  }
   if (!strcmp(c, "forgetphones")) {                               // delete every phone bond; the detector's stays
     gForgetReq = true;
 #if DEMO_MODE

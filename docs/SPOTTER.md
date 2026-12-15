@@ -82,9 +82,26 @@ reader, `F` fleet router, `C` security camera, `L` Band 14 LTE. A Pi box's hello
 its fw (the display then says "Pi box"). `best` >= 70 is an alert. The display keeps up to 12 hits and drops one not updated for 90 s
 (`src/core/spotter_link.h`). Lines starting with `#` on USB serial are the Spotter's own notes, not reports.
 
+## Devices that ride along
+
+Your own phone, a passenger's phone, the car's Wi-Fi, or an AT&T phone on Band 14 (Pi box) can match a rule and then
+stay with you the whole drive. The display drops them by itself:
+
+- **What counts as riding along:** a hit heard without a break (no gap over 30 s) for about 3 km (1.9 mi) of driving,
+  with an in-car signal: -62 dBm or stronger, or +25 dB on a Pi box's SDR. Distance comes from the detector's speed.
+- **What happens to it:** it stays in memory but is never listed. Diagnostics shows "+N in car". Its address is saved
+  (up to 8, Preferences `spotride`), so it's quiet from the start of the next drive too.
+- **Alerts are never hidden.** A hit with best >= 70, such as a body cam in a squad car following you, always shows.
+- **On USB:** `!spotride` lists the saved addresses, `!spotride clear` forgets them.
+
+Many phones change their Bluetooth address every 15 minutes or so. Those get learned again each drive, which is why
+the 3 km rule still applies. Fixed addresses, like a car's Wi-Fi, are remembered.
+
 ## Next steps
 
 - Field logs, then tune: which rules alert, which only list, which go.
+- With a USB GPS on the Pi box: hits logged with location, signals learned as fixed at a spot (like GPS lockouts), and
+  the OpenStreetMap ALPR map preloaded.
 - Alerts on the main screens (a lower priority than radar and laser), per look.
 - A second Spotter (e.g. a forward grille antenna) for a rough front / rear direction.
 - The Raspberry Pi + RTL-SDR side: started, see [pi/README.md](../pi/README.md). Next: field logs of Band 14 and 700/800 MHz

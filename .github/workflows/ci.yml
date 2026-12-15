@@ -28,6 +28,8 @@ jobs:
           /tmp/v1test
       - name: Python tools compile
         run: python3 -m py_compile tools/*.py
+      - name: Spotter tests (matcher, rides-along)
+        run: test/spotter/run.sh
       - name: Pi box tests
         run: |
           sudo apt-get install -y -qq python3-serial

@@ -799,6 +799,7 @@ static void relayPoll() {
   static uint32_t last = 0;
   if (millis() - last < 200) return;
   last = millis();
+  spotOdoTick();                                   // Spotter: distance driven, for "rides along" (spotter_link.h)
   if (gPairOn && !pairingActive()) pairingClose("timed out");
   if (gPairCloseAt && (int32_t)(millis() - gPairCloseAt) >= 0) {   // a device paired 2.5 s ago: phone or Spotter?
     bool spot = false;
