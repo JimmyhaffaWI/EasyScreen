@@ -1,7 +1,8 @@
 {
  "id": "spotter",
- "button": "Spotter add-on (ESP32, test)",
+ "button": "Spotter add-on",
  "ds1": false,
  "real": "spotter/dist/spotter_esp32-full-0x0.bin",
- "demo": "spotter/dist/spotter_esp32-full-0x0.bin"
+ "demo": "spotter/dist/spotter_esp32-full-0x0.bin",
+ "tab": "spotter"
 }

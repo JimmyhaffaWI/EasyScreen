@@ -45,7 +45,7 @@ antenna). Power from a car USB port. An ESP32-C5 board would add 5 GHz Wi-Fi lat
 
 ## Setting it up
 
-1. Flash it: `pio run -e spotter_esp32 -t upload`, or flash `spotter_esp32-full-0x0.bin` at address 0x0.
+1. Flash it from the EasyScreen installer page, **Spotter add-on** tab (it wipes the chip first and can show the Spotter's hits live over USB). Or `pio run -e spotter_esp32 -t upload`, or flash `spotter_esp32-full-0x0.bin` at address 0x0.
 2. With the display linked to its detector, open **Menu > Pair phone** on the display.
 3. Power the Spotter. It finds the display (the Bluetooth name that ends in "Display", e.g. `R8W@Display`), pairs, and
    remembers it. It pairs exactly like a phone and counts toward the display's 4 phone pairings, but it is not shown
