@@ -1,5 +1,8 @@
-# On a tag v*: build every board, publish a GitHub Release with the per-board files, and (for plain vX.Y.Z tags) refresh
-# the files the displays and the installer page read from the main branch.
+# Publishes a release by itself: on every push to main it reads FW_VERSION (src/core/diag.h, the one version number) and,
+# if v<FW_VERSION> isn't released yet, builds every board, publishes a GitHub Release (creating the tag) and refreshes the
+# files the displays and the installer page read from main. A push that doesn't change the version publishes nothing.
+# Releasing = raising FW_VERSION: small update 1.3.0 -> 1.3.1, big update 1.3.x -> 1.4.0 (python tools/bump_version.py
+# patch|minor). Pushing a tag v* by hand still works too; it must match FW_VERSION (a -rc1 style tag is a pre-release).
 #
 # Per board, the release has:
 #   <board>-full-0x0.bin, <board>_demo-full-0x0.bin     merged images: the installer page and any USB flasher (address 0x0)
@@ -12,22 +15,47 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      go: ${{ steps.v.outputs.go }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - id: v
+        name: Is there a version to release?
+        run: |
+          v=$(sed -n 's/^#define FW_VERSION "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' src/core/diag.h)
+          if [ -z "$v" ]; then echo "::error::FW_VERSION \"X.Y.Z\" not found in src/core/diag.h"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            t="${GITHUB_REF_NAME#v}"; t="${t%%-*}"
+            if [ "$t" != "$v" ]; then echo "::error::tag $GITHUB_REF_NAME does not match FW_VERSION $v in src/core/diag.h"; exit 1; fi
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"; echo "go=true" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
+            echo "v$v is already released: nothing to publish (raise FW_VERSION to release)"; echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "releasing v$v"; echo "tag=v$v" >> "$GITHUB_OUTPUT"; echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
   host-tests:
     name: Host tests
+    needs: version
+    if: ${{ needs.version.outputs.go == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
-      - name: The tag matches the firmware version (one number for firmware and installer page)
-        run: |
-          v=$(sed -n 's/^#define FW_VERSION "\([0-9.]*\)".*/\1/p' src/core/diag.h)
-          t="${GITHUB_REF_NAME#v}"; t="${t%%-*}"
-          if [ "$t" != "$v" ]; then echo "::error::tag $GITHUB_REF_NAME does not match FW_VERSION $v in src/core/diag.h"; exit 1; fi
       - run: |
           g++ -std=c++11 -Wall -Wextra -Werror -I src/core test/host_test.cpp -o /tmp/r8test
           /tmp/r8test
@@ -67,7 +95,7 @@ jobs:
 
   release:
     name: Publish the release
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write          # create the release and upload its assets
@@ -100,10 +128,13 @@ jobs:
           ls -l out
       - uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631  # v2.2.2
         with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: EasyScreen ${{ needs.version.outputs.tag }}
           files: out/*
           generate_release_notes: true
           fail_on_unmatched_files: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(needs.version.outputs.tag, '-') }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: release-files
@@ -115,8 +146,8 @@ jobs:
   # github-actions. If main is protected, allow that, or change this job to open a pull request. See docs/TECHNICAL.md.
   publish-dist:
     name: Refresh dist/ on main
-    needs: release
-    if: ${{ !contains(github.ref_name, '-') }}
+    needs: [version, release]
+    if: ${{ !contains(needs.version.outputs.tag, '-') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -151,5 +182,6 @@ jobs:
           git config user.email "367130246+JimmyhaffaWI@users.noreply.github.com"
           git add -A t4s3/dist cyd/dist cyd_classic/dist cyd_vortex/dist cyd_valentine/dist cyd_redline/dist cyd_scope/dist dist index.html
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
-          git commit -m "Release ${GITHUB_REF_NAME}: refresh dist (images, update manifests, installer page)"
+          git commit -m "Release ${{ needs.version.outputs.tag }}: refresh dist (images, update manifests, installer page)"
+          git pull --rebase origin main      # main may have moved while the boards were building
           git push origin HEAD:main
