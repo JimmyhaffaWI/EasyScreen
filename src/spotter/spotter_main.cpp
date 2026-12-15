@@ -22,7 +22,7 @@
 #include <esp_wifi.h>
 #include "spotter_match.h"
 
-#define SPOTTER_FW "0.1.0"
+#define SPOTTER_FW "0.1.1"
 static const char* SPOT_SVC_UUID = "e5c0a000-7d3b-4c6e-9e1d-53706f747472";   // same as src/core/spotter_link.h
 static const char* SPOT_CHR_UUID = "e5c0a001-7d3b-4c6e-9e1d-53706f747472";
 
@@ -243,7 +243,8 @@ static void command(char* l) {
     Serial.printf("# %s %s, display %s (%s), %d tracked, %u hits, %u dropped sightings, heap %u\n", gLabel, gPos,
                   gDispSaved ? gDispAddr.toString().c_str() : "none", gLinked ? "linked" : "not linked", tracked(),
                   (unsigned)gHits, (unsigned)gDropN, (unsigned)ESP.getFreeHeap());
-  } else Serial.println("# commands: label <text> | pos <front|roof|rear> | forget | status");
+  } else if (!strcmp(l, "help")) Serial.println("# commands: label <text> | pos <front|roof|rear> | forget | status");
+  // Anything else is ignored silently: the EasyScreen installer page and serial monitors send their own probe lines.
 }
 
 // ------------------------------------------------------------------ setup / loop
