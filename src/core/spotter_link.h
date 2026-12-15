@@ -1,0 +1,110 @@
+// spotter_link.h - what the Spotter (a separate ESP32 that listens for police, road-camera and fleet radios; firmware in
+// src/spotter/) tells the display, and what the display remembers of it. Part of the core translation unit (see
+// core.h). The Spotter pairs with the display like a phone (Menu > Pair phone) and writes text lines to the spotter
+// characteristic of the relay (relay.h); docs/SPOTTER.md has the protocol. One line per write, or several separated by
+// '\n'; a line may also arrive split over writes.
+//   I|<firmware>|<label>|<position>|<signature schema>      hello, on every connect
+//   H|<b|w>|<address>|<P|R|F|C>|<score>|<best>|<rssi>|<rule>|<name>   a match, new or still heard (every 10 s)
+//   G|<b|w>|<address>                                       not heard for 60 s
+//   S|<uptime s>|<ble adv/s>|<wifi frames/s>|<tracked>      status, every 30 s
+#pragma once
+
+static const char* SPOT_SVC_UUID = "e5c0a000-7d3b-4c6e-9e1d-53706f747472";
+static const char* SPOT_CHR_UUID = "e5c0a001-7d3b-4c6e-9e1d-53706f747472";
+
+struct SpotHit {
+  char id[18] = "";          // Bluetooth or Wi-Fi address
+  char proto = 'b';          // b Bluetooth, w Wi-Fi
+  char cat = '-';            // P police, R road camera / plate reader, F fleet router, C security camera
+  uint8_t score = 0, best = 0;   // best >= 70: one signal that identifies the device on its own (an alert)
+  int8_t rssi = 0;
+  char rule[41] = "";        // what it matched ("Axon body cam (BWCDEVICE)")
+  char name[25] = "";        // what it calls itself, if anything
+  uint32_t firstMs = 0, lastMs = 0;
+};
+struct SpotState {
+  static const int MAX = 12;
+  SpotHit hits[MAX];
+  int n = 0;
+  char fw[12] = "", label[16] = "", pos[10] = "";
+  uint32_t helloMs = 0, lastMs = 0;   // last hello / last line of any kind
+  uint32_t lines = 0, bad = 0;
+  uint16_t bleRate = 0, wifiRate = 0, tracked = 0;
+};
+static SpotState gSpot;               // under gLock (Guard)
+static const uint32_t SPOT_STALE_MS = 90000;   // a hit with no update for this long is dropped (the Spotter sends G at 60 s)
+
+static bool spotSeen() { Guard gd; return gSpot.lastMs && millis() - gSpot.lastMs < 75000; }   // a Spotter is talking to us
+
+// Splits s on '|' into at most n fields (in place). Returns the number of fields.
+static int spotSplit(char* s, char** f, int n) {
+  int k = 0;
+  f[k++] = s;
+  for (char* p = s; *p && k < n; p++) if (*p == '|') { *p = 0; f[k++] = p + 1; }
+  return k;
+}
+static void spotLine(const char* line) {
+  char buf[200];
+  strlcpy(buf, line, sizeof buf);
+  char* f[10];
+  const int k = spotSplit(buf, f, 10);
+  const uint32_t now = millis();
+  Guard gd;
+  gSpot.lastMs = now; gSpot.lines++;
+  if (f[0][0] == 'I' && !f[0][1] && k >= 4) {
+    strlcpy(gSpot.fw, f[1], sizeof gSpot.fw); strlcpy(gSpot.label, f[2], sizeof gSpot.label); strlcpy(gSpot.pos, f[3], sizeof gSpot.pos);
+    gSpot.helloMs = now;
+    return;
+  }
+  if (f[0][0] == 'S' && !f[0][1] && k >= 5) { gSpot.bleRate = (uint16_t)atoi(f[2]); gSpot.wifiRate = (uint16_t)atoi(f[3]); gSpot.tracked = (uint16_t)atoi(f[4]); return; }
+  if (f[0][0] == 'G' && !f[0][1] && k >= 3) {
+    for (int i = 0; i < gSpot.n; i++) if (!strcmp(gSpot.hits[i].id, f[2])) { gSpot.hits[i] = gSpot.hits[--gSpot.n]; break; }
+    return;
+  }
+  if (f[0][0] == 'H' && !f[0][1] && k >= 9) {
+    int i = 0;
+    while (i < gSpot.n && strcmp(gSpot.hits[i].id, f[2])) i++;
+    if (i == gSpot.n) {
+      if (gSpot.n < SpotState::MAX) gSpot.n++;
+      else {                                         // full: replace the weakest, oldest hit
+        int w = 0;
+        for (int j = 1; j < gSpot.n; j++) if (gSpot.hits[j].best < gSpot.hits[w].best || (gSpot.hits[j].best == gSpot.hits[w].best && gSpot.hits[j].lastMs < gSpot.hits[w].lastMs)) w = j;
+        i = w;
+      }
+      gSpot.hits[i] = SpotHit();
+      gSpot.hits[i].firstMs = now;
+    }
+    SpotHit& h = gSpot.hits[i];
+    strlcpy(h.id, f[2], sizeof h.id);
+    h.proto = f[1][0]; h.cat = f[3][0];
+    h.score = (uint8_t)atoi(f[4]); h.best = (uint8_t)atoi(f[5]); h.rssi = (int8_t)atoi(f[6]);
+    strlcpy(h.rule, f[7], sizeof h.rule); strlcpy(h.name, f[8], sizeof h.name);
+    h.lastMs = now;
+    return;
+  }
+  gSpot.bad++;
+}
+// Bytes written by one Spotter link (conn = its connection handle): split into lines, a partial line kept for the next write.
+static void spotFeed(uint16_t conn, const uint8_t* d, size_t n) {
+  static uint16_t bufConn[2] = {0xFFFF, 0xFFFF};
+  static char buf[2][200];
+  static size_t len[2];
+  int s = bufConn[0] == conn ? 0 : bufConn[1] == conn ? 1 : -1;
+  if (s < 0) { s = bufConn[0] == 0xFFFF ? 0 : 1; bufConn[s] = conn; len[s] = 0; }
+  for (size_t i = 0; i < n; i++) {
+    const char c = (char)d[i];
+    if (c == '\n' || c == '\r') { if (len[s]) { buf[s][len[s]] = 0; spotLine(buf[s]); len[s] = 0; } continue; }
+    if (len[s] < sizeof buf[s] - 1) buf[s][len[s]++] = c;
+  }
+}
+// A copy for the UI, with hits not updated for SPOT_STALE_MS dropped, strongest first.
+static void spotSnapshot(SpotState& out) {
+  Guard gd;
+  const uint32_t now = millis();
+  for (int i = 0; i < gSpot.n;) { if (now - gSpot.hits[i].lastMs > SPOT_STALE_MS) gSpot.hits[i] = gSpot.hits[--gSpot.n]; else i++; }
+  out = gSpot;
+  for (int i = 1; i < out.n; i++) for (int j = i; j > 0 && (out.hits[j].best > out.hits[j - 1].best || (out.hits[j].best == out.hits[j - 1].best && out.hits[j].rssi > out.hits[j - 1].rssi)); j--) std::swap(out.hits[j], out.hits[j - 1]);
+}
+static const char* spotCatName(char c) {
+  return c == 'P' ? "Police" : c == 'R' ? "Road cam" : c == 'F' ? "Fleet" : c == 'C' ? "Camera" : "Device";
+}

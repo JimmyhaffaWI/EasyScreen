@@ -136,6 +136,7 @@ static int scan(Net* out, int max) {
 static bool start(const char*, const char*) { return true; }
 static void restart() {}
 }
+#include "spotter_link.h"  // what a Spotter reports (fed with sample lines for the diagnostics shot)
 #include "t4s3_ui.h"
 
 static void settle(int loops = 6) { for (int i = 0; i < loops; i++) { simMs += 60; View v = buildView(); ui::loop(v); } lv_refr_now(nullptr); }
@@ -190,6 +191,12 @@ int main(int argc, char** argv) {
   g.alerts = r8::AlertSnapshot(); ui::lastWarnMs = 0; simMs += 5000; settle();
   ui::page = ui::PG_MENU; settle(); SHOT("30_menu");
   ui::page = ui::PG_COLORS; settle(); SHOT("31_colors");
+  spotLine("I|0.1.0|Spotter|roof|25");
+  spotLine("H|b|5a:11:22:33:44:55|P|80|80|-67|Axon body cam (BWCDEVICE)|");
+  spotLine("H|w|00:30:44:12:34:56|F|60|60|-58|Cradlepoint Router|IBR900-1a2");
+  spotLine("H|b|00:1d:96:01:02:03|P|70|70|-81|WatchGuard Video camera|");
+  spotLine("S|3600|212|38|3");
+  ui::page = ui::PG_DIAG; settle(); SHOT("33_diag_spotter");
   // Menu > Software Update: the page, the Wi-Fi picker, the keyboard, the progress screen and a failed result
   ui::page = ui::PG_UPDATE; settle(); SHOT("40_update_new");
   prefs.putString("ssid", "HomeWiFi"); strcpy(ui::gWifiSsid, "HomeWiFi"); strcpy(ui::gUpMsg, "Saved. Tap Install to update."); settle(); SHOT("41_update");

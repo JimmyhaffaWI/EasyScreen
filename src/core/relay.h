@@ -28,6 +28,7 @@ static RelayChar rc[RC_COUNT] = {
 static const char* kCmdSvcUuid = "1842467c-7cbc-11e9-8f9e-2a86e4085a59";
 static const uint16_t kDevInfoUuid[4] = {0x2A24, 0x2A26, 0x2A28, 0x2A29};   // model, firmware, software, manufacturer
 static NimBLECharacteristic* gDevInfo[4];
+static NimBLECharacteristic* gSpotChr = nullptr;    // the Spotter writes its lines here (spotter_link.h)
 #if DETECTOR_V1
 static NimBLECharacteristic* gV1RelN[2];   // relay copy of the Valentine One's notify characteristics (short, long)
 static NimBLECharacteristic* gV1RelW[2];   // ... and its write characteristics; phone writes go on to the V1 (queue index 100 / 101)
@@ -62,7 +63,7 @@ int relay_gate_install(uint16_t conn_handle);
 int relay_gate_protect_cccd(uint16_t val_handle);
 }
 static const uint32_t UNAUTH_GRACE_MS = 10000;
-struct PhoneLink { bool used, auth; uint16_t h; uint32_t since, kickAt; uint8_t sub; ble_addr_t id; };
+struct PhoneLink { bool used, auth, spot; uint16_t h; uint32_t since, kickAt; uint8_t sub; ble_addr_t id; };   // spot: a Spotter, not a phone
 static PhoneLink gLinks[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
 static portMUX_TYPE gLinkMux = portMUX_INITIALIZER_UNLOCKED;
 static const int MAX_BONDS_LIST = CONFIG_BT_NIMBLE_MAX_BONDS;
@@ -124,7 +125,7 @@ static bool linkAuthorized(uint16_t h) {
   portEXIT_CRITICAL(&gLinkMux);
   return ok;
 }
-static int countAuth() { int n = 0; for (auto& l : gLinks) if (l.used && l.auth) n++; return n; }
+static int countAuth() { int n = 0; for (auto& l : gLinks) if (l.used && l.auth && !l.spot) n++; return n; }   // phones only (not a Spotter)
 // Pairing Request gate (relay_gate.c): new bonds only in pairing mode.
 static int gateAllow(uint16_t) { return pairingActive() ? 1 : 0; }
 static void gateRejected(uint16_t h) {
@@ -218,6 +219,18 @@ class SrvCb : public NimBLEServerCallbacks {
 class WriteCb : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c, ble_gap_conn_desc* d) override {
     if (!linkAuthorized(d->conn_handle)) { dlog("[relay] write from unpaired link %u dropped", d->conn_handle); return; }
+    if (c == gSpotChr) {                        // a Spotter: mark the link (it is not a phone), then its lines
+      bool first = false;
+      portENTER_CRITICAL(&gLinkMux);
+      PhoneLink* l = linkFind(d->conn_handle);
+      if (l && !l->spot) { l->spot = true; first = true; }
+      gPhone = countAuth();
+      portEXIT_CRITICAL(&gLinkMux);
+      if (first) dlog("[relay] link %u is a Spotter", d->conn_handle);
+      std::string v = c->getValue();
+      spotFeed(d->conn_handle, (const uint8_t*)v.data(), v.size());
+      return;
+    }
 #if DETECTOR_V1
     for (int k = 0; k < 2; k++) if (gV1RelW[k] && gV1RelW[k] == c) {
       std::string v = c->getValue();
@@ -474,6 +487,12 @@ static void relayInit() {
     gDevInfo[i]->setValue("Uniden");
   }
   data->start(); cmd->start(); di->start();
+  {                                               // the Spotter's service: paired (encrypted) writes only
+    NimBLEService* ss = gSrv->createService(NimBLEUUID(SPOT_SVC_UUID));
+    gSpotChr = ss->createCharacteristic(NimBLEUUID(SPOT_CHR_UUID), NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC);
+    gSpotChr->setCallbacks(&writeCb);
+    ss->start();
+  }
 #if DETECTOR_V1
   {                                               // Valentine One service for V1 apps (used while a V1 is the linked detector)
     NimBLEService* vs = gSrv->createService(NimBLEUUID(v1::UUID_SERVICE));

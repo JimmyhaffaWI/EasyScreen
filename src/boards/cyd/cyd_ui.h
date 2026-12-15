@@ -1198,6 +1198,22 @@ static void diagScreen(const View& v, const r8::DetSettings& d) {
   drawT(b, 6, y, TL_DATUM, K_WHITE, F2); y += 16;
   snprintf(b, sizeof b, "Boot #%u  up %lus  heap %uk (min %uk)", dg::rBoot, (unsigned long)(millis() / 1000), (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
   drawT(b, 6, y, TL_DATUM, K_WHITE, F2); y += 16;
+  {                                                        // the Spotter (src/spotter/), when one is paired and talking
+    SpotState sp; spotSnapshot(sp);
+    if (sp.lastMs && millis() - sp.lastMs < 75000) {
+      const bool named = sp.label[0] && strcmp(sp.label, "Spotter");
+      snprintf(b, sizeof b, "Spotter%s%s (%s): %d hit%s  BLE %u/s  Wi-Fi %u/s", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
+               sp.n, sp.n == 1 ? "" : "s", (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
+      cut(b, F2, 308);
+      drawT(b, 6, y, TL_DATUM, K_PHONE, F2); y += 16;
+      for (int i = 0; i < sp.n && i < 3; i++) {
+        const SpotHit& h = sp.hits[i];
+        snprintf(b, sizeof b, "%s%s %d %s %s", h.best >= 70 ? "! " : "  ", spotCatName(h.cat), (int)h.rssi, h.rule, h.name);
+        cut(b, F1, 308);
+        drawT(b, 6, y, TL_DATUM, h.best >= 70 ? K_WHITE : RGB(180, 180, 180), F1); y += 11;
+      }
+    }
+  }
   if (dg::wifiOn) { snprintf(b, sizeof b, "Wi-Fi R8CYD-LOG pw update123  http://192.168.4.1 (update: /update) %s", dg::staIp); drawT(b, 6, y, TL_DATUM, K_PHONE, F1); y += 12; }
   y += 2;
   const int maxLines = (238 - y) / 9;
