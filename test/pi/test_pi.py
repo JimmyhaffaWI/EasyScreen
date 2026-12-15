@@ -280,5 +280,54 @@ class DisplayLinkFake(unittest.TestCase):
         del sys.modules["bleak"]
 
 
+class AutoPair(unittest.TestCase):
+    """No display saved: the service finds one, pairs (only works in its pairing mode), saves it, then links."""
+
+    def test_auto_pair(self):
+        paired, written = [], []
+
+        class Services:
+            def get_characteristic(self, u): return object() if u == protocol.CHAR_UUID else None
+
+        class FakeClient:
+            def __init__(self, dev, timeout=0, disconnected_callback=None):
+                self.is_connected, self.services, self.mtu_size = True, Services(), 185
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            async def pair(self): paired.append(True)
+            async def write_gatt_char(self, u, data, response=True): written.append(bytes(data))
+
+        dev = types.SimpleNamespace(address="7C:D5:44:3C:C1:5E", name="R8W@Display")
+
+        class FakeScanner:
+            @staticmethod
+            async def find_device_by_filter(fn, timeout=0): return dev if fn(dev, types.SimpleNamespace(local_name=dev.name)) else None
+            @staticmethod
+            async def find_device_by_address(a, timeout=0): return dev
+
+        fake = types.ModuleType("bleak"); fake.BleakClient, fake.BleakScanner = FakeClient, FakeScanner
+        sys.modules["bleak"] = fake
+        from easyscreen_pi import display
+        tmp = tempfile.mkdtemp()
+        cfg = Config(CONF); cfg.state_path = os.path.join(tmp, "state.json"); cfg.auto_protect = False
+        h = hubmod.Hub("", None); link = display.DisplayLink(cfg, h.snapshot); h.send = link.send
+
+        async def go():
+            t = asyncio.create_task(link.run())
+            for _ in range(100):
+                await asyncio.sleep(0.02)
+                if link.up: break
+            t.cancel()
+        asyncio.run(go())
+        self.assertEqual(paired, [True]); self.assertTrue(link.up)
+        self.assertEqual(cfg.load_state()["display"], "7C:D5:44:3C:C1:5E")
+        self.assertTrue(b"".join(written).startswith(b"I|pi"))
+        del sys.modules["bleak"]
+
+    def test_defaults(self):
+        cfg = Config(None)
+        self.assertTrue(cfg.auto_pair); self.assertFalse(cfg.auto_protect)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

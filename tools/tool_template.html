@@ -243,15 +243,35 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 
 <div class="card"><h2><i>5</i> Raspberry Pi box <span class="pill" style="margin-left:6px">test</span></h2>
  <div class="mu">The Pi reads the Spotter over USB, listens with the SDR for Band 14 LTE and 700/800 MHz public-safety radio transmissions, and sends everything to the display over one Bluetooth link. The Spotter needs firmware 0.1.2 or later (step 2 flashes it). When the Pi is running, the Spotter leaves the display to it; about 15 s after the Pi stops, the Spotter links to the display directly again.</div>
- <ol class="mu" style="margin:8px 0 0 18px;padding:0">
-  <li>Write <b>Raspberry Pi OS Lite (64-bit)</b> to the microSD card with Raspberry Pi Imager. In its settings, set a user and password, your home Wi-Fi, and turn on SSH.</li>
-  <li>Start the Pi at home and log in from your computer: <code>ssh &lt;user&gt;@&lt;pi-name&gt;.local</code></li>
-  <li>Install:<br><code>sudo apt install -y git &amp;&amp; git clone -b test-branch https://github.com/JimmyhaffaWI/EasyScreen.git &amp;&amp; sudo EasyScreen/pi/install.sh</code></li>
-  <li>Plug the Spotter and the SDR into the Pi. With the display linked to the detector, open Menu &gt; <b>Pair phone</b> on it, then on the Pi:<br><code>sudo systemctl stop easyscreen-pi &amp;&amp; sudo easyscreen-pi pair &amp;&amp; sudo systemctl start easyscreen-pi</code></li>
-  <li>Check: Menu &gt; <b>Diagnostics</b> on the display shows "Pi box (roof): N hits". On the Pi, <code>journalctl -u easyscreen-pi -f</code> shows what it's doing.</li>
-  <li>Last, protect the SD card from the car cutting power: <code>sudo raspi-config nonint do_overlayfs 0 &amp;&amp; sudo reboot</code> (it becomes read-only; turn it off with <code>do_overlayfs 1</code> to change settings or update).</li>
+
+ <div class="row" style="margin-top:12px"><b>A. Put Raspberry Pi OS on the card</b></div>
+ <div class="mu">A web page can't write a whole operating system to an SD card (browsers don't allow it), so this one step uses <a href="https://www.raspberrypi.com/software/" target="_blank" rel="noopener">Raspberry Pi Imager</a>. In Imager choose <b>Raspberry Pi 3</b> → <b>Raspberry Pi OS (other)</b> → <b>Raspberry Pi OS Lite (64-bit)</b> → your card. When it offers to customise the OS, choose <b>No</b>: this page does that next. Leave the card in the computer.</div>
+
+ <div class="row" style="margin-top:12px"><b>B. Set it up for EasyScreen</b></div>
+ <div class="mu">Everything stays on this computer and goes only onto the card.</div>
+ <div class="row"><b style="width:150px">Home Wi-Fi name</b><input id="piSsid" class="grow" autocomplete="off"></div>
+ <div class="row"><b style="width:150px">Wi-Fi password</b><input id="piPsk" class="grow" type="password" autocomplete="off"><span class="mu">for the first start only (it downloads EasyScreen)</span></div>
+ <div class="row"><b style="width:150px">Country</b><select id="piCc"><option value="US" selected>United States</option><option value="CA">Canada</option><option value="GB">United Kingdom</option><option value="AU">Australia</option><option value="DE">Germany</option></select></div>
+ <div class="row"><b style="width:150px">Pi user name</b><input id="piUser" value="easyscreen" autocomplete="off"><b style="width:80px;margin-left:12px">Password</b><input id="piPass" type="password" autocomplete="new-password"><span class="mu">only to log in later, if ever</span></div>
+ <div class="row"><b style="width:150px">Box name</b><input id="piLabel" maxlength="15" placeholder="Pi box"><span class="mu">shown on the display (optional)</span></div>
+ <div class="row"><b style="width:150px">Where you drive</b><span id="piArea"><label class="radio" style="display:inline-flex;margin-right:14px"><input type="radio" name="piarea" value="any" checked> Anywhere (whole 700/800 MHz public-safety bands)</label><label class="radio" style="display:inline-flex"><input type="radio" name="piarea" value="dane"> Madison area, Dane County WI (its exact 800 MHz channels)</label></span></div>
+ <label class="radio"><input type="checkbox" id="piProtect" checked> Protect the SD card after pairing (read-only, so the car cutting power can't damage it; recommended)</label>
+ <div class="row"><button id="piWrite" class="pri">Write setup to the SD card</button><button id="piDl">Download the setup files instead</button><span class="mu" id="piMsg"></span></div>
+
+ <div class="row" style="margin-top:12px"><b>C. First start</b></div>
+ <ol class="mu" style="margin:0 0 0 18px;padding:0">
+  <li>Put the card in the Pi, plug in the Spotter and the SDR, and power it <b>at home, in Wi-Fi range</b>. The first start installs EasyScreen from GitHub: give it about 15 minutes.</li>
+  <li>In the car, with the display linked to the detector, open Menu &gt; <b>Pair phone</b> on the display. The Pi finds it and pairs by itself within about a minute.</li>
+  <li>Menu &gt; <b>Diagnostics</b> shows "Pi box (roof): N hits". With "Protect the SD card" on, the Pi restarts once right after pairing; that's normal.</li>
  </ol>
- <div class="soonbox mu" style="margin-top:10px"><b>Band 14</b> hits mean an LTE device on FirstNet's band is transmitting nearby. Ordinary AT&amp;T phones use it too, so they never alert on their own. <b>700/800 MHz public-safety radio</b> hits only mean something where your area's police radios use those bands (Milwaukee does; Wisconsin's statewide WISCOM 800 moves there from 2027; agencies still on VHF won't show). Settings and tuning: <code>pi/README.md</code> in the project.</div>
+ <details style="margin-top:10px"><summary class="mu">Setting it up by hand instead (SSH)</summary>
+ <ol class="mu" style="margin:6px 0 0 18px;padding:0">
+  <li>Customise the OS in Imager (user, Wi-Fi, SSH on), start the Pi and log in: <code>ssh &lt;user&gt;@&lt;pi-name&gt;.local</code></li>
+  <li>Install: <code>sudo apt install -y git &amp;&amp; git clone -b __PI_BRANCH__ https://github.com/JimmyhaffaWI/EasyScreen.git &amp;&amp; sudo EasyScreen/pi/install.sh</code></li>
+  <li>Pair: display in Menu &gt; Pair phone, then <code>sudo systemctl stop easyscreen-pi &amp;&amp; sudo easyscreen-pi pair &amp;&amp; sudo systemctl start easyscreen-pi</code></li>
+  <li>Protect the card: <code>sudo raspi-config nonint do_overlayfs 0 &amp;&amp; sudo reboot</code> (<code>do_overlayfs 1</code> turns it off to change settings or update). Logs: <code>journalctl -u easyscreen-pi -f</code></li>
+ </ol></details>
+ <div class="soonbox mu" style="margin-top:10px"><b>Band 14</b> hits mean an LTE device on FirstNet's band is transmitting nearby. Ordinary AT&amp;T phones use it too, so they never alert on their own. <b>700/800 MHz public-safety radio</b> hits only mean something where your area's police radios use those bands (Madison does; Wisconsin's statewide WISCOM 800 moves there from 2027; agencies still on VHF won't show). Settings and tuning: <code>pi/README.md</code> in the project.</div>
 </div>
 </div><!-- tabSpotter -->
 <div class="foot">Unofficial: not made or supported by Uniden, Radenso or any other detector maker. Use at your own risk. · EasyScreen __VERSION__</div>
@@ -701,4 +721,62 @@ $("spCopy").onclick = async () => { try { await navigator.clipboard.writeText(sp
 $("spSave").onclick = () => { const b = new Blob([spLogTxt], {type: "text/plain"}), a = document.createElement("a");
   a.href = URL.createObjectURL(b); a.download = "spotter-log-" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt"; a.click(); };
 spSetConn(false); spShowPos();
+
+// ---------- Pi box: first-boot setup (cloud-init files on the card's boot partition). Nothing leaves this computer.
+const PI_BRANCH = "__PI_BRANCH__";
+const yq = v => JSON.stringify(String(v));            // a YAML double-quoted string
+function piFiles() {
+  const ssid = $("piSsid").value, psk = $("piPsk").value, user = $("piUser").value.trim(), pass = $("piPass").value;
+  if (!ssid) throw new Error("enter your home Wi-Fi name");
+  if (psk && (psk.length < 8 || psk.length > 63)) throw new Error("a Wi-Fi password is 8 to 63 characters");
+  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error("the Pi user name: lower-case letters, digits, - or _");
+  if (pass.length < 6) throw new Error("choose a Pi password (6 or more characters)");
+  const label = $("piLabel").value.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 15).trim();
+  const dane = document.querySelector("input[name=piarea]:checked").value === "dane";
+  const conf = ["[box]", "label = " + label, "auto_protect = " + ($("piProtect").checked ? "yes" : "no"), "",
+                "[sdr]", "bands = band14_ul, ps700, " + (dane ? "dane800" : "ps800"), "", "[display]", "auto_pair = yes", ""];
+  const install = "apt-get update && apt-get install -y git && rm -rf /opt/easyscreen-src && " +
+    "git clone --depth 1 -b " + PI_BRANCH + " https://github.com/JimmyhaffaWI/EasyScreen.git /opt/easyscreen-src && " +
+    "/opt/easyscreen-src/pi/install.sh";
+  const userData = ["#cloud-config", "# EasyScreen Pi box first start (made by the EasyScreen installer page)",
+    "hostname: easyscreen-pi", "manage_etc_hosts: true", "enable_ssh: true",
+    "users:", "  - name: " + user, "    groups: sudo", "    shell: /bin/bash", "    lock_passwd: false",
+    "    plain_text_passwd: " + yq(pass), "    sudo: " + yq("ALL=(ALL) NOPASSWD:ALL"),
+    "chpasswd:", "  expire: false",
+    "write_files:", "  - path: /etc/easyscreen-pi.conf", "    permissions: \"0644\"", "    content: |",
+    ...conf.map(l => "      " + l),
+    "runcmd:", "  - [sh, -c, " + yq(install + " > /var/log/easyscreen-install.log 2>&1") + "]", ""].join("\n");
+  const ap = psk ? ["          password: " + yq(psk)] : [];
+  const net = ["network:", "  version: 2", "  wifis:", "    renderer: NetworkManager", "    wlan0:", "      dhcp4: true",
+    "      regulatory-domain: " + yq($("piCc").value), "      access-points:", "        " + yq(ssid) + ":", ...ap,
+    "      optional: true", ""].join("\n");
+  return {"user-data": userData, "network-config": net};
+}
+$("piWrite").onclick = async () => {
+  let files;
+  try { files = piFiles(); } catch (e) { $("piMsg").textContent = "Not written: " + e.message + "."; return; }
+  if (!window.showDirectoryPicker) { $("piMsg").textContent = "This browser can't write to the card directly: use Download the setup files instead."; return; }
+  try {
+    $("piMsg").textContent = "Pick the SD card's drive (named bootfs).";
+    const dir = await window.showDirectoryPicker({id: "easyscreen-bootfs", mode: "readwrite"});
+    let ok = true; try { await dir.getFileHandle("config.txt"); await dir.getFileHandle("cmdline.txt"); } catch (e) { ok = false; }
+    if (!ok) { $("piMsg").textContent = "That isn't a Raspberry Pi OS boot drive (no config.txt and cmdline.txt). Pick the drive named bootfs."; return; }
+    for (const [name, text] of Object.entries(files)) {
+      const w = await (await dir.getFileHandle(name, {create: true})).createWritable();
+      await w.write(text); await w.close();
+    }
+    $("piMsg").textContent = "Written. Eject the card safely, then go to C.";
+  } catch (e) {
+    $("piMsg").textContent = e.name === "AbortError" ? "Cancelled." :
+      "Couldn't write to that drive (" + e.message + "). Use Download the setup files instead and copy them onto the bootfs drive.";
+  }
+};
+$("piDl").onclick = () => {
+  let files;
+  try { files = piFiles(); } catch (e) { $("piMsg").textContent = "Not made: " + e.message + "."; return; }
+  for (const [name, text] of Object.entries(files)) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "application/octet-stream"})); a.download = name; a.click();
+  }
+  $("piMsg").textContent = "Downloaded user-data and network-config: copy both onto the card's bootfs drive (replace the ones there), then eject it.";
+};
 </script></body></html>

@@ -20,7 +20,23 @@ spot for add-ons: with the Pi box, the Pi uses it.
   a mag-mount cut for ~790 MHz, about 9 cm per element)
 - The display on EasyScreen 1.3.0 or later
 
-## Set it up
+## Set it up from the installer page (easiest)
+
+On the EasyScreen installer page, open the **Spotter add-on** tab, card 5 "Raspberry Pi box":
+
+1. **Write the OS with Raspberry Pi Imager.** Choose Raspberry Pi OS Lite (64-bit) and say **No** to customising it. A
+   web page can't write an operating system image to a card, so this is the only step outside the page.
+2. **Fill in the page's form** (home Wi-Fi, a Pi password, where you drive) and click **Write setup to the SD card**.
+   The page writes `user-data` and `network-config` (cloud-init files) to the card's `bootfs` drive. Or download them
+   and copy them there yourself.
+3. **First start, at home:** the Pi joins your Wi-Fi, installs EasyScreen from GitHub (about 15 min), then waits.
+4. **In the car:** open Menu › Pair phone on the display. The Pi pairs by itself (`auto_pair`). If "Protect the SD card"
+   was ticked, it then turns on the read-only mode and restarts once (`auto_protect`).
+
+If the first start goes wrong, the install log is in `/var/log/easyscreen-install.log` (log in with the user and
+password from the form: `ssh <user>@easyscreen-pi.local`).
+
+## Set it up by hand
 
 1. **SD card.** Use Raspberry Pi Imager to write **Raspberry Pi OS Lite (64-bit)**. In its settings (the gear), set a
    user name and password, your home Wi-Fi, and turn on SSH.
@@ -31,7 +47,8 @@ spot for add-ons: with the Pi box, the Pi uses it.
    git clone -b test-branch https://github.com/JimmyhaffaWI/EasyScreen.git
    sudo EasyScreen/pi/install.sh
    ```
-4. **Pair with the display (once).** Make sure the display is linked to the detector, then on it open
+4. **Pair with the display (once).** (The service also pairs by itself with the first display it finds in pairing
+   mode, `auto_pair = yes`; this command does it now and tells you how it went.) Make sure the display is linked to the detector, then on it open
    Menu › Pair phone. On the Pi:
    ```
    sudo systemctl stop easyscreen-pi && sudo easyscreen-pi pair && sudo systemctl start easyscreen-pi

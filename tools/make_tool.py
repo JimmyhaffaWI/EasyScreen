@@ -55,6 +55,13 @@ for b in BOARD_ORDER:
         themes.append('<div class="thmset" data-bd="%s" data-th="%d" hidden><div class="row"><b>How it looks</b> <span class="mu">%s</span></div>'
                       '<div class="thm"><div class="shots">%s</div></div></div>' % (b, i, t_.get("desc", ""), imgs))
 t = t.replace("__BOARD_BUTTONS__", "".join(buttons)).replace("__BOARD_INFO__", "".join(infos) + "".join(themes))
+# The Pi box's first-boot setup (Spotter tab) installs from this branch: test-branch for a test page, main once merged.
+try:
+    import subprocess
+    branch = subprocess.run(["git", "-C", ROOT, "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
+except Exception:
+    branch = ""
+t = t.replace("__PI_BRANCH__", branch if re.fullmatch(r"[\w./-]+", branch or "") and branch != "HEAD" else "main")
 t = t.replace("__FW__", json.dumps(fw)).replace("__BOARDS__", json.dumps(boards)).replace("__VERSION__", VERSION)
 os.makedirs(os.path.dirname(out), exist_ok=True)
 open(out, "w", encoding="utf-8").write(t)
