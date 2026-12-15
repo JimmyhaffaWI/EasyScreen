@@ -35,6 +35,32 @@ rule and stay with you all drive.
 - **Alerts never ride.** A squad car following you stays visible.
 - `sudo easyscreen-pi forget-rides` clears the list.
 
+## Your phone: settings and updates
+
+The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it from your phone:
+
+1. **Turn on the hotspot and start the car.** The Pi joins within about a minute of booting.
+2. **Open http://easyscreen-pi.local** on the phone. If it doesn't open, the display's Menu › Diagnostics shows the
+   address under "Pi page".
+3. **Log in with the Pi password** from the installer page. `sudo easyscreen-pi web-password` sets a new one.
+
+| Tab | What's there |
+|---|---|
+| Status | Display link, Spotter, SDR(s), area, GPS, speed source, network, SD card protection, and the hits the display is showing |
+| Settings | Box name, state and counties, GPS, dongles, SDR gain and threshold, and test or stable updates. Saved through the read-only card, then the service restarts |
+| Update | **Check for updates** compares with GitHub; **Install** updates only when you tap it |
+| Wi-Fi | Saved networks; add another (kept through the read-only card) |
+| Tools | Restart, forget devices riding in your car, pair with the display again, protect or unprotect the SD card, restart the Pi, the log (copy it to send) |
+
+**What an update does:**
+- **Pi program:** every file is downloaded and checked against its GitHub hash.
+- **Safety:** the new version must load before it replaces the running one, and the old one is kept. If the new one
+  fails to start 4 times in a row, `guard.sh` puts the old one back.
+- **Radio channels:** your state's file.
+- **Spotter firmware:** flashed over its USB cable with esptool, which erases it first, like the installer page.
+- **The read-only card:** stays protected. Each save unlocks its read-only lower layer (`/media/root-ro`) only for the
+  moment of the write (`persist.py`).
+
 ## Local radio channels (any US area)
 
 **Where they come from.** The Pi watches the frequencies police and public-safety radios *transmit* on near you, from
@@ -68,8 +94,9 @@ On the EasyScreen installer page, open the **Spotter + Pi box** tab:
 1. **Flash the Spotter**, on the tab.
 2. **Write Raspberry Pi OS Lite (64-bit) with Raspberry Pi Imager.** Say **No** to customising it. A web page can't
    write an operating system image to a card, so this is the only step outside the page.
-3. **Fill in the form** and click **Write setup to the SD card**. The form asks for your home Wi-Fi, a Pi password,
-   your state and counties, the GPS and second-dongle choices, and whether to protect the card. The page writes
+3. **Fill in the form** and click **Write setup to the SD card**. The form asks for your home Wi-Fi, your phone's
+   hotspot, a Pi password (also the phone page's), your state and counties, the GPS and second-dongle choices, and
+   whether to protect the card. The page writes
    `user-data` and `network-config` (cloud-init) to the card's `bootfs` drive, or you can download them and copy them
    there yourself.
 4. **First start, at home:** plug in the Spotter, the SDR(s) and the GPS puck if you have one. The Pi joins your Wi-Fi
@@ -126,6 +153,9 @@ and password from the form.
 ## Files
 
 - `easyscreen_pi/` is the program:
+  - `web.py`, `control.py`: the phone page
+  - `updater.py`: updates
+  - `persist.py`: saving through the read-only card
   - `hub.py`: decisions
   - `spotter.py`: USB
   - `sdr.py`: rtl_power and the burst detector
@@ -133,7 +163,7 @@ and password from the form.
   - `freqs.py`: FCC channels
   - `gps.py`
   - `display.py`: Bluetooth
-- `install.sh`, `easyscreen-pi.service`, `easyscreen-pi.conf` (every setting, with notes)
+- `install.sh`, `easyscreen-pi.service`, `guard.sh` (rollback), `easyscreen-pi.conf` (every setting, with notes)
 - `freqs/`: per-state channel files, from the monthly Action
 - Tests: `test/pi/run.sh`. No Pi needed: they use a fake Spotter, a fake rtl_power, a fake FCC file and a fake
   Bluetooth stack.

@@ -7,12 +7,14 @@
   freqs         show the local public-safety channels for the [area] settings
   freqs download [ST ...]   build channel files from the FCC's database here (needs internet: at home)
   forget-rides  forget the devices learned as riding along in your car
+  web-password  set the phone page's password
   Stop the service first for pair, sdr and spotter (sudo systemctl stop easyscreen-pi): only one program can use the
   Spotter's port, the SDR or pairing at a time.
 """
 import argparse, asyncio, logging, os, sys, time
 
-from . import VERSION, freqs as fq, sdr as sdrmod
+from . import VERSION, freqs as fq, netinfo, sdr as sdrmod, web
+from .persist import Persist
 from .config import Config
 from .hub import Hub
 from .radio import Area, SdrManager, plan
@@ -24,11 +26,15 @@ def ride_path(cfg):
     return os.path.join(d, "rides.json") if d else None
 
 
-async def cmd_run(cfg):
+async def cmd_run(cfg, conf_path):
+    from .control import App
     from .display import DisplayLink
     from .gps import Gps
     loop = asyncio.get_running_loop()
+    persist = Persist()
+    cfg.persist = persist
     hub = Hub(cfg.label, ride_path=ride_path(cfg))
+    hub.persist = persist
     link = DisplayLink(cfg, hub.snapshot, on_notify=hub.display_notify)
     hub.send = link.send
     # The Spotter is read in its own thread; its lines are handled on this loop, like everything else.
@@ -47,10 +53,27 @@ async def cmd_run(cfg):
     gps.start()
 
     async def ticker():
+        n = 0
         while True:
             await asyncio.sleep(5)
             hub.tick()
+            n += 1
+            if n % 3 == 1:                         # every 15 s: the Pi's network, for the display (its page address)
+                net = await loop.run_in_executor(None, netinfo.current)
+                hub.set_net(net["ip"], net["ssid"])
+            if n == 12:                            # a minute up: this version works (guard.sh stops watching)
+                try:
+                    os.remove("/run/easyscreen-pi.starts")
+                except OSError:
+                    pass
+                if os.path.exists("/opt/easyscreen-pi/.updated"):
+                    await loop.run_in_executor(None, persist.remove, "/opt/easyscreen-pi/.updated")
 
+    if cfg.web_port:
+        try:
+            web.serve(App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist), cfg.web_port)
+        except OSError as e:
+            logging.warning("phone page not started (port %d: %s)", cfg.web_port, e)
     logging.info("EasyScreen Pi box %s: %s", VERSION, ", ".join("%s: %d bands" % (p[0], len(p[5])) for p in plan(cfg, area.chans)) or "no SDR bands")
     await asyncio.gather(link.run(), ticker())
 
@@ -115,7 +138,7 @@ def cmd_spotter(cfg):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="easyscreen-pi", description="EasyScreen Pi box " + VERSION)
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "pair", "sdr", "spotter", "freqs", "forget-rides"])
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "pair", "sdr", "spotter", "freqs", "forget-rides", "web-password"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--config", default="/etc/easyscreen-pi.conf")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -126,7 +149,7 @@ def main(argv=None):
     cfg = Config(a.config)
     try:
         if a.command == "run":
-            asyncio.run(cmd_run(cfg))
+            asyncio.run(cmd_run(cfg, a.config))
         elif a.command == "pair":
             from .display import pair
             ok = asyncio.run(pair(cfg, Hub(cfg.label).hello_line()))
@@ -135,8 +158,21 @@ def main(argv=None):
             asyncio.run(cmd_sdr(cfg))
         elif a.command == "freqs":
             cmd_freqs(cfg, a.args)
+        elif a.command == "web-password":
+            import getpass
+            p1 = getpass.getpass("New phone page password: ")
+            if len(p1) < 6 or p1 != getpass.getpass("Again: "):
+                sys.exit("Not set: 6 or more characters, the same twice.")
+            try:
+                text = open(a.config).read()
+            except OSError:
+                text = ""
+            Persist().write(a.config, web.ini_set(text, "web", "password", web.hash_password(p1)))
+            print("Set. Restart the service to use it: sudo systemctl restart easyscreen-pi")
         elif a.command == "forget-rides":
-            Hub(ride_path=ride_path(cfg)).ride_clear()
+            h = Hub(ride_path=ride_path(cfg))
+            h.persist = Persist()
+            h.ride_clear()
             print("Forgot the devices learned as riding along.")
         else:
             cmd_spotter(cfg)

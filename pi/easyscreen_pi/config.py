@@ -54,6 +54,17 @@ DEFAULTS = {
                    "neighbour": "790-798", "min_width_khz": "25", "confirm": "1"},
     "band:ps800": {"lo": "806", "hi": "813.5", "cat": "P", "score": "60", "rule": "800 MHz public-safety radio TX",
                    "neighbour": "817-824", "min_width_khz": "25", "confirm": "1"},
+    # The phone page (web.py): http://easyscreen-pi.local . password: a PBKDF2 hash (the installer page makes it from
+    # the Pi password; `sudo easyscreen-pi web-password` sets a new one). Empty: the page can't be logged into.
+    "web": {
+        "port": "80",
+        "password": "",
+    },
+    # Updates from the phone page (never by themselves): the GitHub repository and branch.
+    "update": {
+        "repo": "JimmyhaffaWI/EasyScreen",
+        "branch": "main",
+    },
     "display": {
         "address": "",               # the display's Bluetooth address; empty: the saved one, else the first "...Display"
         "name_suffix": "Display",    # what the display's Bluetooth name ends with ("R8W@Display", "Uniden Display")
@@ -115,6 +126,11 @@ class Config:
         self.radius_km = float(g("area", "radius_km"))
         self.police_only = g("area", "police_only").lower() in ("yes", "true", "1", "on")
         self.freqs_dir = g("area", "freqs_dir")
+        self.web_port = int(g("web", "port") or "80")
+        self.web_password = g("web", "password")
+        self.repo = g("update", "repo")
+        self.branch = g("update", "branch")
+        self.persist = None                  # set by the service: saves that survive the read-only SD card
         self.display_address = g("display", "address")
         self.auto_pair = g("display", "auto_pair").lower() in ("yes", "true", "1", "on")
         self.auto_protect = g("box", "auto_protect").lower() in ("yes", "true", "1", "on")
@@ -152,6 +168,9 @@ class Config:
             return {}
 
     def save_state(self, st):
+        if self.persist:
+            self.persist.write(self.state_path, json.dumps(st))
+            return
         os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
         tmp = self.state_path + ".tmp"
         with open(tmp, "w") as f:

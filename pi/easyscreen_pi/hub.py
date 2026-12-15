@@ -70,8 +70,10 @@ class Hub:
         self.speed_t = None                            # last speed sample
         self.gps_speed_t = -1e9
         self.ride_path = ride_path
+        self.persist = None                            # set by the service: saves through the read-only SD card
         self.ride_ids = self._ride_load()
         self.status_t = clock()
+        self.net = ("", "")                            # the Pi's address and Wi-Fi name, for the display
 
     # ---- hello / status / snapshot
     def hello_line(self):
@@ -84,7 +86,13 @@ class Hub:
         return protocol.status(int(self.clock() - self.t0), ble, wifi, sum(1 for h in self.hits.values() if h.shown))
 
     def snapshot(self):
-        return [self.hello_line()] + [h.line() for h in self.hits.values() if h.shown] + [self.status_line()]
+        return ([self.hello_line()] + [h.line() for h in self.hits.values() if h.shown] + [self.status_line()] +
+                ([protocol.net(*self.net)] if any(self.net) else []))
+
+    def set_net(self, ip, ssid):
+        if (ip, ssid) != self.net:
+            self.net = (ip, ssid)
+            self.send(protocol.net(ip, ssid))
 
     # ---- motion: metres driven, from the display's speed or the GPS (GPS wins while it has a fix)
     def speed(self, mps, source="display"):
@@ -122,11 +130,14 @@ class Hub:
         self.ride_ids = (self.ride_ids + [ident])[-RIDE_MAX:]
         if self.ride_path:
             try:
+                if self.persist:
+                    self.persist.write(self.ride_path, json.dumps(self.ride_ids))
+                    return
                 tmp = self.ride_path + ".tmp"
                 with open(tmp, "w") as f:
                     json.dump(self.ride_ids, f)
                 os.replace(tmp, self.ride_path)
-            except OSError as e:
+            except Exception as e:
                 log.debug("ride list not saved: %s", e)
 
     def ride_clear(self):
@@ -135,8 +146,11 @@ class Hub:
             h.ride = False
         if self.ride_path:
             try:
-                os.remove(self.ride_path)
-            except OSError:
+                if self.persist:
+                    self.persist.remove(self.ride_path)
+                else:
+                    os.remove(self.ride_path)
+            except Exception:
                 pass
 
     # ---- a hit came in (Spotter or SDR): update, decide, tell the display

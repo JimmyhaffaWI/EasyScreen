@@ -1646,6 +1646,11 @@ static void updateDiag(const View& v) {
       snprintf(it, sizeof it, "%s%s%s (%s): %d hit%s, BLE %u/s, Wi-Fi %u/s", spotIsPi(sp) ? "Pi box" : "Spotter", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
                sp.n, sp.n == 1 ? "" : "s", (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
       packItem(b, sizeof b, ls, it, w);
+      if (sp.ip[0]) {                                        // the Pi box's phone page
+        snprintf(it, sizeof it, "Pi page: http://%s (%s)", sp.ip, sp.ssid[0] ? sp.ssid : "Wi-Fi");
+        strlcat(b, "\n", sizeof b); ls = (int)strlen(b);
+        strlcat(b, it, sizeof b);
+      }
       for (int i = 0; i < sp.n && i < 3; i++) {
         const SpotHit& h = sp.hits[i];
         snprintf(it, sizeof it, "%s%s %d %s", h.best >= 70 ? "! " : "", spotCatName(h.cat), (int)h.rssi, h.rule);

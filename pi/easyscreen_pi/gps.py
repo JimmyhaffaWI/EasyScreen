@@ -66,6 +66,7 @@ class Gps:
         self.setting, self.avoid = setting, avoid
         self.lat = self.lon = None
         self.t = 0.0
+        self.port = None                     # the puck's port while it's open
         self.stop = threading.Event()
 
     def feed(self, line):
@@ -103,6 +104,7 @@ class Gps:
                 time.sleep(10)
                 continue
             log.info("GPS puck on %s", path)
+            self.port = path
             said, buf = False, b""
             try:
                 while not self.stop.is_set():
@@ -117,6 +119,7 @@ class Gps:
                         buf = b""
             except Exception as e:
                 log.info("GPS link lost: %s", e)
+            self.port = None
             try:
                 s.close()
             except Exception:

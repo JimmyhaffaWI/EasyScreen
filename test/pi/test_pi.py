@@ -491,6 +491,223 @@ class GpsTest(unittest.TestCase):
         self.assertEqual(len(got), 1)
 
 
+class PersistTest(unittest.TestCase):
+    """Writes land in the running system and, with the overlay on, in the read-only lower layer too."""
+
+    def test_write_replace_restore(self):
+        from easyscreen_pi.persist import Persist
+        root = tempfile.mkdtemp(); lower = tempfile.mkdtemp()
+        calls = []
+        p = Persist(lower=lower, active=True, remount=lambda l, rw: calls.append(rw))
+        f = os.path.join(root, "etc", "x.conf")
+        p.write(f, "a = 1\n")
+        self.assertEqual(open(f).read(), "a = 1\n"); self.assertEqual(open(lower + f).read(), "a = 1\n")
+        self.assertEqual(calls, [True, False])                                   # rw only for the moment of the write
+        app = os.path.join(root, "opt", "app")
+        os.makedirs(app); open(os.path.join(app, "v"), "w").write("1")
+        os.makedirs(lower + app); open(os.path.join(lower + app, "v"), "w").write("1")
+        new = tempfile.mkdtemp(); open(os.path.join(new, "v"), "w").write("2")
+        p.replace_dir(new, app)
+        for r in ("", lower):
+            self.assertEqual(open(os.path.join(r + app, "v")).read(), "2")
+            self.assertEqual(open(os.path.join(r + app + ".prev", "v")).read(), "1")
+        self.assertTrue(p.restore_prev(app))
+        for r in ("", lower):
+            self.assertEqual(open(os.path.join(r + app, "v")).read(), "1")
+        p.remove(f); self.assertFalse(os.path.exists(f) or os.path.exists(lower + f))
+        off = Persist(lower=lower, active=False, remount=lambda l, rw: calls.append("never"))
+        off.write(f, "b"); self.assertNotIn("never", calls)
+
+    def test_guard_rolls_back(self):
+        import subprocess
+        d = tempfile.mkdtemp(); starts = os.path.join(d, "starts")
+        os.makedirs(os.path.join(d, "easyscreen_pi")); open(os.path.join(d, "easyscreen_pi", "v"), "w").write("new")
+        os.makedirs(os.path.join(d, "easyscreen_pi.prev")); open(os.path.join(d, "easyscreen_pi.prev", "v"), "w").write("old")
+        open(os.path.join(d, ".updated"), "w").write("1")
+        env = dict(os.environ, ES_DIR=d, ES_STARTS=starts)
+        for _ in range(3):
+            subprocess.run(["sh", os.path.join(ROOT, "pi", "guard.sh")], env=env, check=True)
+        self.assertEqual(open(os.path.join(d, "easyscreen_pi", "v")).read(), "new")     # 3 starts: still waiting
+        subprocess.run(["sh", os.path.join(ROOT, "pi", "guard.sh")], env=env, check=True, capture_output=True)
+        self.assertEqual(open(os.path.join(d, "easyscreen_pi", "v")).read(), "old")     # 4th: the old one back
+        self.assertFalse(os.path.exists(os.path.join(d, ".updated")))
+
+
+class WebTest(unittest.TestCase):
+    def test_password_and_ini(self):
+        from easyscreen_pi import web
+        h = web.hash_password("hunter22", iters=1000)
+        self.assertTrue(web.check_password("hunter22", h)); self.assertFalse(web.check_password("nope", h))
+        self.assertFalse(web.check_password("x", "garbage"))
+        t = "# top\n[box]\n# a note\nlabel = \n\n[sdr]\ngain = 40\n"
+        t = web.ini_set(t, "box", "label", "Durango")
+        t = web.ini_set(t, "sdr", "dongles", "2")
+        t = web.ini_set(t, "area", "state", "WI")
+        self.assertIn("# a note\nlabel = Durango", t); self.assertIn("gain = 40\ndongles = 2", t); self.assertIn("[area]\nstate = WI", t)
+        self.assertEqual(web.validate({"area.state": "wi", "sdr.dongles": "2", "box.label": "Dur|ango"}),
+                         {("area", "state"): "WI", ("sdr", "dongles"): "2", ("box", "label"): "Durango"})
+        for bad in ({"area.state": "XX"}, {"sdr.dongles": "3"}, {"sdr.threshold_db": "99"}, {"sdr.gain": "lots"}):
+            self.assertRaises(ValueError, web.validate, bad)
+
+    def test_server(self):
+        """The real HTTP server with a stand-in App: login, status, settings, a POST without the X-ES header."""
+        import http.client, http.cookies
+        from easyscreen_pi import web
+
+        class FakeApp:
+            sessions = {}
+            cfg = types.SimpleNamespace(web_password=web.hash_password("hunter22", iters=1000))
+            job = {"kind": "", "running": False, "lines": []}
+            saved = []
+            def login_note(self): return ""
+            def status(self): return {"version": "x", "hits": []}
+            def settings(self): return {"fields": []}
+            def save_settings(self, f): self.saved.append(f); return {"message": "ok"}
+            def journal(self): return "log"
+            def wifi_list(self): return []
+            def action(self, do): return {"message": do}
+        app = FakeApp()
+        srv = web.serve(app, 0)
+        port = srv.server_address[1]
+        try:
+            def req(method, path, body=None, headers=None):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request(method, path, body, headers or {})
+                r = c.getresponse(); data = r.read(); c.close()
+                return r, data
+            r, d = req("GET", "/"); self.assertIn(b"Pi password", d)
+            r, d = req("GET", "/api/status"); self.assertEqual(r.status, 401)
+            r, d = req("POST", "/login", "password=wrong", {"Content-Type": "application/x-www-form-urlencoded"})
+            self.assertIn(b"Wrong password", d)
+            r, d = req("POST", "/login", "password=hunter22", {"Content-Type": "application/x-www-form-urlencoded"})
+            self.assertEqual(r.status, 303)
+            ck = r.getheader("Set-Cookie"); self.assertIn("HttpOnly", ck); self.assertIn("SameSite=Strict", ck)
+            cookie = ck.split(";")[0]
+            r, d = req("GET", "/api/status", headers={"Cookie": cookie}); self.assertEqual(json.loads(d)["version"], "x")
+            r, d = req("GET", "/", headers={"Cookie": cookie}); self.assertIn(b"Check for updates", d)
+            r, d = req("POST", "/api/settings", json.dumps({"box.label": "A"}), {"Cookie": cookie, "Content-Type": "application/json"})
+            self.assertEqual(r.status, 401)                                      # no X-ES: not from the page
+            r, d = req("POST", "/api/settings", json.dumps({"box.label": "A"}),
+                       {"Cookie": cookie, "Content-Type": "application/json", "X-ES": "1"})
+            self.assertEqual(r.status, 200); self.assertEqual(app.saved, [{"box.label": "A"}])
+        finally:
+            srv.shutdown()
+
+
+class UpdaterTest(unittest.TestCase):
+    """Check and install against a stand-in GitHub (tree + raw files)."""
+
+    def setUp(self):
+        from easyscreen_pi import updater
+        self.up = updater
+        self.files = {
+            "pi/easyscreen_pi/__init__.py": open(os.path.join(ROOT, "pi/easyscreen_pi/__init__.py"), "rb").read().replace(b'VERSION = "', b'VERSION = "9.'),
+            "src/spotter/spotter_main.cpp": b'#define SPOTTER_FW "0.3.0"\n',
+            "spotter/dist/spotter_esp32-full-0x0.bin": b"\xe9" + b"\x00" * 100,
+            "pi/freqs/WI.json.gz": b"gzdata", "pi/freqs/index.json": b"{}", "pi/guard.sh": b"#!/bin/sh\nexit 0\n",
+            "README.md": b"x",
+        }
+        for f in os.listdir(os.path.join(ROOT, "pi/easyscreen_pi")):            # the rest of the program, as is
+            if f.endswith(".py") and f != "__init__.py":
+                self.files["pi/easyscreen_pi/" + f] = open(os.path.join(ROOT, "pi/easyscreen_pi", f), "rb").read()
+        files = self.files
+
+        def fetch(url, timeout=60):
+            if "/git/trees/" in url:
+                return json.dumps({"tree": [{"path": p, "type": "blob", "sha": updater.git_sha(d)} for p, d in files.items()]}).encode()
+            path = url.split("/test-branch/", 1)[1]
+            return files[path]
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = Config(CONF); self.cfg.branch = "test-branch"; self.cfg.area_state = "WI"
+        self.cfg.freqs_dir = os.path.join(self.tmp, "freqs")
+        from easyscreen_pi.persist import Persist
+        self.app_dir = os.path.join(self.tmp, "app")
+        self.u = updater.Updater(self.cfg, Persist(active=False), app_dir=self.app_dir, fetch=fetch)
+
+    def test_check_and_install(self):
+        r = self.u.check("0.2.0")
+        self.assertTrue(r["pi"]["update"]); self.assertTrue(r["pi"]["new"].startswith("9."))
+        self.assertTrue(r["channels"]["update"]); self.assertTrue(r["spotter"]["update"]); self.assertEqual(r["spotter"]["new"], "0.3.0")
+        self.assertFalse(self.u.check("0.3.0")["spotter"]["update"])
+        self.up.EXTRA = {"pi/guard.sh": (os.path.join(self.app_dir, "guard.sh"), 0o755)}
+        n = self.u.install_pi()
+        self.assertGreater(n, 5)
+        self.assertIn(b'VERSION = "9.', open(os.path.join(self.app_dir, "easyscreen_pi", "__init__.py"), "rb").read())
+        self.assertTrue(os.path.exists(os.path.join(self.app_dir, ".updated")))
+        self.assertTrue(os.access(os.path.join(self.app_dir, "guard.sh"), os.X_OK))
+        self.assertEqual(self.u.install_channels(), 2)
+        self.assertEqual(open(os.path.join(self.cfg.freqs_dir, "WI.json.gz"), "rb").read(), b"gzdata")
+        self.assertFalse(self.u.check("0.3.0")["channels"]["update"])                 # now current
+        img = self.u.spotter_image(); self.assertEqual(open(img, "rb").read()[:1], b"\xe9"); os.remove(img)
+
+    def test_bad_download_and_broken_program(self):
+        self.u.check("0.2.0")
+        self.files["pi/freqs/WI.json.gz"] = b"tampered"
+        self.assertRaises(IOError, self.u.install_channels)
+        self.files["pi/easyscreen_pi/hub.py"] = b"this is not python("
+        self.u.check("0.2.0")
+        self.assertRaises(IOError, self.u.install_pi)                                 # never replaces a version that won't load
+        self.assertFalse(os.path.exists(os.path.join(self.app_dir, "easyscreen_pi")))
+
+
+class ControlTest(unittest.TestCase):
+    """App (control.py): status from the running service, settings saved, Wi-Fi added, an update job with a Spotter flash."""
+
+    def test_app(self):
+        from easyscreen_pi import control
+        from easyscreen_pi.persist import Persist
+        tmp = tempfile.mkdtemp()
+        conf = os.path.join(tmp, "easyscreen-pi.conf"); open(conf, "w").write(open(CONF).read())
+        cfg = Config(conf); cfg.state_path = os.path.join(tmp, "state.json")
+        ran, later = [], []
+
+        def run(cmd, **kw):
+            ran.append(cmd)
+            if cmd[:2] == ["nmcli", "-t"]:
+                return types.SimpleNamespace(returncode=0, stdout="Home:802-11-wireless:wlan0\nJimmy\\:s iPhone:802-11-wireless:\nlo:loopback:lo\n", stderr="")
+            return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        reader = types.SimpleNamespace(path="/dev/ttyUSB0", pause=lambda: "/dev/ttyUSB0", resume=lambda: None)
+        flashed = []
+
+        class FakeUp:
+            def check(self, fw): return {"pi": {"update": False}, "fw": fw}
+            def spotter_image(self):
+                f = os.path.join(tmp, "img.bin"); open(f, "wb").write(b"x"); return f
+            def install_pi(self): return 0
+            def install_channels(self): return 0
+
+        async def go():
+            loop = asyncio.get_running_loop()
+            hub = hubmod.Hub("", lambda l: None)
+            hub.spotter_line("I|0.2.0|Spotter|roof|25")
+            hub.spotter_line("H|b|00:25:df:01:02:03|P|80|80|-40|Axon body cam (BWCDEVICE)|BWCDEVICE")
+            link = types.SimpleNamespace(up=True)
+            sdrs = types.SimpleNamespace(tasks={}, apply=lambda c: None)
+            area = types.SimpleNamespace(where="Dane WI", manual=lambda: {})
+            app = control.App(cfg, conf, loop, hub, area, sdrs, link, reader, None, Persist(active=False), FakeUp(), run)
+            app.later = lambda secs, cmd: later.append(cmd)
+            control.flash_spotter = lambda port, img, say: flashed.append(port)
+            st = await loop.run_in_executor(None, app.status)
+            self.assertTrue(st["spotter"]["up"]); self.assertEqual(st["hits"][0]["rule"], "Axon body cam (BWCDEVICE)")
+            self.assertEqual(st["gps"], "no GPS puck"); self.assertTrue(st["display"]["up"])
+            r = await loop.run_in_executor(None, app.save_settings, {"area.state": "WI", "area.counties": "Dane", "sdr.dongles": "2"})
+            text = open(conf).read()
+            self.assertIn("state = WI", text); self.assertIn("counties = Dane", text); self.assertIn("dongles = 2", text)
+            self.assertIn("# Local police and public-safety radio channels", text)               # comments kept
+            self.assertEqual(later[-1], ["systemctl", "restart", "easyscreen-pi"])
+            nets = await loop.run_in_executor(None, app.wifi_list)
+            self.assertEqual(nets, [{"name": "Home", "active": True}, {"name": "Jimmy:s iPhone", "active": False}])
+            self.assertRaises(ValueError, app.wifi_add, "x", "short")
+            app.start_job("install", ["spotter"])
+            for _ in range(50):
+                await asyncio.sleep(0.02)
+                if not app.job["running"]: break
+            self.assertEqual(flashed, ["/dev/ttyUSB0"]); self.assertEqual(app.job["error"], "")
+            self.assertRaises(ValueError, app.action, "nonsense")
+            self.assertIn("Pair phone", app.action("repair")["message"])
+        asyncio.run(go())
+
+
 class AutoPair(unittest.TestCase):
     """No display saved: the service finds one, pairs (only works in its pairing mode), saves it, then links."""
 

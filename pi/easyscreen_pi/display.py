@@ -179,6 +179,8 @@ async def pair_with(cfg, dev, hello_line, quiet=False):
     st = cfg.load_state()
     st["display"] = dev.address
     cfg.save_state(st)
+    if cfg.persist:                                   # BlueZ's side of the pairing, onto the read-only card too
+        cfg.persist.sync_dir("/var/lib/bluetooth")
     return True
 
 

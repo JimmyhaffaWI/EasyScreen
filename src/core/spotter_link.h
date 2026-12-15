@@ -33,6 +33,7 @@ struct SpotState {
   uint32_t helloMs = 0, lastMs = 0;   // last hello / last line of any kind
   uint32_t lines = 0, bad = 0;
   uint16_t bleRate = 0, wifiRate = 0, tracked = 0;
+  char ip[16] = "", ssid[33] = "";    // the Pi box's network: its phone page is http://<ip>
 };
 // On the heap, made when a Spotter first talks (1.3 KB of static RAM the CYD doesn't have to spare); under gLock (Guard)
 static SpotState* gSpotP = nullptr;
@@ -63,6 +64,7 @@ static void spotLine(const char* line) {
     gSpot.helloMs = now;
     return;
   }
+  if (f[0][0] == 'N' && !f[0][1] && k >= 3) { strlcpy(gSpot.ip, f[1], sizeof gSpot.ip); strlcpy(gSpot.ssid, f[2], sizeof gSpot.ssid); return; }
   if (f[0][0] == 'S' && !f[0][1] && k >= 5) { gSpot.bleRate = (uint16_t)atoi(f[2]); gSpot.wifiRate = (uint16_t)atoi(f[3]); gSpot.tracked = (uint16_t)atoi(f[4]); return; }
   if (f[0][0] == 'G' && !f[0][1] && k >= 3) {
     for (int i = 0; i < gSpot.n; i++) if (!strcmp(gSpot.hits[i].id, f[2])) { gSpot.hits[i] = gSpot.hits[--gSpot.n]; break; }
