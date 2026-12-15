@@ -165,7 +165,8 @@ static void scCorner(const char* s, uint16_t col, const ScCol& p) {   // MUTED /
 // Bottom of the panel. Idle: the sensitivity mode (or pairing) and the phone. Alert: one button, LOCK OUT / UNLOCK where the
 // detector can lock out this alert, else MUTE / UNMUTE. Also owns the touch areas.
 static void scBottom(bool alert, const char* btn, uint8_t btnAct, const char* word, bool phone, const ScCol& p) {
-  char key[48]; snprintf(key, sizeof key, "%d|%s|%d|%s|%d|%d", (int)alert, btn, (int)btnAct, word, (int)phone, (int)gAlertBtns);
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);
+  char key[64]; snprintf(key, sizeof key, "%d|%s|%d|%s|%d|%d|%s", (int)alert, btn, (int)btnAct, word, (int)phone, (int)gAlertBtns, pm);
   if (!chg(7, key)) return;
   tft.fillRect(246, 216, 74, 24, p.bg);
   hitClear();
@@ -180,8 +181,16 @@ static void scBottom(bool alert, const char* btn, uint8_t btnAct, const char* wo
     hitAdd(240, 208, 80, 32, btnAct);
     return;
   }
-  textBox(246, 220, 48, 16, word, p.mid, SC_SM, 2, ML_DATUM, p.bg);
-  textBox(294, 220, 24, 16, "PH", phone ? p.hi : p.grid, SC_TINY, 1, MR_DATUM, p.bg);
+  if (!pm[0]) {
+    textBox(246, 220, 48, 16, word, p.mid, SC_SM, 2, ML_DATUM, p.bg);
+    textBox(294, 220, 24, 16, "PH", phone ? p.hi : p.grid, SC_TINY, 1, MR_DATUM, p.bg);
+    return;
+  }
+  // the Pi box is linked too: "PH+PI" (or "+PI 2", "+PI !"), the sensitivity word gets less room
+  char ph[12]; snprintf(ph, sizeof ph, "%s%s", phone ? "PH" : "", pm);
+  for (char* c = ph; *c; c++) if (*c == ' ') memmove(c, c + 1, strlen(c));      // "PH+PI2": no room for spaces
+  textBox(246, 220, 30, 16, word, p.mid, SC_TINY, 1, ML_DATUM, p.bg);
+  textBox(276, 220, 42, 16, ph, gPv.link == 2 ? K_RED : RGB(143, 182, 255), SC_TINY, 1, MR_DATUM, p.bg);
 }
 // Base + blips: repaints the whole face when the blips or the laser rim change.
 static void scScope(const ScCol& p, bool laser) {
@@ -265,6 +274,10 @@ static void scopeAlert(const View& v, const Snap& s) {
     const r8::Alert& o = s.alerts.alerts[i];
     scAddBlip(o.dir, o.strength, tone(scBandCol(r8::bandGroup(o.band)), o), false);
   }
+  if (gPv.on && gScNb < 7) {                                   // a Pi box alert too: a blue blip on the left (no direction)
+    const int st = gPv.str < 1 ? 1 : gPv.str > 8 ? 8 : gPv.str; int x, y; scPt(270, 16 + (8 - st) * 11, x, y);
+    gScBl[gScNb++] = {(int16_t)x, (int16_t)y, (uint16_t)(gPv.kind == 'C' ? RGB(176, 102, 255) : RGB(47, 123, 255)), false};
+  }
   scAddBlip(a.dir, a.strength, c, true);
   scScope(p, bg == r8::BG_LASER && !lockedOut);
 
@@ -293,7 +306,9 @@ static void scopeAlert(const View& v, const Snap& s) {
     if (o.hasFreq) snprintf(ex, sizeof ex, "+%s %.3f", ob.c_str(), o.freqGhz); else snprintf(ex, sizeof ex, "+1 %s", ob.c_str());
   } else if (n > 2) snprintf(ex, sizeof ex, "+%d MORE", n - 1);
   else if (bg == r8::BG_LASER && d.laserGunId && a.laserId > 0 && a.laserId < 20) strlcpy(ex, guns[a.laserId], sizeof ex);
-  scText(8, 201, 14, ex, p.mid, SC_TINY, 1, p);
+  const bool piLine = !ex[0] && gPv.on;                         // a Pi box alert too: under the bars, in blue
+  if (piLine) snprintf(ex, sizeof ex, "+%s", piKindWord(gPv.kind));
+  scText(8, 201, 14, ex, piLine ? RGB(143, 182, 255) : p.mid, SC_TINY, 1, p);
 
   bool isMuted = muteObserve(a, false);
   if (gMutePend >= 0) {

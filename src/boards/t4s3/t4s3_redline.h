@@ -100,6 +100,8 @@ static void rlStatusRow(const View& v, uint32_t acc) {
   if (pair) { int s = pairingSecsLeft(); snprintf(pt, sizeof pt, "Pair %d:%02d", s / 60, s % 60); pc = RED; }
   else if (ph) { strcpy(pt, "Phone"); pc = RED; }
   else { strcpy(pt, "No phone"); pc = DIM; }
+  char pm[12]; piMarkText(gPv, pm, sizeof pm, v.mode == M_ALERT || v.mode == M_CAM);   // "+PI"; "+POLICE" under an alert
+  if (pm[0]) { strlcat(pt, " ", sizeof pt); strlcat(pt, pm, sizeof pt); }
   char key[80]; snprintf(key, sizeof key, "%s|%s|%d|%d", t, pt, (int)(v.connected || shot), (int)v.linkOn);
   if (gxChg(0, key)) {
     const int fx = RG.pts[0][2] - 6, rx = RG.pts[0][4] + 6;          // keep clear of the front arrow

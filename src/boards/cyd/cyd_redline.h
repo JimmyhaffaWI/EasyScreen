@@ -62,14 +62,17 @@ static void rlStatusRow(const View& v, uint16_t acc) {
   if (pair) { int s = pairingSecsLeft(); snprintf(pt, sizeof pt, "Pair %d:%02d", s / 60, s % 60); pc = RED; }
   else if (ph) { strcpy(pt, "Phone"); pc = RED; }
   else { strcpy(pt, "No phone"); pc = DIM; }
-  char key[80]; snprintf(key, sizeof key, "%s|%s|%d|%d", t, pt, (int)(v.connected || shot), (int)v.linkOn);
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);                         // "+PI" after Phone: the Pi box is linked too
+  char key[96]; snprintf(key, sizeof key, "%s|%s|%d|%d|%s|%u", t, pt, (int)(v.connected || shot), (int)v.linkOn, pm, (unsigned)piMarkCol());
   if (chg(0, key)) {
     tft.fillRect(0, 0, 132, 29, K_BLACK);
     tft.fillCircle(9, 14, 5, (v.connected || shot) ? RED : (v.linkOn ? DIM : RGB(90, 90, 90)));
     char tt[24]; strlcpy(tt, t, sizeof tt); cut(tt, FB9, 110);
     drawT(tt, 20, 14, ML_DATUM, (v.connected || shot) ? RED : DIM, FB9);
     tft.fillRect(188, 0, RL_MBX - 188 - 2, 29, K_BLACK);
-    drawT(pt, RL_MBX - 6, 14, MR_DATUM, pc, FB9);
+    const int pmW = pm[0] ? tw(pm, F2) + 4 : 0;
+    if (pm[0]) drawT(pm, RL_MBX - 6, 14, MR_DATUM, piMarkCol(), F2);
+    drawT(pt, RL_MBX - 6 - pmW, 14, MR_DATUM, pc, FB9);
   }
   char mk[24]; snprintf(mk, sizeof mk, "mb%u", (unsigned)acc);
   if (chg(9, mk)) { tile(RL_MBX, RL_MBY, RL_MBW, RL_MBH, dim565(acc, 75), false, 2); menuIcon(RL_MBX, RL_MBY, RL_MBW, RL_MBH, K_WHITE); }
@@ -276,8 +279,10 @@ static void redlineAlert(const View& v, const Snap& s) {
   const char* mn = muteName(a.muteVal);
   if (mn[0]) { if (st[0]) strlcat(st, "  -  ", sizeof st); strlcat(st, mn, sizeof st); }
   if (v.extraAlerts > 0) { char t[16]; snprintf(t, sizeof t, "%s+%d more", st[0] ? "   " : "", v.extraAlerts); strlcat(st, t, sizeof st); }
+  const bool piLine = !st[0] && gPv.on;                                  // a Pi box alert too: on the status line, in its colour
+  if (piLine) snprintf(st, sizeof st, "+ %s  %s", piKindWord(gPv.kind), gPv.tag);
   snprintf(key, sizeof key, "%s|%d", st, (int)lockedOut);
-  if (chg(8, key)) rlStatus(st, lockedOut ? K_LOCK : K_GREY);
+  if (chg(8, key)) rlStatus(st, piLine ? piLight(gPv.kind) : lockedOut ? K_LOCK : K_GREY);
 
   bool isMuted = muteObserve(a, false);
   if (gMutePend >= 0) {

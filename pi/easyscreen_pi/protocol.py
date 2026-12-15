@@ -28,9 +28,43 @@ def hello(fw, label, pos, schema):
     return "I|%s|%s|%s|%s" % (clean(fw, 11), clean(label, 15), clean(pos, 9), clean(schema, 4))
 
 
-def hit(proto, ident, cat, score, best, rssi, rule, name=""):
+def hit(proto, ident, cat, score, best, rssi, rule, name="", tag=""):
+    """tag: what the display shows for an alert, like a laser gun's name ("Body cam", "Router + Ka"); at most 14 chars."""
     rssi = max(-127, min(0, int(rssi)))
-    return "H|%s|%s|%s|%d|%d|%d|%s|%s" % (proto, clean(ident, 17), cat, int(score), int(best), rssi, clean(rule, 40), clean(name, 24))
+    line = "H|%s|%s|%s|%d|%d|%d|%s|%s" % (proto, clean(ident, 17), cat, int(score), int(best), rssi, clean(rule, 40), clean(name, 24))
+    return line + "|" + clean(tag, 14) if tag else line
+
+
+# The display's short name for a hit (tag_for): the first rule-text match wins.
+TAG_WORDS = [
+    (("learned",), "Learned"),
+    (("body cam", "body 2", "body 3", "body 4", "bwc", "bodyworn", "vievu", "wolfcom", "reveal media", "firstvu"), "Body cam"),
+    (("taser",), "Taser"),
+    (("signal trigger",), "Axon Signal"),
+    (("flock",), "Flock cam"),
+    (("plate", "alpr", "elsag", "genetec", "perceptics", "neology"), "Plate cam"),
+    (("traffic enforcement", "gatso", "redflex", "jenoptik", "sensys"), "Traffic cam"),
+    (("radar",), "Police radar"),
+    (("watchguard", "mobile-vision", "digital ally", "pro-vision"), "In-car cam"),
+    (("lightbar", "siren"), "Lightbar"),
+    (("dock",), "Car dock"),
+    (("router", "hotspot"), "Router"),
+    (("band 14", "firstnet"), "Band 14"),
+    (("radio",), "Radio"),
+    (("axon",), "Axon gear"),
+    (("camera",), "Camera"),
+]
+CAT_TAG = {"P": "Police gear", "R": "Plate cam", "F": "Router", "C": "Camera", "L": "Band 14", "E": "PS radio"}
+
+
+def tag_for(cat, rule, name=""):
+    low = ("%s %s" % (rule, name)).lower()
+    if cat == "E":
+        return "PS radio"
+    for words, tag in TAG_WORDS:
+        if any(w in low for w in words):
+            return tag
+    return CAT_TAG.get(cat, "Device")
 
 
 def gone(proto, ident):

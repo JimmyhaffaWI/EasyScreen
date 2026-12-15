@@ -44,11 +44,22 @@ COMBO_KEY = ("r", "combo")
 STRONG_KINDS = {"gear", "radio", "radarS"}
 KIND_LABEL = {"router": "router", "gear": "gear", "lte": "B14", "radio": "radio", "psradio": "PS radio",   # display: 24 chars
               "radarS": "Ka/laser", "radarW": "K"}
+# A combination's tag on the display ("Radio + gear", "Router + Ka"): its two most telling parts, in this order
+TAG_ORDER = ["radio", "gear", "router", "psradio", "lte", "radarS", "radarW"]
+TAG_FIRST = {"radio": "Radio", "gear": "Gear", "router": "Router", "psradio": "PS radio", "lte": "B14", "radarS": "Ka", "radarW": "K"}
+TAG_NEXT = {"radio": "radio", "gear": "gear", "router": "router", "psradio": "PS", "lte": "B14", "radarS": "Ka", "radarW": "K"}
+
+
+def combo_tag(kinds):
+    ks = [k for k in TAG_ORDER if k in kinds][:2]
+    if not ks:
+        return "Police"
+    return TAG_FIRST[ks[0]] + (" + " + TAG_NEXT[ks[1]] if len(ks) > 1 else "")
 
 
 class Hit:
     __slots__ = ("proto", "id", "cat", "score", "best", "rssi", "rule", "name", "first", "last", "run_odo", "rssi_avg",
-                 "ride", "shown", "sent", "sent_rssi", "ignored", "station", "hist", "logged")
+                 "ride", "shown", "sent", "sent_rssi", "ignored", "station", "hist", "logged", "tag", "keys", "locked")
 
     def __init__(self, proto, ident, now, odo):
         self.proto, self.id = proto, ident
@@ -59,10 +70,14 @@ class Hit:
         self.station = None
         self.sent, self.sent_rssi = 0.0, -127
         self.hist = deque(maxlen=40)                   # (time, rssi, odometer)
+        self.tag = ""                                  # the display's short name (protocol.tag_for / combo_tag)
+        self.keys = []                                 # its learning feature keys (eventlog.features), for a lock-out
+        self.locked = False                            # locked out on the display: not shown again this drive
 
     def line(self):
         best = min(self.best, protocol.ALERT_BEST - 1) if self.station else self.best    # at a police station: no alert
-        return protocol.hit(self.proto, self.id, self.cat, self.score, best, self.rssi, self.rule, self.name)
+        tag = self.tag or protocol.tag_for(self.cat, self.rule, self.name)
+        return protocol.hit(self.proto, self.id, self.cat, self.score, best, self.rssi, self.rule, self.name, tag)
 
     def kind(self):
         """What this hit is evidence of, for combinations (None: doesn't count)."""
@@ -184,6 +199,23 @@ class Hub:
                 self.speed(mph * 0.44704 if mph >= 0 else None)
             elif len(f) >= 2 and f[0] == "A":
                 self._det_alerts(f[2] if len(f) > 2 else "")
+            elif len(f) >= 4 and f[0] == "M" and f[1] == "N":
+                self.lockout(f[2], f[3])
+
+    def lockout(self, proto, ident):
+        """LOCK OUT on a Pi alert on the display: hide it for this drive and count it as "not police" (its own
+        features only; an id: key auto-ignores after two such marks, see eventlog)."""
+        h = self.hits.get((proto, ident))
+        if h is None:
+            return 0
+        h.locked = True
+        self._publish(h)
+        n = 0
+        if self.events and h.keys:
+            n = len(self.events.mark_keys(False, h.keys, self.position(), descs=self.descs))
+        self._log("lockout", h.cat, key="%s %s" % (proto, ident), label=h.rule, score=h.best, rssi=h.rssi, info={"keys": n})
+        log.info("locked out on the display: %s %s (%s), %d features marked not police", proto, ident, h.rule, n)
+        return n
 
     # ---- your detector's alerts
     def _det_alerts(self, body):
@@ -254,7 +286,7 @@ class Hub:
         return len(keys)
 
     # ---- a hit came in (Spotter or SDR): update, decide, tell the display
-    def _update(self, proto, ident, cat, score, best, rssi, rule, name, ignored=False):
+    def _update(self, proto, ident, cat, score, best, rssi, rule, name, ignored=False, keys=None):
         now = self.clock()
         key = (proto, ident)
         h = self.hits.get(key)
@@ -271,6 +303,8 @@ class Hub:
             h.hist.clear()
         h.cat, h.score, h.best, h.rssi, h.rule, h.name, h.last = cat, score, best, rssi, rule, name, now
         h.ignored = ignored
+        if keys:
+            h.keys = list(keys)
         h.hist.append((now, rssi, self.odo))
         h.rssi_avg = rssi if h.rssi_avg is None else (3 * h.rssi_avg + rssi) / 4
         if h.best >= protocol.ALERT_BEST and not h.ignored:
@@ -284,7 +318,7 @@ class Hub:
 
     def _publish(self, h, force=False):
         now = self.clock()
-        show = not h.ride and not h.ignored and h.score >= SHOW_MIN
+        show = not h.ride and not h.ignored and not h.locked and h.score >= SHOW_MIN
         if show:
             if not h.shown or force or now - h.sent >= 10 or h.rssi - h.sent_rssi >= 6:
                 h.shown, h.sent, h.sent_rssi = True, now, h.rssi
@@ -336,6 +370,8 @@ class Hub:
             log.info("combination: %s (%d) %s", rule, best_score, name)
         changed = (cur.score, cur.name) != (best_score, name)
         cur.cat, cur.score, cur.best, cur.rule, cur.name, cur.last = "P", best_score, best_score, rule, name, now
+        cur.tag = combo_tag(kinds)
+        cur.keys = sorted({k for b in best_set for k in getattr(b, "keys", ())})
         cur.rssi = max(b.rssi for b in best_set)
         self._publish(cur, force=changed)
         if best_score > self.combo_score_logged:
@@ -374,8 +410,8 @@ class Hub:
                 score, best, rssi = int(f[4]), int(f[5]), int(f[6])
             except ValueError:
                 return
-            _fs, st = self._features(f[1], f[2], f[1] == "w", "-", "-", f[8], rule=f[7])
-            self._update(f[1], f[2], f[3], score, best, rssi, f[7], f[8], ignored=st == "ignore")
+            fs, st = self._features(f[1], f[2], f[1] == "w", "-", "-", f[8], rule=f[7])
+            self._update(f[1], f[2], f[3], score, best, rssi, f[7], f[8], ignored=st == "ignore", keys=[k for k, _ in fs])
         elif kind == "U":
             try:
                 rssi = int(f[3])
@@ -384,7 +420,8 @@ class Hub:
             fs, st = self._features(f[1], f[2], f[4] == "1", f[5], f[6], f[7])
             if st and st != "ignore":                  # a feature you approved as police gear
                 desc = dict(fs).get(st, st)
-                self._update(f[1], f[2], "P", LEARNED_SCORE, LEARNED_SCORE, rssi, ("Learned: " + desc)[:40], f[7])
+                self._update(f[1], f[2], "P", LEARNED_SCORE, LEARNED_SCORE, rssi, ("Learned: " + desc)[:40], f[7],
+                             keys=[k for k, _ in fs])
             elif self.events:
                 self.events.add("unk", f[1], key=f[2], label=f[7], rssi=rssi, info={"cid": f[5], "u16": f[6], "pub": f[4]},
                                 pos=self.position())
@@ -411,7 +448,7 @@ class Hub:
             if self.events:
                 self.events.seen(["sdr:" + det.b.name])
                 self.descs["sdr:" + det.b.name] = det.b.rule
-            self._update("r", f[2], f[3], int(f[4]), int(f[5]), int(f[6]), f[7], f[8])
+            self._update("r", f[2], f[3], int(f[4]), int(f[5]), int(f[6]), f[7], f[8], keys=["sdr:" + det.b.name])
         elif what == "gone" and key in self.hits:
             log.info("SDR: %s gone", det.b.rule)
             self._drop(key)

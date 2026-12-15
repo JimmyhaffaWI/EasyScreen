@@ -99,6 +99,20 @@ int main() {
   spotLine("S|3600|212|38|3");
   ui::page = ui::PG_DIAG; ui::resetKeys(); settle(); dump("diag-spotter");
   ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
+  // Pi box alerts (cyd_pi.h): its hello, two hints (the +PI mark), then alerts while the detector is quiet, and under a radar alert
+  g.alerts = r8::AlertSnapshot();
+  spotLine("G|b|5a:11:22:33:44:55"); spotLine("G|b|00:1d:96:01:02:03");
+  spotLine("I|pi0.3/0.3.0|Pi box|roof|25");
+  spotLine("H|r|sdr-b14|L|60|60|-70|Band 14 (FirstNet) uplink|");
+  setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle(8); dump("pi-hints");
+  spotLine("H|b|5a:11:22:33:44:66|P|90|90|-58|Axon body cam (BWCDEVICE)||Body cam"); setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle(8); dump("pi-police");
+  spotLine("H|r|combo|P|90|90|-55|Likely police vehicle approaching|radio+router|Radio + router"); setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle(8); dump("pi-combo");
+  spotLine("G|r|combo"); spotLine("G|b|5a:11:22:33:44:66");
+  spotLine("H|w|b4:1e:52:01:02:03|R|85|85|-66|Flock Safety MAC||Flock cam"); setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle(8); dump("pi-camera");
+  spotLine("G|w|b4:1e:52:01:02:03");
+  spotLine("H|r|combo|P|80|80|-60|Likely police vehicle|router+Ka/laser|Router + Ka");
+  setTel("12.1&0&NE,62,193,C&0&12&D&D"); setAlerts("1,00,KA,6,33,34.7000,F,1&0&0&0"); settle(8); dump("pi-under-radar");
+  g.alerts = r8::AlertSnapshot(); spotLine("G|r|combo"); spotLine("G|w|00:30:44:12:34:56"); spotLine("G|r|sdr-b14"); settle();
   if (!getenv("SIM_ALL")) return 0;
   g.alerts = r8::AlertSnapshot(); settle(); setDet(r8::LD_SPEED); settle(); dump("01_idle_speed");
   setAlerts("1,00,K,5,33,24.1500,F,1&0&0&0"); settle(); dump("10_alert_k");
