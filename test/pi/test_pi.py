@@ -784,6 +784,32 @@ class HubEvidence(unittest.TestCase):
         self.now[0] += 10; self.h.display_notify("A|0|\n"); self.now[0] += 30; self.h.tick()
         self.assertEqual(self.h.det, {})
 
+    def test_tags(self):
+        self.assertEqual(protocol.tag_for("P", "Axon body cam (BWCDEVICE)"), "Body cam")
+        self.assertEqual(protocol.tag_for("P", "Axon (TASER company ID)"), "Taser")
+        self.assertEqual(protocol.tag_for("R", "Flock Safety MAC"), "Flock cam")
+        self.assertEqual(protocol.tag_for("R", "ELSAG (plate reader)"), "Plate cam")
+        self.assertEqual(protocol.tag_for("F", "Sierra Wireless (OUI)", "MP70"), "Router")
+        self.assertEqual(protocol.tag_for("E", "Local public-safety radio TX (VHF)"), "PS radio")
+        self.assertEqual(protocol.tag_for("P", "Learned: Bluetooth named like GTX-#"), "Learned")
+        self.assertEqual(hubmod.combo_tag({"router", "radarS"}), "Router + Ka")
+        self.assertEqual(hubmod.combo_tag({"radio", "gear", "lte"}), "Radio + gear")
+        for t in [hubmod.combo_tag({a, b}) for a in hubmod.TAG_ORDER for b in hubmod.TAG_ORDER] + [t for _, t in protocol.TAG_WORDS]:
+            self.assertLessEqual(len(t), 14, t)
+        self.h.spotter_line("H|b|aa:bb:cc:dd:ee:ff|P|90|90|-60|Axon body cam (BWCDEVICE)|")
+        self.assertTrue(self.out[-1].endswith("|Body cam"), self.out[-1])
+        self.assertEqual(protocol.parse(self.out[-1])[1][8], "|Body cam")       # old parsers: the tag rides in the name field
+
+    def test_lockout_from_display(self):
+        self.h.spotter_line("H|b|aa:bb:cc:dd:ee:ff|P|90|90|-60|Axon body cam (BWCDEVICE)|")
+        self.h.display_notify("V|40|N\nM|N|b|aa:bb:cc:dd:ee:ff\n")
+        self.assertEqual(self.out[-1], "G|b|aa:bb:cc:dd:ee:ff")
+        neg = self.h.events.db.execute("SELECT neg FROM learn WHERE key = 'id:aa:bb:cc:dd:ee:ff'").fetchone()
+        self.assertEqual(neg, (1,))
+        self.now[0] += 10; self.h.spotter_line("H|b|aa:bb:cc:dd:ee:ff|P|90|90|-55|Axon body cam (BWCDEVICE)|")
+        self.assertEqual(self.out[-1], "G|b|aa:bb:cc:dd:ee:ff")                    # stays hidden this drive
+        self.assertFalse(any(l.startswith("H|b|aa:bb") for l in self.out[-1:]))
+
     def test_k_alone_with_router_is_only_possible(self):
         self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Sierra Wireless (OUI)|MP70")
         self.h.display_notify("A|1|K,24.150,3,F")

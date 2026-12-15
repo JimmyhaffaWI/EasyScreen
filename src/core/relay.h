@@ -803,9 +803,10 @@ static void spotSpeedNotify() {
   for (auto& l : gLinks) if (l.used && l.auth && l.spot) pi = true;
   portEXIT_CRITICAL(&gLinkMux);
   if (!pi) return;
+  // ...a lock-out of one of its alerts, "M|N|<proto>|<address>", once (piLockOut in spotter_link.h)...
   // ...and the detector's alerts: "A|<n>|<band>,<GHz>,<strength 1-8>,<dir F/S/R/N>;..." (up to 4), "A|0" when clear.
   // The Pi logs them on its map and counts a radar / laser alert towards its combinations.
-  char line[160];
+  char line[208];
   {
     Guard gd;
     const bool sp = g.connected && g.tel.hasSpeed && g.tel.speed >= 0 && g.tel.speed < 300;
@@ -821,6 +822,7 @@ static void spotSpeedNotify() {
                     al[i].strength, al[i].dir);
     }
     if (n < (int)sizeof line - 1) { line[n++] = '\n'; line[n] = 0; }
+    if (gPiMark[0] && n + strlen(gPiMark) < sizeof line) { strlcat(line, gPiMark, sizeof line); gPiMark[0] = 0; }   // NOT POLICE (spotter_link.h)
   }
   gSpotChr->setValue((const uint8_t*)line, strlen(line));
   gSpotChr->notify();

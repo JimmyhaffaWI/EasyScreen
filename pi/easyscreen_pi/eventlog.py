@@ -97,6 +97,14 @@ class EventLog:
             if t - MARK_BEFORE_S <= ts <= t + MARK_AFTER_S:
                 for k in ks:
                     keys[k] = (descs or {}).get(k, k)
+        return self._count(police, keys, pos, t)
+
+    def mark_keys(self, police, keys, pos=None, t=None, descs=None):
+        """A mark on one device (the display's LOCK OUT on a Pi alert): only its own feature keys count."""
+        t = self.clock() if t is None else t
+        return self._count(police, {k: (descs or {}).get(k, k) for k in keys}, pos, t)
+
+    def _count(self, police, keys, pos, t):
         col = "pos" if police else "neg"
         with self.lock:
             for k, d in keys.items():

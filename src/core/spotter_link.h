@@ -4,9 +4,11 @@
 // characteristic of the relay (relay.h); docs/SPOTTER.md has the protocol. One line per write, or several separated by
 // '\n'; a line may also arrive split over writes.
 //   I|<firmware>|<label>|<position>|<signature schema>      hello, on every connect
-//   H|<b|w|r>|<address>|<P|R|F|C|L|E>|<score>|<best>|<rssi>|<rule>|<name>   a match, new or still heard (every 10 s)
+//   H|<b|w|r>|<address>|<P|R|F|C|L|E>|<score>|<best>|<rssi>|<rule>|<name>[|<tag>]   a match, new or still heard (every 10 s);
+//                                                           tag: the Pi's short name for an alert ("Body cam", "Router + Ka")
 // These come from the Pi box (pi/), which relays the Spotter over USB and adds its SDR and combination hits; it decides
-// what to show and what alerts (best >= 70). The display gets "V|<speed>|<heading>" notifications back (relay.h).
+// what to show and what alerts (best >= 70). The display gets "V|<speed>|<heading>" notifications back (relay.h), and
+// "M|N|<proto>|<address>" when you lock out one of its alerts ("not police": hidden for the drive, counted in learning).
 //   G|<b|w>|<address>                                       not heard for 60 s
 //   S|<uptime s>|<ble adv/s>|<wifi frames/s>|<tracked>      status, every 30 s
 #pragma once
@@ -23,6 +25,7 @@ struct SpotHit {
   int8_t rssi = 0;
   char rule[41] = "";        // what it matched ("Axon body cam (BWCDEVICE)")
   char name[25] = "";        // what it calls itself, if anything
+  char tag[15] = "";         // the Pi's short name for it (shown like a laser gun's name)
   uint32_t firstMs = 0, lastMs = 0;
 };
 struct SpotState {
@@ -71,6 +74,8 @@ static void spotLine(const char* line) {
     return;
   }
   if (f[0][0] == 'H' && !f[0][1] && k >= 9) {
+    char* tag = (char*)"";                       // the 10th field; spotSplit stops at 10, so a name with '|' can't happen (Pi cleans it)
+    if (k >= 10) tag = f[9];
     int i = 0;
     while (i < gSpot.n && strcmp(gSpot.hits[i].id, f[2])) i++;
     if (i == gSpot.n) {
@@ -87,7 +92,7 @@ static void spotLine(const char* line) {
     strlcpy(h.id, f[2], sizeof h.id);
     h.proto = f[1][0]; h.cat = f[3][0];
     h.score = (uint8_t)atoi(f[4]); h.best = (uint8_t)atoi(f[5]); h.rssi = (int8_t)atoi(f[6]);
-    strlcpy(h.rule, f[7], sizeof h.rule); strlcpy(h.name, f[8], sizeof h.name);
+    strlcpy(h.rule, f[7], sizeof h.rule); strlcpy(h.name, f[8], sizeof h.name); strlcpy(h.tag, tag, sizeof h.tag);
     h.lastMs = now;
     return;
   }
@@ -121,3 +126,72 @@ static const char* spotCatName(char c) {
 }
 // A Pi box (pi/) relays the Spotter and its own radio: its hello says "pi..." as the firmware.
 static bool spotIsPi(const SpotState& s) { return s.fw[0] == 'p' && s.fw[1] == 'i'; }
+
+// ------------------------------------------------------------------ Pi box alerts on the main screen
+// Only a Pi box decides alerts (best >= 70); a bare Spotter's hits stay on the diagnostics page. Your detector always
+// wins: the looks show a Pi alert full screen only when the detector is quiet, else as a second row or a status mark.
+struct PiView {
+  uint8_t link = 0;          // 0 no Pi box, 1 linked, 2 was linked this session and went quiet (shown red)
+  uint8_t hints = 0;         // hits scoring 50-69: not alerts, counted on the +PI mark
+  bool on = false;           // an alert to show
+  char kind = 'P';           // 'P' POLICE (gear, likely police vehicle), 'C' CAMERA (plate readers, Flock, cameras)
+  char tag[15] = "";         // "Body cam", "Router + Ka" ...
+  uint8_t str = 0;           // 1..8, from the signal strength
+  bool appr = false;         // getting stronger fast ("approaching" in the Pi's rule text)
+  char proto = 'b'; char id[18] = "";
+  uint8_t best = 0;
+};
+static char gPiQuiet[6][18];               // muted (MUTE) or locked out (NOT POLICE) alerts: quiet until they go away
+static uint8_t gPiQuietN = 0;
+static char gPiMark[48] = "";              // a lock-out for the Pi, sent with the next speed notify (relay.h); under gLock
+static bool gPiEver = false;
+static bool piQuiet(const char* id) { for (int i = 0; i < gPiQuietN; i++) if (!strcmp(gPiQuiet[i], id)) return true; return false; }
+static void piQuietAdd(const char* id) {
+  if (piQuiet(id)) return;
+  if (gPiQuietN < 6) strlcpy(gPiQuiet[gPiQuietN++], id, 18);
+  else { memmove(gPiQuiet[0], gPiQuiet[1], 5 * 18); strlcpy(gPiQuiet[5], id, 18); }
+}
+static const char* piKindWord(char k) { return k == 'C' ? "CAMERA" : "POLICE"; }
+static PiView piView() {
+  PiView pv;
+  SpotState sp; spotSnapshot(sp);
+  const bool talking = sp.lastMs && millis() - sp.lastMs < 75000;
+  if (!spotIsPi(sp)) return pv;
+  if (talking) { pv.link = 1; gPiEver = true; } else { pv.link = gPiEver ? 2 : 0; return pv; }
+  for (int q = 0; q < gPiQuietN;) {                        // a quiet alert the Pi no longer sends: forget it
+    bool here = false;
+    for (int i = 0; i < sp.n; i++) if (!strcmp(sp.hits[i].id, gPiQuiet[q])) here = true;
+    if (here) q++; else { memmove(gPiQuiet[q], gPiQuiet[q + 1], (gPiQuietN - q - 1) * 18); gPiQuietN--; }
+  }
+  for (int i = 0; i < sp.n; i++) {                         // strongest first (spotSnapshot)
+    const SpotHit& h = sp.hits[i];
+    if (h.best >= 50 && h.best < 70) { pv.hints++; continue; }
+    if (h.best < 70 || pv.on || piQuiet(h.id)) continue;
+    pv.on = true;
+    pv.kind = (h.cat == 'R' || h.cat == 'C') ? 'C' : 'P';
+    if (h.tag[0]) strlcpy(pv.tag, h.tag, sizeof pv.tag);
+    else strlcpy(pv.tag, h.cat == 'P' ? "Police gear" : spotCatName(h.cat), sizeof pv.tag);
+    int st = ((int)h.rssi + 100) / 5;
+    pv.str = (uint8_t)(st < 1 ? 1 : st > 8 ? 8 : st);
+    pv.appr = strstr(h.rule, "approach") != nullptr;
+    pv.proto = h.proto; strlcpy(pv.id, h.id, sizeof pv.id); pv.best = h.best;
+  }
+  return pv;
+}
+static void piMute(const PiView& pv) { if (pv.on) piQuietAdd(pv.id); }
+static void piLockOut(const PiView& pv) {                 // NOT POLICE: quiet here, and the Pi counts it against the device
+  if (!pv.on) return;
+  piQuietAdd(pv.id);
+  Guard gd;
+  snprintf(gPiMark, sizeof gPiMark, "M|N|%c|%s\n", pv.proto, pv.id);
+}
+// The small mark after "Phone": "+PI" linked, "+PI 2" with two hints, "+PI !" when the Pi box went quiet. "" no Pi box.
+// alertWord: a look that has no other place for a Pi alert under a radar alert shows "+POLICE" / "+CAMERA" here instead.
+static const char* piMarkText(const PiView& pv, char* buf, size_t n, bool alertWord = false) {
+  if (pv.link == 0) { buf[0] = 0; return buf; }
+  if (alertWord && pv.on) snprintf(buf, n, "+%s", piKindWord(pv.kind));
+  else if (pv.link == 2) snprintf(buf, n, "+PI !");
+  else if (pv.hints) snprintf(buf, n, "+PI %u", (unsigned)pv.hints);
+  else snprintf(buf, n, "+PI");
+  return buf;
+}

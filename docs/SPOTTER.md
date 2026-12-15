@@ -75,14 +75,16 @@ to the display's Spotter characteristic (service `e5c0a000-7d3b-4c6e-9e1d-53706f
   SDR, or `combo` for a combination) and categories `L` (Band 14) and `E` (public safety, not police).
 - **What the display sends back:** a notification each second on the same characteristic, with the detector's
   speed (`V|<speed>|<heading>`, for the Pi's distance driven) and its current alerts
-  (`A|<n>|<band>,<GHz>,<strength>,<dir>;...`, for the Pi's map and combinations).
+  (`A|<n>|<band>,<GHz>,<strength>,<dir>;...`, for the Pi's map and combinations), and once `M|N|<proto>|<address>`
+  when you tap NOT POLICE on one of the Pi's alerts (the Pi hides it for the drive and counts that device's features as
+  "not police" in its learning; an address marked twice, and never as police, is ignored from then on).
 - **Strong devices no rule matches** go to the Pi only: `U|<b|w>|<address>|<rssi>|<public 0/1>|<company id>|<uuid16s>|<name>`,
   at most once a minute each (Spotter 0.3.0+). The Pi learns new police gear from them, using your marks.
 
 | Line | Meaning |
 |---|---|
 | `I\|<fw>\|<label>\|<position>\|<schema>` | hello, on every connect |
-| `H\|<b\|w\|r>\|<address>\|<P\|R\|F\|C\|L>\|<score>\|<best>\|<rssi>\|<rule>\|<name>` | a match: new, every 10 s while heard, or at once when 6 dB stronger |
+| `H\|<b\|w\|r>\|<address>\|<P\|R\|F\|C\|L>\|<score>\|<best>\|<rssi>\|<rule>\|<name>[\|<tag>]` | a match: new, every 10 s while heard, or at once when 6 dB stronger. `tag` (from the Pi box, 0.3.1+): the short name the display shows for an alert, like a laser gun's name ("Body cam", "Flock cam", "Router + Ka") |
 | `G\|<b\|w\|r>\|<address>` | not heard for 60 s |
 | `S\|<uptime s>\|<ble adv/s>\|<wifi frames/s>\|<tracked>` | status, every 30 s |
 
@@ -91,9 +93,22 @@ reader, `F` fleet router, `C` security camera, `L` Band 14 LTE. A Pi box's hello
 its fw (the display then says "Pi box"). `best` >= 70 is an alert. The display keeps up to 12 hits and drops one not updated for 90 s
 (`src/core/spotter_link.h`). Lines starting with `#` on USB serial are the Spotter's own notes, not reports.
 
+## Alerts on the display
+
+Only a Pi box's alerts (`best` >= 70) reach the main screen; a hint (50-69) only counts on the small `+PI` mark next to
+Phone (`+PI 2`: two hints; `+PI !`: the Pi box went quiet). Your detector always wins:
+- Detector quiet: the alert takes the screen, laid out like that look's laser alert. **POLICE** (blue: police gear, a
+  likely police vehicle) or **CAMERA** (purple: plate readers, Flock, cameras) where the band goes, the Pi's tag where
+  the laser gun's name goes, "APPROACHING" when it is getting stronger fast, and the strength bars. No direction arrow
+  (the Spotter can't tell front from rear). On the T4-S3 every look uses one shared layout, in the look's accent colour.
+- Radar or laser at the same time: the detector keeps the screen; the Pi alert shows as a row (CYD Vortex), on the
+  status / gun-name line (Classic, Redline, Scope, Valentine), or as `+POLICE` after Phone (T4-S3).
+- **MUTE** (or a tap anywhere else): quiet until the Pi stops sending it. **NOT POLICE**: quiet too, and the Pi learns
+  from it (see `M|N` above). Neither goes to your detector.
+- Valentine look: the phone symbol turns purple while the Pi box is linked too.
+
 ## Next steps
 
 - Field logs, then tune: which rules alert, which only list, which go.
-- Alerts on the main screens (a lower priority than radar and laser), per look.
 - With a GPS puck on the Pi: hits logged with location, signals learned as fixed at a spot (like GPS lockouts), and
   the OpenStreetMap plate-reader map preloaded.

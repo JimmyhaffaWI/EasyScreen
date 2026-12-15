@@ -39,9 +39,10 @@ static int gColSrc = 0;                    // "colsrc": 0 = match the detector, 
 static int gFrameCol = 5;                  // "frame": manual frame/accent colour, index into r8::BG_PALETTE
 
 enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS };
-enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN };
+enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN, K_PI };
 static Page page = PG_MAIN;
 static Kind cur = K_NONE;
+static PiView gPv;                         // the Pi box's alert and link (spotter_link.h), refreshed by loop()
 static bool rebuild = false;
 static uint32_t builtDetSeq = 0xFFFFFFFF;
 static uint32_t switchedMs = 0;
@@ -431,12 +432,15 @@ static void statusUpdate(Status& st, const View& v) {
   if (pair) { int s = pairingSecsLeft(); snprintf(pt, sizeof pt, "Pairing mode %d:%02d", s / 60, s % 60); pc = COL_PAIR; }
   else if (ph) { strcpy(pt, "Phone"); pc = COL_PHONE; }
   else { strcpy(pt, "No phone"); pc = COL_NOPHONE; }
+  char pm[12]; piMarkText(gPv, pm, sizeof pm, cur == K_ALERT);   // "+PI" after Phone; under a radar alert "+POLICE"
+  if (pm[0]) { strlcat(pt, " ", sizeof pt); strlcat(pt, pm, sizeof pt); }
+  const int key = (pair ? 2 : ph ? 1 : 0) + 3 * (int)(strlen(pm) + (gPv.on && cur == K_ALERT ? 16 : 0));   // the sizer's width follows the mark
   const int avail = st.maxW - 24;                     // right of the dot
-  const int key = pair ? 2 : ph ? 1 : 0;
   int phoneW = st.phone.w;
   if (st.phoneKey != key) {                           // the phone group's size only changes with its state
     st.phoneKey = key;
-    const char* sizer = pair ? "Pairing mode 8:88" : pt;   // widest countdown, so the bar doesn't jump every second
+    char sizer[40]; strlcpy(sizer, pair ? "Pairing mode 8:88" : pt, sizeof sizer);   // widest countdown, so the bar doesn't jump every second
+    if (pair && pm[0]) { strlcat(sizer, " ", sizeof sizer); strlcat(sizer, pm, sizeof sizer); }
     const int maxT = avail * 62 / 100 - PHONE_ICON_W - 6;
     const lv_font_t* pf = fitOne(sizer, maxT, st.phone.h, &lv_font_montserrat_20);
     if (!pf) pf = F_MIN;
@@ -449,7 +453,7 @@ static void statusUpdate(Status& st, const View& v) {
     lv_obj_set_user_data(st.phone.l, nullptr);
   }
   setText(st.phone.l, pt);
-  setColor(st.phone.l, pc);
+  setColor(st.phone.l, (gPv.on && cur == K_ALERT) ? 0x8FB6FF : pc);
   if (lv_obj_get_style_border_color(st.icon, 0).full != C(pc).full) lv_obj_set_style_border_color(st.icon, C(pc), 0);
   setBg(st.iconBtn, pc);
   show(st.icon, !pair || (millis() / 500) % 2 == 0);  // the icon blinks in pairing mode
@@ -1966,6 +1970,7 @@ static void upRunShow(const upd::Status& us) {
   setText(rHint, "The display restarts in a moment");
 }
 
+#include "t4s3_pi.h"           // a Pi box alert, full screen (piBuild / piUpdate), every look
 #if THEME_CLASSIC
 #include "t4s3_classic.h"
 #endif
@@ -2009,6 +2014,7 @@ static void build(Kind k, const Snap& s) {
     case K_WIFI:   buildWifi(scr, s.det); break;
     case K_KEYS:   buildKeys(scr, s.det); break;
     case K_UPRUN:  buildUpRun(scr); break;
+    case K_PI:     piBuild(scr, s.det); break;
     default: break;
   }
   lv_scr_load(scr);
@@ -2019,7 +2025,7 @@ static void build(Kind k, const Snap& s) {
   switchedMs = millis();
   rebuild = false;
   static const char* const nm[] = {"none", "idle", "alert", "menu", "orientation", "colors", "diagnostics", "forget",
-                                   "detector", "update", "wifi", "keyboard", "updating"};
+                                   "detector", "update", "wifi", "keyboard", "updating", "pi alert"};
   if (t4::touchLog) Serial.printf("[ui] screen: %s (%dx%d)\n", nm[k], t4::width(), t4::height());
 }
 
@@ -2121,8 +2127,14 @@ static void loop(const View& vIn) {
     lastWarnMs = 0;
   }
   const bool warn = v.mode == M_ALERT || v.mode == M_CAM;
+  static uint32_t lastPi = 0;
+  if (millis() - lastPi >= 250) { lastPi = millis(); gPv = piView(); }
+  const bool piAlert = gPv.on && !warn;                // your detector always wins the screen
 #if MENU_CLOSE_ON_ALERT
   if (page != PG_MAIN && warn) { page = PG_MAIN; dlog("[ui] menu closed: alert"); }   // never hide a warning
+  static char lastPiId[18] = "";
+  if (piAlert && strcmp(lastPiId, gPv.id)) { strlcpy(lastPiId, gPv.id, sizeof lastPiId); if (page != PG_MAIN) { page = PG_MAIN; dlog("[ui] menu closed: Pi alert"); } }
+  if (!gPv.on) lastPiId[0] = 0;
 #endif
   Kind want;
   switch (page) {
@@ -2135,7 +2147,7 @@ static void loop(const View& vIn) {
     case PG_UPDATE: want = K_UPDATE; break;
     case PG_WIFI:   want = K_WIFI; break;
     case PG_KEYS:   want = K_KEYS; break;
-    default:        want = warn ? K_ALERT : K_IDLE;
+    default:        want = warn ? K_ALERT : piAlert ? K_PI : K_IDLE;
   }
   // Any page follows the linked detector's colors: rebuild when its frame color changes (switching from a blue DS1 to a
   // red R4 left the picker and menu blue until you left the page).
@@ -2166,6 +2178,7 @@ static void loop(const View& vIn) {
     case K_FINDDET: updateFindDet(); break;
     case K_UPDATE: updateUpdate(s.det); break;
     case K_WIFI:   updateWifi(); break;
+    case K_PI:     piUpdate(v, s); break;
     default: break;
   }
   ::menuOpen = page != PG_MAIN;

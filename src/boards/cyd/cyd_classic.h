@@ -195,9 +195,10 @@ static void ccStrip(const View& v, bool alertish) {
     if (pairingActive() && !shot) { int ps = pairingSecsLeft(); snprintf(phone, sizeof phone, "PAIRING %d:%02d", ps / 60, ps % 60); }
     else if (gPhone > 0 || shot) strcpy(phone, "+PHONE");
   }
-  const char* pcs[] = {base, volt, head, more, phone};
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);                         // "+PI": the Pi box is linked too
+  const char* pcs[] = {base, volt, head, more, phone, pm};
   char l1[64], l2[64];
-  ccLines(pcs, 5, ccStripW(), l1, l2, sizeof l1);
+  ccLines(pcs, 6, ccStripW(), l1, l2, sizeof l1);
   char key[160]; snprintf(key, sizeof key, "%s|%s|%d|%d", l1, l2, (int)amber, ccBtnLayout);
   if (!chg(0, key)) return;
   tft.fillRect(0, 194, ccBtnLayout == 2 ? 110 : ccBtnLayout == 1 ? 208 : 320, 46, K_BLACK);
@@ -354,6 +355,8 @@ static void classicAlert(const View& v, const Snap& s) {
     else strcpy(st, "DISARMED");
     if (muted) strlcat(st, " - MUTED", sizeof st);
   } else strlcpy(st, muteName(a.muteVal), sizeof st);
+  const bool piLine = !st[0] && gPv.on;                                // a Pi box alert too: on the status line, in its colour
+  if (piLine) snprintf(st, sizeof st, "+ %s  %s", piKindWord(gPv.kind), gPv.tag);
   char f[24] = "", unit[8] = "";
   if (a.hasFreq) { snprintf(f, sizeof f, "%.3f", a.freqGhz); strcpy(unit, "GHz"); }
   static const char* const guns[20] = {"Generic laser", "LTI 20/20", "Stalker", "RIEGL", "Laser Ally", "Kustom", "Atlanta",
@@ -361,7 +364,7 @@ static void classicAlert(const View& v, const Snap& s) {
       "DragonEye", "PoliScan", "Traffistar S350", "Vitronic PoliScan"};
   const bool gun = bg == r8::BG_LASER && d.laserGunId && a.laserId >= 0 && a.laserId < 20;
   if (gun) { strlcpy(f, guns[a.laserId], sizeof f); unit[0] = 0; }
-  const uint16_t sc = jamming ? K_RED : lockedOut ? CC_LOCKTXT : CC_AMBER;
+  const uint16_t sc = piLine ? piLight(gPv.kind) : jamming ? K_RED : lockedOut ? CC_LOCKTXT : CC_AMBER;
   const uint16_t fc = lockedOut ? K_LOCK : muted ? CC_DIMFREQ : CC_AMBER;
 
   ccInfoBox(v, s, true, acc);
