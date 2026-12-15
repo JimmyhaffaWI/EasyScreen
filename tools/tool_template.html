@@ -490,6 +490,12 @@ $("bFlash").onclick = async () => {
     $("pbar").style.width = "100%"; say("Done. Restarting the display…");
     try { await loader.after("hard_reset"); } catch (e) {}
     try { await transport.disconnect(); } catch (e) {}
+    if (board === "spotter") {                           // no screen, nothing to reconnect to: opening its port again resets it
+      port = null; setConn(false);
+      $("connMsg").textContent = "Spotter flashed. Unplug it and power it from the car (or any USB charger).";
+      say("Done. The Spotter is flashed: unplug it from the computer and power it from the car or a USB charger. Then open Menu > Pair phone on the display.");
+      break;                                             // out of the retry loop: the buttons come back below
+    }
     await new Promise(r => setTimeout(r, 1500));
     // Reconnect to the display by itself. The board restarts and, on the T4-S3 (native USB), its port disappears and comes
     // back, so look for the same USB device among the ports this page already has permission for.
