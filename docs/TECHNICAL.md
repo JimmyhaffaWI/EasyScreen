@@ -38,6 +38,11 @@ Host tests: `g++ -std=c++11 -Wall -Wextra -I src/core test/host_test.cpp -o /tmp
 To rebuild the tool page: `python tools/make_tool.py`. It reads each board's `<board>/tools/board.json`, `board_info.html` and `<board>/dist/*.bin`.
 
 ### Releases and the files displays read
+**One version number.** `FW_VERSION` in `src/core/diag.h` is the only place to change it. The installer page takes its
+version from it (firmware 1.3.0 = EasyScreen 1.03, 1.3.1 = 1.03.1; `tools/make_tool.py` names the page
+`dist/EasyScreen-<version>.html`, removes the older page and points `index.html` at the new one), and the release tag must
+be the same number (`v1.3.0`): the release workflow stops if it isn't.
+
 Pushing a tag `v*` runs `.github/workflows/release.yml`: it builds every board and publishes a GitHub Release with, per board,
 `<board>-full-0x0.bin`, `<board>_demo-full-0x0.bin`, `<board>-update.bin`, `<board>_demo-update.bin` and `<board>-latest.json`.
 For a plain `vX.Y.Z` tag (no `-rc1` suffix) it also commits the same files to `<board>/dist/` on `main` (and rebuilds the installer page).

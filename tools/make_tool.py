@@ -4,11 +4,20 @@ The page is tools/tool_template.html. Each board contributes only its own files,
   <board>/tools/board.json       button label, which merged images to embed, board features
   <board>/tools/board_info.html  the line shown under the board buttons
   <board>/dist/*.bin             merged 0x0 images (real + demo)
-Board buttons appear in the order of BOARD_ORDER below."""
-import base64, json, os, sys, time, zlib
+Board buttons appear in the order of BOARD_ORDER below.
+
+One version number for everything: FW_VERSION in src/core/diag.h. The page version is made from it (firmware 1.3.0 ->
+EasyScreen 1.03, 1.3.1 -> 1.03.1), so the page, its file name dist/EasyScreen-<version>.html and index.html always match
+the firmware inside. An older dist/EasyScreen-*.html is removed."""
+import base64, glob, json, os, re, sys, time, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOARD_ORDER = ["t4s3", "cyd"]
-out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "EasyScreen-1.03.html")
+_fw = re.search(r'#define FW_VERSION "(\d+)\.(\d+)\.(\d+)"', open(os.path.join(ROOT, "src", "core", "diag.h")).read())
+if not _fw:
+    sys.exit("FW_VERSION \"X.Y.Z\" not found in src/core/diag.h")
+FW_VERSION = ".".join(_fw.groups())
+VERSION = "%d.%02d" % (int(_fw.group(1)), int(_fw.group(2))) + ("." + _fw.group(3) if int(_fw.group(3)) else "")
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "EasyScreen-%s.html" % VERSION)
 t = open(os.path.join(ROOT, "tools", "tool_template.html"), encoding="utf-8").read()
 def b64(p):
     c = zlib.compressobj(9, zlib.DEFLATED, -15)          # raw deflate, read in the browser by DecompressionStream
@@ -43,7 +52,13 @@ for b in BOARD_ORDER:
         themes.append('<div class="thmset" data-bd="%s" data-th="%d" hidden><div class="row"><b>How it looks</b> <span class="mu">%s</span></div>'
                       '<div class="thm"><div class="shots">%s</div></div></div>' % (b, i, t_.get("desc", ""), imgs))
 t = t.replace("__BOARD_BUTTONS__", "".join(buttons)).replace("__BOARD_INFO__", "".join(infos) + "".join(themes))
-t = t.replace("__FW__", json.dumps(fw)).replace("__BOARDS__", json.dumps(boards))
+t = t.replace("__FW__", json.dumps(fw)).replace("__BOARDS__", json.dumps(boards)).replace("__VERSION__", VERSION)
 os.makedirs(os.path.dirname(out), exist_ok=True)
 open(out, "w", encoding="utf-8").write(t)
-print(out, os.path.getsize(out) // 1024, "KB")
+print(out, os.path.getsize(out) // 1024, "KB", "(EasyScreen %s, firmware %s)" % (VERSION, FW_VERSION))
+if len(sys.argv) <= 1:                 # the published page: drop older pages, point index.html (GitHub Pages) at this one
+    for old in glob.glob(os.path.join(ROOT, "dist", "EasyScreen-*.html")):
+        if os.path.abspath(old) != os.path.abspath(out):
+            os.remove(old); print("removed", os.path.relpath(old, ROOT))
+    page = "dist/" + os.path.basename(out)
+    open(os.path.join(ROOT, "index.html"), "w", encoding="utf-8").write('<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>EasyScreen</title>\n<meta http-equiv="refresh" content="0; url=%s">\n<link rel="canonical" href="%s"></head>\n<body><p>Opening the EasyScreen installer… <a href="%s">Click here if nothing happens.</a></p></body></html>\n' % (page, page, page))
