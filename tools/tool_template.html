@@ -242,7 +242,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 </div>
 
 <div class="card"><h2><i>5</i> Raspberry Pi box <span class="pill" style="margin-left:6px">test</span></h2>
- <div class="mu">The Pi reads the Spotter over USB, listens with the SDR for Band 14 LTE and 700 MHz public-safety radio transmissions, and sends everything to the display over one Bluetooth link. The Spotter needs firmware 0.1.2 or later (step 2 flashes it). When the Pi is running, the Spotter leaves the display to it; about 15 s after the Pi stops, the Spotter links to the display directly again.</div>
+ <div class="mu">The Pi reads the Spotter over USB, listens with the SDR for Band 14 LTE and 700/800 MHz public-safety radio transmissions, and sends everything to the display over one Bluetooth link. The Spotter needs firmware 0.1.2 or later (step 2 flashes it). When the Pi is running, the Spotter leaves the display to it; about 15 s after the Pi stops, the Spotter links to the display directly again.</div>
  <ol class="mu" style="margin:8px 0 0 18px;padding:0">
   <li>Write <b>Raspberry Pi OS Lite (64-bit)</b> to the microSD card with Raspberry Pi Imager. In its settings, set a user and password, your home Wi-Fi, and turn on SSH.</li>
   <li>Start the Pi at home and log in from your computer: <code>ssh &lt;user&gt;@&lt;pi-name&gt;.local</code></li>
@@ -251,7 +251,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
   <li>Check: Menu &gt; <b>Diagnostics</b> on the display shows "Pi box (roof): N hits". On the Pi, <code>journalctl -u easyscreen-pi -f</code> shows what it's doing.</li>
   <li>Last, protect the SD card from the car cutting power: <code>sudo raspi-config nonint do_overlayfs 0 &amp;&amp; sudo reboot</code> (it becomes read-only; turn it off with <code>do_overlayfs 1</code> to change settings or update).</li>
  </ol>
- <div class="soonbox mu" style="margin-top:10px"><b>Band 14</b> hits mean an LTE device on FirstNet's band is transmitting nearby. Ordinary AT&amp;T phones use it too, so they never alert on their own. <b>700 MHz public-safety radio</b> hits only mean something where your area's police radios use those channels. Settings and tuning: <code>pi/README.md</code> in the project.</div>
+ <div class="soonbox mu" style="margin-top:10px"><b>Band 14</b> hits mean an LTE device on FirstNet's band is transmitting nearby. Ordinary AT&amp;T phones use it too, so they never alert on their own. <b>700/800 MHz public-safety radio</b> hits only mean something where your area's police radios use those bands (Milwaukee does; Wisconsin's statewide WISCOM 800 moves there from 2027; agencies still on VHF won't show). Settings and tuning: <code>pi/README.md</code> in the project.</div>
 </div>
 </div><!-- tabSpotter -->
 <div class="foot">Unofficial: not made or supported by Uniden, Radenso or any other detector maker. Use at your own risk. · EasyScreen __VERSION__</div>

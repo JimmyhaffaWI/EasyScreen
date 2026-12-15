@@ -55,14 +55,22 @@ To update, turn off the read-only mode, then run `cd EasyScreen && git pull && s
 | Spotter hits (Police, Road cam, Fleet, Camera) | Passed through unchanged from the Spotter | the Spotter's own rules (best ≥ 70) |
 | **Band 14** "Band 14 uplink (FirstNet / AT&T)" | An LTE device on Band 14 is transmitting nearby. Police, fire and EMS FirstNet modems use it, but so do ordinary AT&T phones | no (score 50) |
 | **Police** "700 MHz public-safety radio TX" | A radio is transmitting on the 700 MHz public-safety channels (799–805 MHz) | no (score 60) |
+| **Police** "800 MHz public-safety radio TX" | A radio is transmitting on the 800 MHz public-safety channels (806–813.5 MHz). Utilities and businesses also have some channels here | no (score 60) |
 
 The SDR levels are relative: "+14 dB" means 14 dB above that band's usual level where you are. The Pi learns the
-usual level over about a minute and keeps updating it. A burst has to be at least 150 kHz wide, rise 10 dB, and show
-up in 2 of 3 sweeps. If the band right next to it is louder (usually your own phone on Verizon's Band 13), the burst
-isn't counted.
+usual level over about a minute and keeps updating it. Every burst has to rise 10 dB above that level.
 
-Whether the 700 MHz channels mean anything depends on your area's police radio system: look up your county on
-radioreference.com. You can add your own bands in `/etc/easyscreen-pi.conf`.
+- **Band 14:** the burst has to be at least 150 kHz wide (LTE is wide) and show up in 2 of 3 sweeps.
+- **700 and 800 MHz radio bands:** one 50 kHz bin in one sweep is enough. A P25 radio uses a single 12.5 kHz channel
+  and may only key up for a couple of seconds.
+
+In both cases, if the band right next to it is louder, the burst isn't counted. For Band 14 that's usually your own
+phone on Verizon's Band 13; for 800 MHz it's T-Mobile's uplink.
+
+Whether the radio bands mean anything depends on your area's police radio system: look up your county on
+radioreference.com. In Wisconsin, Milwaukee's system and the statewide WISCOM 800 (rolling out from 2027) use
+700/800 MHz. Agencies still on VHF (150–160 MHz) won't show up here yet. You can add your own bands in
+`/etc/easyscreen-pi.conf`.
 
 ## Tuning
 

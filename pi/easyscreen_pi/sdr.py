@@ -66,14 +66,17 @@ def _pct(vals, q):
 class BandDetector:
     """One band. Each bin's usual level is the 20th percentile of its last 60 sweeps (about a minute). A burst is a run
     of neighbouring bins at least min_width wide, threshold dB above their usual level, after taking off how much the
-    whole sweep rose (gain or wide-band noise). It counts when seen in 2 of the last 3 sweeps."""
+    whole sweep rose (gain or wide-band noise). It counts when seen in `confirm` of the last 3 sweeps (2 for LTE, 1 for
+    a narrowband radio, which may key up for only a couple of seconds)."""
 
     WARMUP = 12          # sweeps before anything is reported
     HISTORY = 60
 
     def __init__(self, band, threshold_db, min_width_hz, hold_s):
         self.b = band
-        self.thr, self.min_w, self.hold = threshold_db, min_width_hz, hold_s
+        self.thr, self.hold = threshold_db, hold_s
+        self.min_w = getattr(band, "min_width_hz", min_width_hz)     # the band's own, else the [sdr] default
+        self.confirm = getattr(band, "confirm", 2)
         self.hist = {}               # bin freq -> deque of dB
         self.base = {}               # bin freq -> usual level
         self.n = 0
@@ -136,7 +139,7 @@ class BandDetector:
             for f, h in self.hist.items():
                 self.base[f] = _pct(h, 0.2)
         self.recent.append(hit)
-        if sum(self.recent) >= 2:
+        if sum(self.recent) >= self.confirm:
             self.last_seen = now
             if not self.active:
                 self.active = True
