@@ -35,7 +35,7 @@ Tip: the **demo** builds show fake alerts, so you can try the screen without a d
    to the detector: the detector only accepts one Bluetooth connection at a time.
 4. Ran an earlier T4-S3 build? After installing, remove the old "...@Display" entry from the phone's Bluetooth settings, and put each detector in pairing mode once so the display can pair with it again. See [docs/SETUP.md](docs/SETUP.md).
 
-## Updating the CYD over Wi-Fi (no USB cable)
+## Updating over Wi-Fi (no USB cable)
 Do the USB install above once with this version; it sets up the two firmware slots that Wi-Fi updates need. After that you have two ways:
 
 **On the display itself (no phone or computer):** Menu > **Software Update** > Wi-Fi network: pick your home Wi-Fi and type the password on the touch keyboard (saved on the display). Then tap **Install latest update**. The display pauses Bluetooth, downloads the newest version from this repository, checks it and restarts into it. The repository has to be public for this. Tap BOOT to cancel.
@@ -53,7 +53,7 @@ Use the update file here, never the `-full-0x0.bin` image. Wi-Fi turns itself of
 
 </details>
 
-The T4-S3 is updated over USB, with the installer page above. Its 1.2.2 firmware has no Wi-Fi update yet.
+The LilyGO T4-S3 has the same **Software Update** in its menu (Menu > **Update**), starting with the first release after 1.2.2: install that release over USB once, and from then on it updates itself over Wi-Fi the same way, staying on the look you installed. Hold BOOT to cancel. The backup upload from a phone or computer is CYD-only for now.
 
 ## Notes
 * **Unofficial.** Not made or supported by Uniden, Radenso or any other detector maker.
