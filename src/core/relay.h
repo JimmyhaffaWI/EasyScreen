@@ -35,6 +35,8 @@ static NimBLECharacteristic* gV1RelW[2];   // ... and its write characteristics;
 #endif
 static NimBLEServer* gSrv = nullptr;
 static bool gAdv = false;
+static bool gAdvWant = false;      // the relay should be advertising (detector linked); gAdv = it actually is
+static uint16_t gPairCloseH = 0xffff; static uint32_t gPairCloseAt = 0;   // a new bond: close pairing unless it turns out to be a Spotter
 
 struct WriteMsg { uint8_t idx, len; uint8_t data[244]; };
 static QueueHandle_t gWriteQ = nullptr;
@@ -189,7 +191,7 @@ class SrvCb : public NimBLEServerCallbacks {
     if (wasAuth) dg::C.phoneDrops++;
     dlog("[relay] phone link %u closed after %us (%s; detector %s)", d->conn_handle, (unsigned)((millis() - dg::phoneUpMs) / 1000),
          wasAuth ? "paired phone" : "never authorized", g.connected ? "up" : "down");
-    if (gAdv) NimBLEDevice::getAdvertising()->start();   // let it (or another phone) reconnect
+    if (gAdv) NimBLEDevice::getAdvertising()->start();   // let it (or another phone) reconnect (a failed start: relayPoll retries)
   }
   void onAuthenticationComplete(ble_gap_conn_desc* d) override {
     const bool enc = d->sec_state.encrypted, bonded = d->sec_state.bonded;
@@ -208,7 +210,9 @@ class SrvCb : public NimBLEServerCallbacks {
       if (newBond) {
         enforcePhoneLimit(&d->peer_id_addr);
         bondsRefresh();
-        pairingClose("phone paired");
+        // Close pairing in a moment, not now: a Spotter says hello right after pairing, and it must not use up the
+        // window the user opened for a phone (relayPoll).
+        gPairCloseH = d->conn_handle; gPairCloseAt = millis() + 2500;
       }
     } else {
       dlog("[relay] link %u refused (encrypted=%d bonded=%d known=%d pairing=%s)", d->conn_handle, enc, bonded, known, pairingActive() ? "open" : "closed");
@@ -445,6 +449,7 @@ static void relayAdvStart() {
   if (gV1Active) mfr.clear();                 // a Valentine One's apps match on the service id, not manufacturer data
   if (gMfrTest >= 0) mfr = std::string(1, (char)gMfrTest);
   std::string sig = std::string(gV1Active ? "v1|" : "") + gDetName + "|" + mfr + "|" + gNameSuffix + "|" + std::to_string(gMfrTest) + (gNoScanRsp ? "|nsr" : "");
+  gAdvWant = true;
   if (gAdv && sig == gAdvSig) return;      // already advertising the same identity
   gAdvSig = sig;
   NimBLEDevice::setDeviceName(relayName());
@@ -465,7 +470,12 @@ static void relayAdvStart() {
   if (!gNoScanRsp) adv->setScanResponseData(sr);
   adv->setScanResponse(!gNoScanRsp);
   gAdv = adv->start();
-  dlog("[relay] advertising as %.24s%s: %s", relayName().c_str(), pm ? " (pairing mode)" : "", gAdv ? "ok" : "FAIL");
+  // A failed start (all connection slots in use for a moment) is retried by relayPoll; log only changes.
+  static int lastRes = -1; static bool lastPmLog = false;
+  if ((int)gAdv != lastRes || pm != lastPmLog)
+    dlog("[relay] advertising as %.24s%s: %s", relayName().c_str(), pm ? " (pairing mode)" : "", gAdv ? "ok" : "FAIL (will retry)");
+  lastRes = gAdv; lastPmLog = pm;
+  if (!gAdv) gAdvSig.clear();
 }
 
 static void relayInit() {
@@ -537,7 +547,7 @@ static void relayInit() {
 }
 
 static void relayStop() {
-  gAdv = false;
+  gAdv = false; gAdvWant = false;
   NimBLEDevice::getAdvertising()->stop();
   if (gSrv) { std::vector<uint16_t> ids = gSrv->getPeerDevices(); for (uint16_t id : ids) gSrv->disconnect(id); }
 }
@@ -551,6 +561,7 @@ static void relayLinkDown() {
   gCmdReq = false; gMuteReq = -1;
   for (int i = 0; i < RC_COUNT; i++) { rc[i].rem = nullptr; if (rc[i].srv && rc[i].props & NIMBLE_PROPERTY::READ) { rc[i].srv->setValue(""); cacheSet(i, nullptr, 0); } }
   if (gSrv && gPhone > 0) { std::vector<uint16_t> ids = gSrv->getPeerDevices(); for (uint16_t id : ids) gSrv->disconnect(id); }
+  gAdvWant = false;
   if (gAdv) { gAdv = false; gAdvSig.clear(); NimBLEDevice::getAdvertising()->stop(); dlog("[relay] detector gone: not advertising until it's back"); }
   relayForgetValues();   // so the next link re-fills the phone-side values even if nothing changed
 }
@@ -789,6 +800,21 @@ static void relayPoll() {
   if (millis() - last < 200) return;
   last = millis();
   if (gPairOn && !pairingActive()) pairingClose("timed out");
+  if (gPairCloseAt && (int32_t)(millis() - gPairCloseAt) >= 0) {   // a device paired 2.5 s ago: phone or Spotter?
+    bool spot = false;
+    portENTER_CRITICAL(&gLinkMux);
+    PhoneLink* l = linkFind(gPairCloseH);
+    spot = l && l->spot;
+    portEXIT_CRITICAL(&gLinkMux);
+    gPairCloseAt = 0;
+    if (spot) dlog("[pair] a Spotter paired; pairing stays open for a phone");
+    else pairingClose("phone paired");
+  }
+  { static uint32_t tRetry = 0;   // not advertising though it should (a start failed while every slot was busy): retry
+    if (gAdvWant && gSrv && millis() - tRetry > 2000) {
+      tRetry = millis();
+      if (!NimBLEDevice::getAdvertising()->isAdvertising() && gSrv->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS - 1) {
+        gAdv = false; relayAdvStart(); } } }
   // Watchdog: if the BLE task is stuck in a read the detector never answers (seen on an R8), drop the link. Runs on the UI loop because the stuck BLE task can't check itself. Dropping
   // that ends the read and the normal reconnect follows.
   { NimBLEClient* c = gDetCl; static uint32_t tKick = 0;
@@ -800,7 +826,7 @@ static void relayPoll() {
       tKick = millis(); dlog("[ble] detector stopped answering for 20 s (step %c): reconnecting", gStage ? gStage : '?'); c->disconnect(); } }
   { static bool lastPm = false; static char lastSuf[12] = "";   // pairing mode / test name changed: re-advertise
     static int lastMfr = -1;
-    if (gAdv && (pairingActive() != lastPm || strcmp(lastSuf, gNameSuffix) || lastMfr != gMfrTest)) {
+    if (gAdvWant && (pairingActive() != lastPm || strcmp(lastSuf, gNameSuffix) || lastMfr != gMfrTest)) {
       lastPm = pairingActive(); strlcpy(lastSuf, gNameSuffix, sizeof lastSuf); lastMfr = gMfrTest; relayAdvStart(); } }
   if (gFindDetReq) {
     // Forget which detector to use (its bond is kept, so switching back is quick) and restart: with nothing saved, the

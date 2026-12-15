@@ -9,6 +9,7 @@
 //   S|<uptime s>|<ble adv/s>|<wifi frames/s>|<tracked>      status, every 30 s
 #pragma once
 
+#include <new>
 static const char* SPOT_SVC_UUID = "e5c0a000-7d3b-4c6e-9e1d-53706f747472";
 static const char* SPOT_CHR_UUID = "e5c0a001-7d3b-4c6e-9e1d-53706f747472";
 
@@ -31,10 +32,11 @@ struct SpotState {
   uint32_t lines = 0, bad = 0;
   uint16_t bleRate = 0, wifiRate = 0, tracked = 0;
 };
-static SpotState gSpot;               // under gLock (Guard)
+// On the heap, made when a Spotter first talks (1.3 KB of static RAM the CYD doesn't have to spare); under gLock (Guard)
+static SpotState* gSpotP = nullptr;
 static const uint32_t SPOT_STALE_MS = 90000;   // a hit with no update for this long is dropped (the Spotter sends G at 60 s)
 
-static bool spotSeen() { Guard gd; return gSpot.lastMs && millis() - gSpot.lastMs < 75000; }   // a Spotter is talking to us
+static bool spotSeen() { Guard gd; return gSpotP && gSpotP->lastMs && millis() - gSpotP->lastMs < 75000; }   // a Spotter is talking to us
 
 // Splits s on '|' into at most n fields (in place). Returns the number of fields.
 static int spotSplit(char* s, char** f, int n) {
@@ -50,6 +52,9 @@ static void spotLine(const char* line) {
   const int k = spotSplit(buf, f, 10);
   const uint32_t now = millis();
   Guard gd;
+  if (!gSpotP) gSpotP = new (std::nothrow) SpotState();
+  if (!gSpotP) return;
+  SpotState& gSpot = *gSpotP;
   gSpot.lastMs = now; gSpot.lines++;
   if (f[0][0] == 'I' && !f[0][1] && k >= 4) {
     strlcpy(gSpot.fw, f[1], sizeof gSpot.fw); strlcpy(gSpot.label, f[2], sizeof gSpot.label); strlcpy(gSpot.pos, f[3], sizeof gSpot.pos);
@@ -100,6 +105,8 @@ static void spotFeed(uint16_t conn, const uint8_t* d, size_t n) {
 // A copy for the UI, with hits not updated for SPOT_STALE_MS dropped, strongest first.
 static void spotSnapshot(SpotState& out) {
   Guard gd;
+  if (!gSpotP) { out = SpotState(); return; }
+  SpotState& gSpot = *gSpotP;
   const uint32_t now = millis();
   for (int i = 0; i < gSpot.n;) { if (now - gSpot.hits[i].lastMs > SPOT_STALE_MS) gSpot.hits[i] = gSpot.hits[--gSpot.n]; else i++; }
   out = gSpot;
