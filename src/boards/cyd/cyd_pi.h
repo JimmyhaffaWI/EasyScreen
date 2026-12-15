@@ -86,7 +86,7 @@ static void piScreen(const View& v, const Snap& s) {
 }
 
 #elif !CYD_VALENTINE
-// Vortex (the default look)
+// Uniden (the default look)
 static void piScreen(const View& v, const Snap& s) {
   const uint16_t acc = u565(accentRGB(s.det));
   const PiView& pv = gPv;

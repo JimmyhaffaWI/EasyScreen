@@ -1736,7 +1736,7 @@ static const char* const LOOK_NAME = "Redline";
 #elif THEME_VALENTINE
 static const char* const LOOK_NAME = "Valentine One";
 #else
-static const char* const LOOK_NAME = "Vortex";
+static const char* const LOOK_NAME = "Uniden";   // the default look (by Vortex Radar; it was called Vortex before)
 #endif
 
 // a column of text lines under the page title (labels wrap to the width)

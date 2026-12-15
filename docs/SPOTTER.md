@@ -103,7 +103,7 @@ display's Diagnostics; `+PI !`: the Pi box went quiet). Your detector always win
   likely police vehicle) or **CAMERA** (purple: plate readers, Flock, cameras) where the band goes, the Pi's tag where
   the laser gun's name goes, "APPROACHING" when it is getting stronger fast, and the strength bars. No direction arrow
   (the Spotter can't tell front from rear). On the T4-S3 every look uses one shared layout, in the look's accent colour.
-- Radar or laser at the same time: the detector keeps the screen; the Pi alert shows as a row (CYD Vortex), on the
+- Radar or laser at the same time: the detector keeps the screen; the Pi alert shows as a row (CYD Uniden look), on the
   status / gun-name line (Classic, Redline, Scope, Valentine), or as `+POLICE` after Phone (T4-S3).
 - **MUTE** (or a tap anywhere else): quiet until the Pi stops sending it. **NOT POLICE**: quiet too, and the Pi learns
   from it (see `M|N` above). Neither goes to your detector.

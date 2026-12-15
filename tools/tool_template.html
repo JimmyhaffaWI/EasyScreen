@@ -277,7 +277,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 const FW = __FW__;            // firmware images per board (raw-deflate + base64)
 const BOARDS = __BOARDS__;    // per-board settings, built from <board>/tools/board.json
 let board = null;
-let themeIdx = 0;             // look chosen for the board (CYD: Vortex, Classic, Vortex LVGL); 0 = the board's default build
+let themeIdx = 0;             // look chosen for the board (CYD: Uniden, Classic, Uniden LVGL); 0 = the board's default build
 function fwFor(which) { const f = FW[board], t = f.t && f.t[themeIdx]; return (t || f)[which]; }
 function showTimes() {
   const b = BOARDS[board], t = b.themes && b.themes[themeIdx] || b;
