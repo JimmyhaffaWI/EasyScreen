@@ -73,12 +73,13 @@ paired links only). The same lines go to USB serial.
 | Line | Meaning |
 |---|---|
 | `I\|<fw>\|<label>\|<position>\|<schema>` | hello, on every connect |
-| `H\|<b\|w>\|<address>\|<P\|R\|F\|C>\|<score>\|<best>\|<rssi>\|<rule>\|<name>` | a match: new, every 10 s while heard, or at once when 6 dB stronger |
-| `G\|<b\|w>\|<address>` | not heard for 60 s |
+| `H\|<b\|w\|r>\|<address>\|<P\|R\|F\|C\|L>\|<score>\|<best>\|<rssi>\|<rule>\|<name>` | a match: new, every 10 s while heard, or at once when 6 dB stronger |
+| `G\|<b\|w\|r>\|<address>` | not heard for 60 s |
 | `S\|<uptime s>\|<ble adv/s>\|<wifi frames/s>\|<tracked>` | status, every 30 s |
 
-`b` Bluetooth, `w` Wi-Fi. Categories: `P` police / public safety, `R` road camera / plate reader, `F` fleet router,
-`C` security camera. `best` >= 70 is an alert. The display keeps up to 12 hits and drops one not updated for 90 s
+`b` Bluetooth, `w` Wi-Fi, `r` radio (a Pi box's SDR). Categories: `P` police / public safety, `R` road camera / plate
+reader, `F` fleet router, `C` security camera, `L` Band 14 LTE. A Pi box's hello has `pi<version>/<Spotter version>` as
+its fw (the display then says "Pi box"). `best` >= 70 is an alert. The display keeps up to 12 hits and drops one not updated for 90 s
 (`src/core/spotter_link.h`). Lines starting with `#` on USB serial are the Spotter's own notes, not reports.
 
 ## Next steps
@@ -86,4 +87,13 @@ paired links only). The same lines go to USB serial.
 - Field logs, then tune: which rules alert, which only list, which go.
 - Alerts on the main screens (a lower priority than radar and laser), per look.
 - A second Spotter (e.g. a forward grille antenna) for a rough front / rear direction.
-- The Raspberry Pi + RTL-SDR side (cellular Band 14 activity as an early, low-confidence cue).
+- The Raspberry Pi + RTL-SDR side: started, see [pi/README.md](../pi/README.md). Next: field logs of Band 14 and 700 MHz
+  activity next to known police cars, then decide whether either should add to a Spotter hit's score.
+
+## With a Pi box
+
+A Raspberry Pi can read the Spotter over USB and relay it to the display together with its own RTL-SDR listening
+(see [pi/README.md](../pi/README.md)). The Pi sends `hub` to the Spotter every 5 s. While those keep coming
+(Spotter 0.1.2 and later), the Spotter drops its own Bluetooth link to the display, so the Pi can use the display's
+one add-on spot. After 15 s without `hub`, it links to the display directly again.
+

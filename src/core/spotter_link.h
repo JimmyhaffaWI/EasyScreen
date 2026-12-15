@@ -113,5 +113,7 @@ static void spotSnapshot(SpotState& out) {
   for (int i = 1; i < out.n; i++) for (int j = i; j > 0 && (out.hits[j].best > out.hits[j - 1].best || (out.hits[j].best == out.hits[j - 1].best && out.hits[j].rssi > out.hits[j - 1].rssi)); j--) std::swap(out.hits[j], out.hits[j - 1]);
 }
 static const char* spotCatName(char c) {
-  return c == 'P' ? "Police" : c == 'R' ? "Road cam" : c == 'F' ? "Fleet" : c == 'C' ? "Camera" : "Device";
+  return c == 'P' ? "Police" : c == 'R' ? "Road cam" : c == 'F' ? "Fleet" : c == 'C' ? "Camera" : c == 'L' ? "Band 14" : "Device";
 }
+// A Pi box (pi/) relays the Spotter and its own radio: its hello says "pi..." as the firmware.
+static bool spotIsPi(const SpotState& s) { return s.fw[0] == 'p' && s.fw[1] == 'i'; }

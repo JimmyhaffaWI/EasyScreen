@@ -22,7 +22,7 @@
 #include <esp_wifi.h>
 #include "spotter_match.h"
 
-#define SPOTTER_FW "0.1.1"
+#define SPOTTER_FW "0.1.2"
 static const char* SPOT_SVC_UUID = "e5c0a000-7d3b-4c6e-9e1d-53706f747472";   // same as src/core/spotter_link.h
 static const char* SPOT_CHR_UUID = "e5c0a001-7d3b-4c6e-9e1d-53706f747472";
 
@@ -48,6 +48,12 @@ static uint32_t gDispSeenMs = 0, gNextTryMs = 0;
 static NimBLEClient* gCli = nullptr;
 static NimBLERemoteCharacteristic* gChr = nullptr;
 static volatile bool gLinked = false;
+// Hub mode: a Pi box reads this Spotter over USB and relays to the display itself. It sends "hub" every few seconds;
+// while those keep coming the Spotter doesn't link to the display (the display has one add-on slot). No "hub" for
+// HUB_TIMEOUT_MS (Pi off, still booting, unplugged): back to linking directly.
+static uint32_t gHubMs = 0;
+static const uint32_t HUB_TIMEOUT_MS = 15000;
+static bool hubActive() { return gHubMs && millis() - gHubMs < HUB_TIMEOUT_MS; }
 
 static bool isDisplayName(const std::string& n) {
   return n.size() >= 7 && n.compare(n.size() - 7, 7, "Display") == 0;   // "R8W@Display", "Uniden Display", "V1G2 Display"
@@ -202,6 +208,7 @@ class CliCb : public NimBLEClientCallbacks {
 };
 static CliCb cliCb;
 static void tryLink() {
+  if (hubActive()) return;
   if (gLinked || !gDispSeen || millis() < gNextTryMs || millis() - gDispSeenMs > 15000) return;
   gNextTryMs = millis() + 20000;                          // whatever happens, not again for 20 s
   NimBLEScan* sc = NimBLEDevice::getScan();
@@ -239,11 +246,19 @@ static void command(char* l) {
     if (gCli && gCli->isConnected()) gCli->disconnect();
     NimBLEDevice::deleteAllBonds();
     Serial.println("# display forgotten: open Menu > Pair phone on the display to pair again");
+  } else if (!strcmp(l, "hub")) {
+    const bool was = hubActive();
+    gHubMs = millis();
+    if (!was) {
+      Serial.println("# hub mode: a Pi box relays to the display");
+      if (gCli && gCli->isConnected()) gCli->disconnect();   // free the display's add-on slot for the Pi
+      hello();
+    }
   } else if (!strcmp(l, "status")) {
-    Serial.printf("# %s %s, display %s (%s), %d tracked, %u hits, %u dropped sightings, heap %u\n", gLabel, gPos,
-                  gDispSaved ? gDispAddr.toString().c_str() : "none", gLinked ? "linked" : "not linked", tracked(),
+    Serial.printf("# %s %s, display %s (%s%s), %d tracked, %u hits, %u dropped sightings, heap %u\n", gLabel, gPos,
+                  gDispSaved ? gDispAddr.toString().c_str() : "none", gLinked ? "linked" : "not linked", hubActive() ? ", via Pi box" : "", tracked(),
                   (unsigned)gHits, (unsigned)gDropN, (unsigned)ESP.getFreeHeap());
-  } else if (!strcmp(l, "help")) Serial.println("# commands: label <text> | pos <front|roof|rear> | forget | status");
+  } else if (!strcmp(l, "help")) Serial.println("# commands: label <text> | pos <front|roof|rear> | forget | status | hub (Pi box heartbeat)");
   // Anything else is ignored silently: the EasyScreen installer page and serial monitors send their own probe lines.
 }
 
@@ -286,6 +301,9 @@ void loop() {
     lastBle = gBleN; lastWifi = gWifiN; statMs = now;
     send(line);
   }
+  { static bool hubWas = false; const bool h = hubActive();
+    if (hubWas && !h) Serial.println("# hub mode ended (no Pi box heartbeat): linking to the display directly");
+    hubWas = h; }
   tryLink();
   while (Serial.available()) {
     const char c = (char)Serial.read();

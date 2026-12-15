@@ -78,6 +78,7 @@ table.hits th{color:var(--mu);font-weight:600}
 table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 .stats{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .soonbox{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
+#tabSpotter code{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12px;word-break:break-all}
 </style>
 <script>
 // Pick the theme before the page draws: the saved choice, otherwise the computer's own light/dark setting.
@@ -200,14 +201,14 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <div class="row" style="margin-top:10px"><b>How it connects</b></div>
  <div class="mu">Today (Spotter only):</div>
  <div class="flow"><span>Detector</span><b>→ Bluetooth →</b><span>EasyScreen display</span><b>← Bluetooth ←</b><span>Spotter (ESP32)</span></div>
- <div class="mu">With the Pi box (coming):</div>
+ <div class="mu">With the Pi box (test):</div>
  <div class="flow"><span>Spotter (ESP32)</span><b>→ USB cable →</b><span>Raspberry Pi 3 + SDR</span><b>→ Bluetooth →</b><span>EasyScreen display</span><b>← Bluetooth ←</b><span>Detector</span></div>
  <div class="mu">The display stays in charge: if the Spotter or the Pi is off or still starting up, your detector and phone keep working as usual. The display has one Bluetooth spot for add-ons, so with the Pi box the Spotter goes through the Pi.</div>
  <div class="row" style="margin-top:10px"><b>You need</b></div>
  <ul class="mu" style="margin:4px 0 0 18px;padding:0">
   <li>An ESP32 dev board (classic ESP32, e.g. ESP32-WROOM-32U with an external 2.4 GHz antenna). Not an ESP32-S3 or C-series.</li>
   <li>A display already running EasyScreen 1.3.0 or later (flash it on the Display tab).</li>
-  <li>For the Pi box (later): Raspberry Pi 3, an RTL-SDR (e.g. Nooelec NESDR Smart v5) and its antenna, a car USB power supply.</li>
+  <li>For the Pi box: Raspberry Pi 3 or later with a 16 GB+ microSD card, an RTL-SDR (e.g. Nooelec NESDR Smart v5) with an antenna for 700–800 MHz, and a 2.5 A car USB supply.</li>
  </ul>
 </div>
 
@@ -240,8 +241,17 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <div class="row"><button id="spCopy">Copy</button><button id="spSave">Save to file</button></div>
 </div>
 
-<div class="card"><h2><i>5</i> Raspberry Pi box</h2>
- <div class="soonbox mu"><b>Coming.</b> The Pi 3 reads the Spotter over USB, adds its own SDR listening (public-safety LTE, Band 14), and sends everything to the display over one Bluetooth link. Setup steps and the Pi image will appear here when it's ready.</div>
+<div class="card"><h2><i>5</i> Raspberry Pi box <span class="pill" style="margin-left:6px">test</span></h2>
+ <div class="mu">The Pi reads the Spotter over USB, listens with the SDR for Band 14 LTE and 700 MHz public-safety radio transmissions, and sends everything to the display over one Bluetooth link. The Spotter needs firmware 0.1.2 or later (step 2 flashes it). When the Pi is running, the Spotter leaves the display to it; about 15 s after the Pi stops, the Spotter links to the display directly again.</div>
+ <ol class="mu" style="margin:8px 0 0 18px;padding:0">
+  <li>Write <b>Raspberry Pi OS Lite (64-bit)</b> to the microSD card with Raspberry Pi Imager. In its settings, set a user and password, your home Wi-Fi, and turn on SSH.</li>
+  <li>Start the Pi at home and log in from your computer: <code>ssh &lt;user&gt;@&lt;pi-name&gt;.local</code></li>
+  <li>Install:<br><code>sudo apt install -y git &amp;&amp; git clone -b test-branch https://github.com/JimmyhaffaWI/EasyScreen.git &amp;&amp; sudo EasyScreen/pi/install.sh</code></li>
+  <li>Plug the Spotter and the SDR into the Pi. With the display linked to the detector, open Menu &gt; <b>Pair phone</b> on it, then on the Pi:<br><code>sudo systemctl stop easyscreen-pi &amp;&amp; sudo easyscreen-pi pair &amp;&amp; sudo systemctl start easyscreen-pi</code></li>
+  <li>Check: Menu &gt; <b>Diagnostics</b> on the display shows "Pi box (roof): N hits". On the Pi, <code>journalctl -u easyscreen-pi -f</code> shows what it's doing.</li>
+  <li>Last, protect the SD card from the car cutting power: <code>sudo raspi-config nonint do_overlayfs 0 &amp;&amp; sudo reboot</code> (it becomes read-only; turn it off with <code>do_overlayfs 1</code> to change settings or update).</li>
+ </ol>
+ <div class="soonbox mu" style="margin-top:10px"><b>Band 14</b> hits mean an LTE device on FirstNet's band is transmitting nearby. Ordinary AT&amp;T phones use it too, so they never alert on their own. <b>700 MHz public-safety radio</b> hits only mean something where your area's police radios use those channels. Settings and tuning: <code>pi/README.md</code> in the project.</div>
 </div>
 </div><!-- tabSpotter -->
 <div class="foot">Unofficial: not made or supported by Uniden, Radenso or any other detector maker. Use at your own risk. · EasyScreen __VERSION__</div>

@@ -1,0 +1,55 @@
+"""The Spotter line protocol (docs/SPOTTER.md), as the display reads it (src/core/spotter_link.h).
+
+  I|fw|label|pos|schema                          hello: who is talking
+  H|proto|id|cat|score|best|rssi|rule|name       a hit (new, refreshed every 10 s, or closer by 6 dB)
+  G|proto|id                                     a hit is gone
+  S|uptime|ble/s|wifi/s|tracked                  status, every 30 s
+  # text                                         a note (never sent to the display)
+
+proto: b Bluetooth, w Wi-Fi, r radio (the Pi box's SDR). cat: P police, R road camera, F fleet router, C camera,
+L Band 14 (LTE). best >= 70 is an alert on its own. The display keeps at most 11 characters of fw, 15 of label,
+9 of pos, 17 of id, 40 of rule and 24 of name.
+"""
+
+SERVICE_UUID = "e5c0a000-7d3b-4c6e-9e1d-53706f747472"
+CHAR_UUID = "e5c0a001-7d3b-4c6e-9e1d-53706f747472"
+ALERT_BEST = 70
+
+
+def clean(s, n):
+    """A field value: no '|' or control characters, at most n characters."""
+    s = "".join(" " if c == "|" or ord(c) < 0x20 or ord(c) > 0x7E else c for c in str(s))
+    return s[:n]
+
+
+def hello(fw, label, pos, schema):
+    return "I|%s|%s|%s|%s" % (clean(fw, 11), clean(label, 15), clean(pos, 9), clean(schema, 4))
+
+
+def hit(proto, ident, cat, score, best, rssi, rule, name=""):
+    rssi = max(-127, min(0, int(rssi)))
+    return "H|%s|%s|%s|%d|%d|%d|%s|%s" % (proto, clean(ident, 17), cat, int(score), int(best), rssi, clean(rule, 40), clean(name, 24))
+
+
+def gone(proto, ident):
+    return "G|%s|%s" % (proto, clean(ident, 17))
+
+
+def status(uptime, ble, wifi, tracked):
+    return "S|%d|%d|%d|%d" % (uptime, ble, wifi, tracked)
+
+
+def parse(line):
+    """(kind, fields) for a protocol line, or (None, None). kind is "I", "H", "G", "S" or "#"."""
+    line = line.strip()
+    if not line:
+        return None, None
+    if line[0] == "#":
+        return "#", [line[1:].strip()]
+    f = line.split("|")
+    need = {"I": 4, "H": 9, "G": 3, "S": 5}.get(f[0])
+    if need is None or len(f) < need:
+        return None, None
+    if f[0] == "H" and len(f) > 9:                     # a name with '|' in it: keep it whole
+        f = f[:8] + ["|".join(f[8:])]
+    return f[0], f

@@ -1202,7 +1202,7 @@ static void diagScreen(const View& v, const r8::DetSettings& d) {
     SpotState sp; spotSnapshot(sp);
     if (sp.lastMs && millis() - sp.lastMs < 75000) {
       const bool named = sp.label[0] && strcmp(sp.label, "Spotter");
-      snprintf(b, sizeof b, "Spotter%s%s (%s): %d hit%s  BLE %u/s  Wi-Fi %u/s", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
+      snprintf(b, sizeof b, "%s%s%s (%s): %d hit%s  BLE %u/s  Wi-Fi %u/s", spotIsPi(sp) ? "Pi box" : "Spotter", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
                sp.n, sp.n == 1 ? "" : "s", (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
       cut(b, F2, 308);
       drawT(b, 6, y, TL_DATUM, K_PHONE, F2); y += 16;
