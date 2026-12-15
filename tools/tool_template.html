@@ -122,7 +122,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 </div>
  <div class="tag"><h1 class="sr">EasyScreen</h1><b>Flash, set up and troubleshoot your display</b>Plug it in with a USB cable, then work down the steps below. Use Chrome or Edge on a computer.<br><span class="ver">VERSION __VERSION__</span></div><button id="bTheme" class="theme" type="button" title="Switch between light and dark mode"></button></div></header>
 <div class="wrap">
-<nav class="tabs" role="tablist"><button type="button" id="tabBtnDisplay" class="on" data-tab="display">Display</button><button type="button" id="tabBtnSpotter" data-tab="spotter">Spotter add-on<small>advanced · test</small></button></nav>
+<nav class="tabs" role="tablist"><button type="button" id="tabBtnDisplay" class="on" data-tab="display">Display</button><button type="button" id="tabBtnSpotter" data-tab="spotter">Spotter + Pi box<small>advanced · test</small></button></nav>
 <div class="tabpane" id="tabDisplay">
 
 <div class="card" id="detCard"><h2><i>1</i> Supported Detectors</h2>
@@ -196,19 +196,16 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 </div><!-- tabDisplay -->
 
 <div class="tabpane" id="tabSpotter" hidden>
-<div class="card"><h2><i>1</i> What the Spotter is</h2>
- <div class="mu">Most people don't need this. The Spotter is an optional extra box that listens for police, plate-reader and fleet radios (Bluetooth and Wi-Fi) and shows what it hears on your EasyScreen display. It's a test project: expect false alarms and missed devices while the signatures get tuned.</div>
- <div class="row" style="margin-top:10px"><b>How it connects</b></div>
- <div class="mu">Today (Spotter only):</div>
- <div class="flow"><span>Detector</span><b>→ Bluetooth →</b><span>EasyScreen display</span><b>← Bluetooth ←</b><span>Spotter (ESP32)</span></div>
- <div class="mu">With the Pi box (test):</div>
- <div class="flow"><span>Spotter (ESP32)</span><b>→ USB cable →</b><span>Raspberry Pi 3 + SDR</span><b>→ Bluetooth →</b><span>EasyScreen display</span><b>← Bluetooth ←</b><span>Detector</span></div>
- <div class="mu">The display stays in charge: if the Spotter or the Pi is off or still starting up, your detector and phone keep working as usual. The display has one Bluetooth spot for add-ons, so with the Pi box the Spotter goes through the Pi.</div>
+<div class="card"><h2><i>1</i> What the Spotter + Pi box is</h2>
+ <div class="mu">Most people don't need this. It's an optional add-on kit that listens for police cars' own electronics (body cams, in-car routers, laptops) and their radios, and shows what it hears on your EasyScreen display. It's a test project: expect false alarms and misses while it gets tuned.</div>
+ <div class="flow"><span>Spotter (ESP32)</span><b>→ USB →</b><span>Raspberry Pi + RTL-SDR (+ GPS)</span><b>→ Bluetooth →</b><span>EasyScreen display</span><b>← Bluetooth ←</b><span>Detector</span></div>
+ <div class="mu">The display stays in charge: if the Pi is off or still starting up, your detector and phone keep working as usual.</div>
  <div class="row" style="margin-top:10px"><b>You need</b></div>
  <ul class="mu" style="margin:4px 0 0 18px;padding:0">
-  <li>An ESP32 dev board (classic ESP32, e.g. ESP32-WROOM-32U with an external 2.4 GHz antenna). Not an ESP32-S3 or C-series.</li>
-  <li>A display already running EasyScreen 1.3.0 or later (flash it on the Display tab).</li>
-  <li>For the Pi box: Raspberry Pi 3 or later with a 16 GB+ microSD card, an RTL-SDR (e.g. Nooelec NESDR Smart v5) with an antenna for 700–800 MHz, and a 2.5 A car USB supply.</li>
+  <li>An ESP32 dev board for the Spotter (classic ESP32, e.g. ESP32-WROOM-32U with an external 2.4 GHz antenna; not an S3 or C-series).</li>
+  <li>A Raspberry Pi 3 or later, a 16 GB+ microSD card, and a 2.5 A car USB supply.</li>
+  <li>An RTL-SDR (e.g. Nooelec NESDR Smart v5) with an antenna for 700–800 MHz. Optional: a second RTL-SDR for VHF/UHF, and a USB GPS puck (u-blox) so the Pi follows you.</li>
+  <li>A display already running EasyScreen 1.3.0 or later (Display tab).</li>
  </ul>
 </div>
 
@@ -220,29 +217,19 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <div class="bar"><div id="spBar"></div></div><div class="mu" id="spTxt"></div>
 </div>
 
-<div class="card"><h2><i>3</i> Pair it with the display</h2>
- <ol class="mu" style="margin:0 0 0 18px;padding:0">
-  <li>Make sure the display is linked to your detector (it only shows itself to add-ons while it is).</li>
-  <li>On the display open Menu &gt; <b>Pair phone</b>. The 2-minute window opens; a Spotter pairing doesn't use it up, so you can pair your phone in the same window.</li>
-  <li>Power the Spotter (car USB or a charger). It finds the display and pairs by itself within about 20 seconds.</li>
-  <li>Check Menu &gt; <b>Diagnostics</b> on the display: it shows "Spotter (roof): N hits" and the strongest ones.</li>
- </ol>
- <div class="mu" style="margin-top:6px">Don't use <b>Forget phones</b> unless you mean it: it forgets the Spotter too. If the Spotter was re-flashed, it pairs again the same way.</div>
-</div>
-
-<div class="card"><h2><i>4</i> Watch what it hears</h2>
- <div class="mu">Optional: with the Spotter plugged into this computer, see its hits live. Connecting restarts the Spotter once (that's normal); leave it connected while you watch.</div>
+<div class="card"><h2><i>3</i> Check the Spotter at the computer (optional)</h2>
+ <div class="mu">With the Spotter plugged into this computer instead of the Pi, see what it hears live: handy to test it before it goes in the car. Connecting restarts the Spotter once (that's normal).</div>
  <div class="row"><button id="spConn" class="pri">Connect to Spotter (USB)</button><button id="spDisc" disabled>Disconnect</button><span id="spPill" class="pill bad">not connected</span><span id="spVer" class="pill" style="display:none"></span></div>
  <div class="stats"><span class="pill" id="spBle">Bluetooth –/s</span><span class="pill" id="spWifi">Wi-Fi –/s</span><span class="pill" id="spTrk">– tracked</span><span class="pill" id="spUp">up –</span></div>
  <table class="hits"><thead><tr><th>Kind</th><th>Matched</th><th>Name</th><th>Signal</th><th>Score</th><th>Seen</th></tr></thead><tbody id="spHits"><tr><td colspan="6" class="mu">No hits yet.</td></tr></tbody></table>
  <div class="row" style="margin-top:10px"><b style="width:90px">Position</b><span id="spPos"></span><span class="mu">Where it's mounted (shown on the display)</span></div>
- <div class="row"><b style="width:90px">Name</b><input id="spLabel" maxlength="15" placeholder="Spotter"><button id="spLabelSet">Set</button><button id="spStatus">Status</button><button id="spForget">Forget display</button></div>
+ <div class="row"><b style="width:90px">Name</b><input id="spLabel" maxlength="15" placeholder="Spotter"><button id="spLabelSet">Set</button><button id="spStatus">Status</button></div>
  <textarea id="spLog" readonly style="height:180px;margin-top:8px" placeholder="Everything the Spotter prints appears here."></textarea>
  <div class="row"><button id="spCopy">Copy</button><button id="spSave">Save to file</button></div>
 </div>
 
-<div class="card"><h2><i>5</i> Raspberry Pi box <span class="pill" style="margin-left:6px">test</span></h2>
- <div class="mu">The Pi reads the Spotter over USB, listens with the SDR for Band 14 LTE and 700/800 MHz public-safety radio transmissions, and sends everything to the display over one Bluetooth link. The Spotter needs firmware 0.1.2 or later (step 2 flashes it). When the Pi is running, the Spotter leaves the display to it; about 15 s after the Pi stops, the Spotter links to the display directly again.</div>
+<div class="card"><h2><i>4</i> Set up the Pi box <span class="pill" style="margin-left:6px">test</span></h2>
+ <div class="mu">The Pi does the thinking: it reads the Spotter over USB, listens with the SDR, picks out devices riding in your own car, scores combinations of police gear turning up together, and sends the display only what matters.</div>
 
  <div class="row" style="margin-top:12px"><b>A. Put Raspberry Pi OS on the card</b></div>
  <div class="mu">A web page can't write a whole operating system to an SD card (browsers don't allow it), so this one step uses <a href="https://www.raspberrypi.com/software/" target="_blank" rel="noopener">Raspberry Pi Imager</a>. In Imager choose <b>Raspberry Pi 3</b> → <b>Raspberry Pi OS (other)</b> → <b>Raspberry Pi OS Lite (64-bit)</b> → your card. When it offers to customise the OS, choose <b>No</b>: this page does that next. Leave the card in the computer.</div>
@@ -254,13 +241,16 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <div class="row"><b style="width:150px">Country</b><select id="piCc"><option value="US" selected>United States</option><option value="CA">Canada</option><option value="GB">United Kingdom</option><option value="AU">Australia</option><option value="DE">Germany</option></select></div>
  <div class="row"><b style="width:150px">Pi user name</b><input id="piUser" value="easyscreen" autocomplete="off"><b style="width:80px;margin-left:12px">Password</b><input id="piPass" type="password" autocomplete="new-password"><span class="mu">only to log in later, if ever</span></div>
  <div class="row"><b style="width:150px">Box name</b><input id="piLabel" maxlength="15" placeholder="Pi box"><span class="mu">shown on the display (optional)</span></div>
- <div class="row"><b style="width:150px">Where you drive</b><span id="piArea"><label class="radio" style="display:inline-flex;margin-right:14px"><input type="radio" name="piarea" value="any" checked> Anywhere (whole 700/800 MHz public-safety bands)</label><label class="radio" style="display:inline-flex"><input type="radio" name="piarea" value="dane"> Madison area, Dane County WI (its exact 800 MHz channels)</label></span></div>
+ <div class="row"><b style="width:150px">Your state</b><select id="piState"><option value="">(choose)</option><option>AL</option><option>AK</option><option>AZ</option><option>AR</option><option>CA</option><option>CO</option><option>CT</option><option>DE</option><option>DC</option><option>FL</option><option>GA</option><option>HI</option><option>ID</option><option>IL</option><option>IN</option><option>IA</option><option>KS</option><option>KY</option><option>LA</option><option>ME</option><option>MD</option><option>MA</option><option>MI</option><option>MN</option><option>MS</option><option>MO</option><option>MT</option><option>NE</option><option>NV</option><option>NH</option><option>NJ</option><option>NM</option><option>NY</option><option>NC</option><option>ND</option><option>OH</option><option>OK</option><option>OR</option><option>PA</option><option>RI</option><option>SC</option><option>SD</option><option>TN</option><option>TX</option><option>UT</option><option>VT</option><option>VA</option><option>WA</option><option>WV</option><option>WI</option><option>WY</option><option>PR</option></select><b style="width:80px;margin-left:12px">Counties</b><input id="piCounties" class="grow" placeholder="e.g. Dane, Rock (empty: the whole state)"></div>
+ <div class="mu" style="margin:0 0 4px 150px">Picks the local police and public-safety radio channels from the FCC's license database. Counties narrow it to where you drive.</div>
+ <label class="radio"><input type="checkbox" id="piGps" checked> With a USB GPS puck plugged in, follow my position instead (the channels within 40 km of me)</label>
+ <label class="radio"><input type="checkbox" id="piTwo"> I have a second RTL-SDR for the local VHF/UHF channels (most county and sheriff radio systems)</label>
  <label class="radio"><input type="checkbox" id="piProtect" checked> Protect the SD card after pairing (read-only, so the car cutting power can't damage it; recommended)</label>
  <div class="row"><button id="piWrite" class="pri">Write setup to the SD card</button><button id="piDl">Download the setup files instead</button><span class="mu" id="piMsg"></span></div>
 
  <div class="row" style="margin-top:12px"><b>C. First start</b></div>
  <ol class="mu" style="margin:0 0 0 18px;padding:0">
-  <li>Put the card in the Pi, plug in the Spotter and the SDR, and power it <b>at home, in Wi-Fi range</b>. The first start installs EasyScreen from GitHub: give it about 15 minutes.</li>
+  <li>Put the card in the Pi, plug in the Spotter, the SDR(s) and the GPS puck if you have one, and power it <b>at home, in Wi-Fi range</b>. The first start installs EasyScreen from GitHub (and, if needed, your state's radio channels from the FCC): give it 15 to 25 minutes.</li>
   <li>In the car, with the display linked to the detector, open Menu &gt; <b>Pair phone</b> on the display. The Pi finds it and pairs by itself within about a minute.</li>
   <li>Menu &gt; <b>Diagnostics</b> shows "Pi box (roof): N hits". With "Protect the SD card" on, the Pi restarts once right after pairing; that's normal.</li>
  </ol>
@@ -271,7 +261,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
   <li>Pair: display in Menu &gt; Pair phone, then <code>sudo systemctl stop easyscreen-pi &amp;&amp; sudo easyscreen-pi pair &amp;&amp; sudo systemctl start easyscreen-pi</code></li>
   <li>Protect the card: <code>sudo raspi-config nonint do_overlayfs 0 &amp;&amp; sudo reboot</code> (<code>do_overlayfs 1</code> turns it off to change settings or update). Logs: <code>journalctl -u easyscreen-pi -f</code></li>
  </ol></details>
- <div class="soonbox mu" style="margin-top:10px"><b>Band 14</b> hits mean an LTE device on FirstNet's band is transmitting nearby. Ordinary AT&amp;T phones use it too, so they never alert on their own. <b>700/800 MHz public-safety radio</b> hits only mean something where your area's police radios use those bands (Madison does; Wisconsin's statewide WISCOM 800 moves there from 2027; agencies still on VHF won't show). Settings and tuning: <code>pi/README.md</code> in the project.</div>
+ <div class="soonbox mu" style="margin-top:10px"><b>Band 14</b> hits mean an LTE device on FirstNet's band is transmitting nearby. Ordinary AT&amp;T phones use it too, so they never alert on their own. <b>Radio</b> hits mean a police or public-safety radio near you keyed up. Shared county and state systems also carry fire, EMS and public works, so a radio alone is a hint; with police gear or a fleet router turning up at the same time it becomes an alert. Settings and tuning: <code>pi/README.md</code> in the project.</div>
 </div>
 </div><!-- tabSpotter -->
 <div class="foot">Unofficial: not made or supported by Uniden, Radenso or any other detector maker. Use at your own risk. · EasyScreen __VERSION__</div>
@@ -670,7 +660,7 @@ function spSetConn(on, why) {
   spMode = on; $("spPill").textContent = on ? "connected" : (why ? "not connected (" + why + ")" : "not connected");
   $("spPill").className = "pill " + (on ? "ok" : "bad");
   $("spConn").disabled = on || flashing; $("spDisc").disabled = !on;
-  for (const id of ["spLabelSet", "spStatus", "spForget"]) $(id).disabled = !on;
+  for (const id of ["spLabelSet", "spStatus"]) $(id).disabled = !on;
   [...$("spPos").children].forEach(b => b.disabled = !on);
 }
 const spSend = t => send(t + "\n");
@@ -716,7 +706,6 @@ $("spConn").onclick = async () => {
 $("spDisc").onclick = async () => { await closeConsole(); spSetConn(false); port = null; };
 $("spLabelSet").onclick = () => { const v = $("spLabel").value.trim(); if (v) spSend("label " + v); };
 $("spStatus").onclick = () => spSend("status");
-$("spForget").onclick = () => { if (confirm("Make the Spotter forget the display? It pairs again the next time the display is in pairing mode.")) spSend("forget"); };
 $("spCopy").onclick = async () => { try { await navigator.clipboard.writeText(spLogTxt); } catch (e) { $("spLog").select(); document.execCommand("copy"); } };
 $("spSave").onclick = () => { const b = new Blob([spLogTxt], {type: "text/plain"}), a = document.createElement("a");
   a.href = URL.createObjectURL(b); a.download = "spotter-log-" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt"; a.click(); };
@@ -732,9 +721,12 @@ function piFiles() {
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error("the Pi user name: lower-case letters, digits, - or _");
   if (pass.length < 6) throw new Error("choose a Pi password (6 or more characters)");
   const label = $("piLabel").value.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 15).trim();
-  const dane = document.querySelector("input[name=piarea]:checked").value === "dane";
+  const st = $("piState").value;
+  if (!st) throw new Error("choose your state (for the local radio channels)");
+  const counties = $("piCounties").value.split(/[,;]/).map(c => c.replace(/[^A-Za-z .'-]/g, "").trim()).filter(Boolean).join(", ");
   const conf = ["[box]", "label = " + label, "auto_protect = " + ($("piProtect").checked ? "yes" : "no"), "",
-                "[sdr]", "bands = band14_ul, ps700, " + (dane ? "dane800" : "ps800"), "", "[display]", "auto_pair = yes", ""];
+                "[area]", "state = " + st, "counties = " + counties, "gps = " + ($("piGps").checked ? "auto" : "off"), "",
+                "[sdr]", "dongles = " + ($("piTwo").checked ? "2" : "1"), "", "[display]", "auto_pair = yes", ""];
   const install = "apt-get update && apt-get install -y git && rm -rf /opt/easyscreen-src && " +
     "git clone --depth 1 -b " + PI_BRANCH + " https://github.com/JimmyhaffaWI/EasyScreen.git /opt/easyscreen-src && " +
     "/opt/easyscreen-src/pi/install.sh";

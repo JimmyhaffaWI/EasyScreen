@@ -32,6 +32,7 @@ mkdir -p "$DEST"
 "$DEST/venv/bin/pip" install -q --upgrade "bleak>=0.22"
 rm -rf "$DEST/easyscreen_pi"
 cp -r "$HERE/easyscreen_pi" "$DEST/"
+if [ -d "$HERE/freqs" ]; then rm -rf "$DEST/freqs"; cp -r "$HERE/freqs" "$DEST/"; fi   # local channels (FCC)
 cat > /usr/local/bin/easyscreen-pi <<EOF
 #!/bin/sh
 cd $DEST && exec $DEST/venv/bin/python -m easyscreen_pi "\$@"
@@ -39,6 +40,14 @@ EOF
 chmod +x /usr/local/bin/easyscreen-pi
 [ -f /etc/easyscreen-pi.conf ] || cp "$HERE/easyscreen-pi.conf" /etc/easyscreen-pi.conf
 mkdir -p /var/lib/easyscreen-pi
+
+# Local radio channels: pi/freqs comes from GitHub (rebuilt monthly). If the state in /etc/easyscreen-pi.conf has no
+# file yet, build it here from the FCC's database (several hundred MB download, a few minutes on a Pi 3; at home).
+ST=$(sed -n 's/^state *= *\([A-Za-z][A-Za-z]\) *$/\1/p' /etc/easyscreen-pi.conf | head -1 | tr a-z A-Z)
+if [ -n "$ST" ] && [ ! -f "$DEST/freqs/$ST.json.gz" ]; then
+  echo "== radio channels for $ST (from the FCC)"
+  /usr/local/bin/easyscreen-pi freqs download "$ST" || echo "   couldn't build them now; run later: sudo easyscreen-pi freqs download $ST"
+fi
 
 echo "== service"
 cp "$HERE/easyscreen-pi.service" /etc/systemd/system/

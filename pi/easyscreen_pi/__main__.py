@@ -1,67 +1,106 @@
-"""easyscreen-pi [run|pair|sdr|spotter] [--config /etc/easyscreen-pi.conf]
+"""easyscreen-pi [run|pair|sdr|spotter|freqs|forget-rides] [--config /etc/easyscreen-pi.conf]
 
-  run      the service: Spotter + SDR -> display (what systemd starts)
-  pair     pair with the display once (display: Menu > Pair phone)
-  sdr      show the SDR bands live, to check the antenna and tune threshold_db
-  spotter  show the Spotter's own lines live (stop the service first: sudo systemctl stop easyscreen-pi)
-  pair and spotter need the service stopped too (only one program can use the Spotter's port or pair at a time).
+  run           the service: Spotter + SDR -> display (what systemd starts)
+  pair          pair with the display once (display: Menu > Pair phone)
+  sdr           show the SDR bands live, to check the antenna and tune threshold_db
+  spotter       show the Spotter's own lines live
+  freqs         show the local public-safety channels for the [area] settings
+  freqs download [ST ...]   build channel files from the FCC's database here (needs internet: at home)
+  forget-rides  forget the devices learned as riding along in your car
+  Stop the service first for pair, sdr and spotter (sudo systemctl stop easyscreen-pi): only one program can use the
+  Spotter's port, the SDR or pairing at a time.
 """
-import argparse, asyncio, logging, sys, time
+import argparse, asyncio, logging, os, sys, time
 
-from . import VERSION, sdr as sdrmod
+from . import VERSION, freqs as fq, sdr as sdrmod
 from .config import Config
 from .hub import Hub
+from .radio import Area, SdrManager, plan
 from .spotter import SpotterReader, find_port
 
 
-def detectors(cfg):
-    return [sdrmod.BandDetector(b, cfg.threshold_db, cfg.min_width_hz, cfg.hold_s) for b in cfg.bands]
+def ride_path(cfg):
+    d = cfg.data_dir()
+    return os.path.join(d, "rides.json") if d else None
 
 
 async def cmd_run(cfg):
     from .display import DisplayLink
+    from .gps import Gps
     loop = asyncio.get_running_loop()
-    hub = Hub(cfg.label)
-    link = DisplayLink(cfg, hub.snapshot)
+    hub = Hub(cfg.label, ride_path=ride_path(cfg))
+    link = DisplayLink(cfg, hub.snapshot, on_notify=hub.display_notify)
     hub.send = link.send
     # The Spotter is read in its own thread; its lines are handled on this loop, like everything else.
     reader = SpotterReader(cfg.spotter_port, cfg.heartbeat_s,
                            on_line=lambda l: loop.call_soon_threadsafe(hub.spotter_line, l),
                            on_state=lambda up: None if up else loop.call_soon_threadsafe(hub.spotter_gone))
     reader.start()
-    dets = detectors(cfg)
+    area, sdrs = Area(cfg), SdrManager(cfg, hub.sdr_event)
+    sdrs.apply(area.manual())
 
-    def on_sweep(freqs, dbs):
-        for d in dets:
-            ev = d.sweep(freqs, dbs)
-            if ev:
-                hub.sdr_event(d, ev)
+    def on_fix(lat, lon, mps):                     # on the event loop
+        hub.speed(mps, "gps")
+        if area.at(lat, lon):
+            sdrs.apply(area.chans)
+    gps = Gps(lambda lat, lon, mps: loop.call_soon_threadsafe(on_fix, lat, lon, mps), cfg.gps_port, lambda: reader.path)
+    gps.start()
 
     async def ticker():
         while True:
-            await asyncio.sleep(30)
+            await asyncio.sleep(5)
             hub.tick()
 
-    logging.info("EasyScreen Pi box %s: bands %s", VERSION, ", ".join(b.name for b in cfg.bands) or "none")
-    await asyncio.gather(link.run(), sdrmod.run(cfg, on_sweep), ticker())
+    logging.info("EasyScreen Pi box %s: %s", VERSION, ", ".join("%s: %d bands" % (p[0], len(p[5])) for p in plan(cfg, area.chans)) or "no SDR bands")
+    await asyncio.gather(link.run(), ticker())
 
 
 async def cmd_sdr(cfg):
-    dets = detectors(cfg)
-    print("Sweeping %s. Levels are dB above each band's usual level (needs ~15 s to learn it). Ctrl-C to stop." % " ".join(sdrmod.rtl_power_cmd(cfg)))
+    area = Area(cfg)
+    chans = area.manual()
+    lines = {}
 
-    def on_sweep(freqs, dbs):
+    def on_event(d, ev):
+        pass
+    mgr = SdrManager(cfg, on_event)
+
+    def show():
         parts = []
-        for d in dets:
-            ev = d.sweep(freqs, dbs)
+        for d in mgr.detectors():
             if d.n <= d.WARMUP:
                 parts.append("%s: learning %d/%d" % (d.b.name, d.n, d.WARMUP))
                 continue
             l = d.last
-            parts.append("%s: %+5.1f dB%s (neighbour %+.1f, floor %+.1f)%s" % (
-                d.b.name, l["peak"], " ACTIVE" if d.active else "", l["neigh"], l["floor_rise"], " <- " + ev if ev else ""))
+            parts.append("%s: %+5.1f dB%s (neighbour %+.1f, floor %+.1f)" % (d.b.name, l["peak"], " ACTIVE" if d.active else "",
+                                                                             l["neigh"], l["floor_rise"]))
         print(time.strftime("%H:%M:%S"), " | ".join(parts), flush=True)
-    await sdrmod.run(cfg, on_sweep)
+    print("Watching (levels are dB above each band's usual level; ~15 s to learn it). Ctrl-C to stop.")
+    for p in plan(cfg, chans):
+        print("  %s: %s" % (p[0], ", ".join(b.name for b in p[5])))
+    mgr.apply(chans)
+    while True:
+        await asyncio.sleep(1)
+        show()
+
+
+def cmd_freqs(cfg, args):
+    if args and args[0] == "download":
+        import tempfile, urllib.request
+        url = "https://data.fcc.gov/download/pub/uls/complete/l_LMpriv.zip"
+        states = set(a.upper() for a in args[1:]) or ({cfg.area_state} if cfg.area_state else None)
+        tmp = os.path.join(tempfile.gettempdir(), "l_LMpriv.zip")
+        print("Downloading the FCC's land-mobile license file (several hundred MB)...")
+        urllib.request.urlretrieve(url, tmp)
+        fq.build(tmp, cfg.freqs_dir, states)
+        os.remove(tmp)
+        return
+    area = Area(cfg)
+    chans = area.manual()
+    if not cfg.area_state:
+        print("No [area] state set in %s." % "/etc/easyscreen-pi.conf")
+    print("Local channels: %s" % fq.summary(chans))
+    for p in plan(cfg, chans):
+        print("  %s %.3f-%.3f MHz: %s" % (p[0], p[2] / 1e6, p[3] / 1e6, ", ".join("%s (%d ch)" % (b.name, len(b.channels)) if b.channels else b.name for b in p[5])))
 
 
 def cmd_spotter(cfg):
@@ -76,7 +115,8 @@ def cmd_spotter(cfg):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="easyscreen-pi", description="EasyScreen Pi box " + VERSION)
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "pair", "sdr", "spotter"])
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "pair", "sdr", "spotter", "freqs", "forget-rides"])
+    ap.add_argument("args", nargs="*")
     ap.add_argument("--config", default="/etc/easyscreen-pi.conf")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
@@ -93,6 +133,11 @@ def main(argv=None):
             sys.exit(0 if ok else 1)
         elif a.command == "sdr":
             asyncio.run(cmd_sdr(cfg))
+        elif a.command == "freqs":
+            cmd_freqs(cfg, a.args)
+        elif a.command == "forget-rides":
+            Hub(ride_path=ride_path(cfg)).ride_clear()
+            print("Forgot the devices learned as riding along.")
         else:
             cmd_spotter(cfg)
     except KeyboardInterrupt:

@@ -1,123 +1,139 @@
-# EasyScreen Pi box (test)
+# EasyScreen Spotter + Pi box (test)
 
-An optional add-on to the [Spotter](../docs/SPOTTER.md). A Raspberry Pi reads the Spotter over USB, listens with an
-RTL-SDR for public-safety radio and Band 14 LTE transmissions, and sends all of it to your EasyScreen display over
-one Bluetooth link.
+An optional add-on kit for EasyScreen. It listens for police cars' own electronics and radios and shows what it hears
+on your display.
 
 ```
-Spotter (ESP32) ── USB ──> Raspberry Pi 3 + RTL-SDR ── Bluetooth ──> EasyScreen display <── Bluetooth ── Detector
+Spotter (ESP32) ── USB ──> Raspberry Pi + RTL-SDR (+ GPS puck) ── Bluetooth ──> EasyScreen display <── Bluetooth ── Detector
 ```
 
-The display stays in charge. If the Pi is off, still starting up or broken, the detector and your phone keep working.
-After about 15 seconds without the Pi, the Spotter links to the display directly again. The display has one Bluetooth
-spot for add-ons: with the Pi box, the Pi uses it.
+- **The Spotter** (an ESP32, `src/spotter/`, [docs/SPOTTER.md](../docs/SPOTTER.md)) listens to Bluetooth and Wi-Fi
+  for police and fleet gear. It only talks to the Pi, over USB.
+- **The Pi** does the thinking. It listens with the RTL-SDR, decides what matters, and sends the display what to
+  show. The display only shows it.
+- **The display stays in charge.** If the Pi is off, still starting up or broken, the detector and your phone keep
+  working.
 
-## What you need
+## What the Pi decides
 
-- Raspberry Pi 3 (or later), a 16 GB+ microSD card, and a car USB supply that gives 2.5 A
-- The Spotter (an ESP32 flashed with Spotter **0.1.2 or later** from the installer's Spotter tab), plugged into the Pi
-- An RTL-SDR such as the Nooelec NESDR Smart v5, with an antenna for 700–800 MHz (the bundle's telescopic antenna, or
-  a mag-mount cut for ~790 MHz, about 9 cm per element)
-- The display on EasyScreen 1.3.0 or later
+| On the display | Means | Alert? |
+|---|---|---|
+| **Police** "Likely police vehicle (2–3+ signals)" | Several kinds of police-car gear first heard together, within 60 s: a fleet router, police Bluetooth / Wi-Fi gear (body cams, in-car video), a Band 14 burst, a police radio keying up | yes: 75 with police gear or a police radio among two kinds; 85 with three or more |
+| **Police** "Possible police vehicle" | Two kinds, neither of them police gear or a police radio (a fleet router + a Band 14 burst, say: an ambulance looks like that too) | no (60) |
+| Spotter hits (Police, Road cam, Fleet, Camera) | From the Spotter's signatures (SignalSweep) | its rules: one identifying signal (best ≥ 70) |
+| **Police** "Local police radio TX" | A radio keyed up on a channel licensed to a police / sheriff name near you | no (60) |
+| **Pub safety** "Local public-safety radio TX" | The same for county / state / fire / EMS licences (shared systems like DaneCom or WISCOM are licensed this way). Not shown on its own (45); counts towards combinations | no |
+| **Band 14** | An LTE device on FirstNet's band is transmitting nearby. Ordinary AT&T phones use it too | no (50) |
+
+**Rides along.** Your phone, a passenger's phone, the car's Wi-Fi, or your own AT&T phone on Band 14 can match a
+rule and stay with you all drive.
+- **What counts:** a hit heard without a break (no gap over 30 s) for about 3 km (1.9 mi) of driving, with an in-car
+  signal: -62 dBm or stronger, or +25 dB on the SDR.
+- **What happens:** it's hidden and remembered (up to 16 addresses) for the next drive too.
+- **Distance** comes from the detector's speed, which the display sends the Pi every second, or from the GPS puck
+  when it has a fix.
+- **Alerts never ride.** A squad car following you stays visible.
+- `sudo easyscreen-pi forget-rides` clears the list.
+
+## Local radio channels (any US area)
+
+**Where they come from.** The Pi watches the frequencies police and public-safety radios *transmit* on near you, from
+the FCC's license database (ULS, public domain). A GitHub Action (`.github/workflows/pi-freqs.yml`) rebuilds one file
+per state each month into `pi/freqs/` (`easyscreen_pi/freqs.py`):
+- active public-safety licences
+- mobile frequencies
+- 800 MHz repeaters minus 45 MHz
+- 700 MHz repeaters plus 30 MHz
+
+**Picking your area.** Set `state` and `counties` in `[area]` (the installer page does this). With a USB GPS puck
+plugged in (`gps = auto`), the Pi instead uses the channels within 40 km of where you are, and re-picks every 10 km.
+
+**Which dongle listens to what:**
+- **700/800 MHz:** the first RTL-SDR, together with Band 14.
+- **VHF/UHF** (most county and sheriff systems, like Dane County's DaneCom): needs a second RTL-SDR
+  (`[sdr] dongles = 2`). It watches whichever of VHF or UHF has more police channels in your area.
+
+**Commands:**
+- `sudo easyscreen-pi freqs` shows what your settings pick.
+- `sudo easyscreen-pi freqs download WI` builds a state's file on the Pi itself, at home on Wi-Fi. The first start does
+  this by itself when the file isn't there yet.
+
+**Limits.** The Pi only hears a radio while someone is talking on it. Shared systems carry fire, EMS and public works
+too. That's why a radio alone is a hint and a radio plus police gear is an alert.
 
 ## Set it up from the installer page (easiest)
 
-On the EasyScreen installer page, open the **Spotter add-on** tab, card 5 "Raspberry Pi box":
+On the EasyScreen installer page, open the **Spotter + Pi box** tab:
 
-1. **Write the OS with Raspberry Pi Imager.** Choose Raspberry Pi OS Lite (64-bit) and say **No** to customising it. A
-   web page can't write an operating system image to a card, so this is the only step outside the page.
-2. **Fill in the page's form** (home Wi-Fi, a Pi password, where you drive) and click **Write setup to the SD card**.
-   The page writes `user-data` and `network-config` (cloud-init files) to the card's `bootfs` drive. Or download them
-   and copy them there yourself.
-3. **First start, at home:** the Pi joins your Wi-Fi, installs EasyScreen from GitHub (about 15 min), then waits.
-4. **In the car:** open Menu › Pair phone on the display. The Pi pairs by itself (`auto_pair`). If "Protect the SD card"
-   was ticked, it then turns on the read-only mode and restarts once (`auto_protect`).
+1. **Flash the Spotter**, on the tab.
+2. **Write Raspberry Pi OS Lite (64-bit) with Raspberry Pi Imager.** Say **No** to customising it. A web page can't
+   write an operating system image to a card, so this is the only step outside the page.
+3. **Fill in the form** and click **Write setup to the SD card**. The form asks for your home Wi-Fi, a Pi password,
+   your state and counties, the GPS and second-dongle choices, and whether to protect the card. The page writes
+   `user-data` and `network-config` (cloud-init) to the card's `bootfs` drive, or you can download them and copy them
+   there yourself.
+4. **First start, at home:** plug in the Spotter, the SDR(s) and the GPS puck if you have one. The Pi joins your Wi-Fi
+   and installs everything (15–25 min).
+5. **In the car:** open Menu › Pair phone on the display. The Pi pairs by itself. With "Protect the SD card" ticked, it
+   then turns on the read-only mode and restarts once.
 
-If the first start goes wrong, the install log is in `/var/log/easyscreen-install.log` (log in with the user and
-password from the form: `ssh <user>@easyscreen-pi.local`).
+The install log is `/var/log/easyscreen-install.log`. To log in, use `ssh <user>@easyscreen-pi.local` with the user
+and password from the form.
 
 ## Set it up by hand
 
-1. **SD card.** Use Raspberry Pi Imager to write **Raspberry Pi OS Lite (64-bit)**. In its settings (the gear), set a
-   user name and password, your home Wi-Fi, and turn on SSH.
-2. **Log in.** Start the Pi at home and run `ssh <user>@<pi-name>.local` from your computer.
-3. **Install:**
+1. Write Raspberry Pi OS Lite (64-bit) with Imager. Customise it with a user, your Wi-Fi and SSH on, then
+   `ssh <user>@<pi-name>.local`.
+2. Install:
    ```
    sudo apt install -y git
    git clone -b test-branch https://github.com/JimmyhaffaWI/EasyScreen.git
    sudo EasyScreen/pi/install.sh
    ```
-4. **Pair with the display (once).** (The service also pairs by itself with the first display it finds in pairing
-   mode, `auto_pair = yes`; this command does it now and tells you how it went.) Make sure the display is linked to the detector, then on it open
-   Menu › Pair phone. On the Pi:
-   ```
-   sudo systemctl stop easyscreen-pi && sudo easyscreen-pi pair && sudo systemctl start easyscreen-pi
-   ```
-5. **Check it.** Run `journalctl -u easyscreen-pi -f`. You should see "Spotter on /dev/serial/…", "linked to display …",
-   and rtl_power starting. On the display, Menu › Diagnostics shows **"Pi box (roof): N hits"**.
-6. **Protect the SD card (do this last).** The car cuts power without shutting the Pi down. A read-only system can't
-   be damaged by that:
-   ```
-   sudo raspi-config nonint do_overlayfs 0 && sudo reboot
-   ```
-   After this, changes are forgotten at every restart. To change settings, update or pair again, first run
-   `sudo raspi-config nonint do_overlayfs 1 && sudo reboot`, make the change, then turn it back on.
-
-To update, turn off the read-only mode, then run `cd EasyScreen && git pull && sudo pi/install.sh`.
-
-## What it reports
-
-| On the display | Means | Alerts on its own? |
-|---|---|---|
-| Spotter hits (Police, Road cam, Fleet, Camera) | Passed through unchanged from the Spotter | the Spotter's own rules (best ≥ 70) |
-| **Band 14** "Band 14 uplink (FirstNet / AT&T)" | An LTE device on Band 14 is transmitting nearby. Police, fire and EMS FirstNet modems use it, but so do ordinary AT&T phones | no (score 50) |
-| **Police** "700 MHz public-safety radio TX" | A radio is transmitting on the 700 MHz public-safety channels (799–805 MHz) | no (score 60) |
-| **Police** "800 MHz public-safety radio TX" | A radio is transmitting on the 800 MHz public-safety channels (806–813.5 MHz). Utilities and businesses also have some channels here | no (score 60) |
-
-The SDR levels are relative: "+14 dB" means 14 dB above that band's usual level where you are. The Pi learns the
-usual level over about a minute and keeps updating it. Every burst has to rise 10 dB above that level.
-
-- **Band 14:** the burst has to be at least 150 kHz wide (LTE is wide) and show up in 2 of 3 sweeps.
-- **700 and 800 MHz radio bands:** one 50 kHz bin in one sweep is enough. A P25 radio uses a single 12.5 kHz channel
-  and may only key up for a couple of seconds.
-
-In both cases, if the band right next to it is louder, the burst isn't counted. For Band 14 that's usually your own
-phone on Verizon's Band 13; for 800 MHz it's T-Mobile's uplink.
-
-Whether the radio bands mean anything depends on your area's police radio system: look up your county on
-radioreference.com. In Wisconsin, Milwaukee's system and the statewide WISCOM 800 (rolling out from 2027) use
-700/800 MHz. Agencies still on VHF (150–160 MHz) won't show up here yet. You can add your own bands in
-`/etc/easyscreen-pi.conf`. A band can also list a radio system's exact transmit channels (`channels = ...`, each
-repeater frequency from radioreference.com minus 45 MHz on 800). Then only those channels count, which cuts out
-utilities and businesses sharing the band. `dane800` (the Madison area) is an example: to use it, set
-`bands = band14_ul, ps700, dane800`.
+3. Set `[area] state` and `counties` (and `[sdr] dongles = 2` if you have two) in `/etc/easyscreen-pi.conf`. Then run
+   `sudo easyscreen-pi freqs download <ST>` if `sudo easyscreen-pi freqs` finds no file.
+4. Pair. The service pairs by itself with a display in pairing mode (Menu › Pair phone). Or do it now:
+   `sudo systemctl stop easyscreen-pi && sudo easyscreen-pi pair && sudo systemctl start easyscreen-pi`
+5. Check: `journalctl -u easyscreen-pi -f`. On the display, Menu › Diagnostics shows "Pi box (roof): N hits".
+6. Protect the SD card, last: `sudo raspi-config nonint do_overlayfs 0 && sudo reboot`. Changes are forgotten at every
+   restart after that. Turn it off with `do_overlayfs 1` to change settings or update
+   (`cd EasyScreen && git pull && sudo pi/install.sh`).
 
 ## Tuning
 
-- `sudo easyscreen-pi sdr` prints each band once a second. Stop the service first.
+- **`sudo easyscreen-pi sdr`** shows every band once a second (stop the service first).
   - "floor" jumping around a lot: lower `gain`.
-  - Never above +5 dB, even next to a busy road: raise `gain`, or check the antenna.
-- `threshold_db` (10) and `min_width_khz` (150) trade false alarms against misses.
-- `sudo easyscreen-pi spotter` shows the Spotter's raw lines. Stop the service first.
+  - Never above +5 dB, even next to a busy road: raise it, or check the antenna.
+- **`threshold_db`** (10) and each band's `min_width_khz` / `confirm` trade false alarms against misses.
+- **`sudo easyscreen-pi spotter`** shows the Spotter's raw lines.
 
 ## Troubleshooting
 
-- **"not paired with a display yet"**: run step 4.
-- **"display … not advertising"**: the display only shows itself while it's linked to the detector.
-- **Pairing fails**: is the display in Menu › Pair phone? If it still fails, pair by hand. Run `bluetoothctl`, then
-  `agent NoInputNoOutput`, `default-agent`, `scan on`, wait for "…Display", then `pair <address>`, then `quit`. Next,
-  run `sudo easyscreen-pi pair` once to save the address.
-- **"rtl_power not found" / "no RTL-SDR plugged in"**: run `sudo apt install rtl-sdr`, check the dongle, then
-  restart the Pi (the installer blocks the TV driver that grabs the dongle).
-- **Both the Spotter and the Pi show on the display, or they swap**: the Spotter is older than 0.1.2. Flash it from
-  the installer's Spotter tab.
+- **"not paired yet: waiting for a display in pairing mode"**: open Menu › Pair phone on the display. It only
+  advertises while it's linked to the detector.
+- **Pairing fails again and again:** pair by hand.
+  1. Run `bluetoothctl`, then `agent NoInputNoOutput`, `default-agent`, `scan on`.
+  2. Wait for "…Display", then `pair <address>` and `quit`.
+  3. Run `sudo easyscreen-pi pair` once to save the address.
+- **"rtl_power not found" / "no RTL-SDR plugged in"**: run `sudo apt install rtl-sdr`, check the dongle, restart. The
+  installer blocks the TV driver that grabs it.
+- **Two dongles swap places after a restart:** give them serials (`rtl_eeprom -d 1 -s 00000002`) and set `device0` /
+  `device1`.
+- **No GPS:** the puck must show up as `/dev/ttyACM*` or under `/dev/serial/by-id` with u-blox / GPS in its name
+  (`[area] gps_port` can name it).
+- **The Spotter shows on the display by itself, not as "Pi box":** it's older than 0.2.0. Flash it from the tab.
 
 ## Files
 
 - `easyscreen_pi/` is the program:
+  - `hub.py`: decisions
   - `spotter.py`: USB
   - `sdr.py`: rtl_power and the burst detector
+  - `radio.py`: area and dongles
+  - `freqs.py`: FCC channels
+  - `gps.py`
   - `display.py`: Bluetooth
-  - `hub.py`: what goes to the display
 - `install.sh`, `easyscreen-pi.service`, `easyscreen-pi.conf` (every setting, with notes)
-- Tests: `test/pi/run.sh` (no Pi needed: a fake Spotter, a fake rtl_power and a fake Bluetooth stack)
+- `freqs/`: per-state channel files, from the monthly Action
+- Tests: `test/pi/run.sh`. No Pi needed: they use a fake Spotter, a fake rtl_power, a fake FCC file and a fake
+  Bluetooth stack.

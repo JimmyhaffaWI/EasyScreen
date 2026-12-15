@@ -1,5 +1,5 @@
-"""The Spotter on USB: read its lines, and send it "hub" every few seconds so it leaves the display to the Pi box
-(Spotter 0.1.2 and later; an older one keeps its own display link and the display only hears one of the two)."""
+"""The Spotter on USB: read its lines (it has no other link: Spotter 0.2.0+). Older Spotters (0.1.2) linked to the
+display themselves unless told "hub" every few seconds: set [spotter] heartbeat_s = 5 for one of those."""
 import glob, logging, threading, time
 
 log = logging.getLogger("spotter")
@@ -8,13 +8,17 @@ log = logging.getLogger("spotter")
 _HINTS = ("cp210", "silicon_labs", "ch340", "ch341", "ch9102", "1a86", "qinheng", "wch", "ftdi", "usb-serial", "uart")
 
 
+_GPS = ("u-blox", "ublox", "gps", "gnss", "1546")     # a GPS puck (gps.py) is never the Spotter
+
+
 def find_port(setting):
     if setting not in ("", "auto"):
         return setting
     for p in sorted(glob.glob("/dev/serial/by-id/*")):
-        if any(h in p.lower() for h in _HINTS):
+        low = p.lower()
+        if any(h in low for h in _HINTS) and not any(h in low for h in _GPS):
             return p
-    for p in sorted(glob.glob("/dev/ttyUSB*")) + sorted(glob.glob("/dev/ttyACM*")):
+    for p in sorted(glob.glob("/dev/ttyUSB*")):        # ESP32 boards: CP210x / CH340 -> ttyUSB (ttyACM is the GPS)
         return p
     return None
 
@@ -26,6 +30,7 @@ class SpotterReader:
     def __init__(self, port_setting, heartbeat_s, on_line, on_state=None):
         self.setting, self.hb, self.on_line, self.on_state = port_setting, heartbeat_s, on_line, on_state or (lambda up: None)
         self.ser = None
+        self.path = None                                  # the port in use (the GPS finder stays off it)
         self.lock = threading.Lock()
         self.stop = threading.Event()
 
@@ -73,12 +78,17 @@ class SpotterReader:
                 continue
             said_missing = False
             log.info("Spotter on %s", path)
+            self.path = path
             with self.lock:
                 self.ser = ser
             self.on_state(True)
             buf, next_hb = b"", 0.0
+            hello_at = time.monotonic() + 1.5            # ask for its hello (and current hits) once it's up
             try:
                 while not self.stop.is_set():
+                    if hello_at and time.monotonic() >= hello_at:
+                        self.send("hello")
+                        hello_at = 0
                     if self.hb > 0 and time.monotonic() >= next_hb:
                         self.send("hub")
                         next_hb = time.monotonic() + self.hb

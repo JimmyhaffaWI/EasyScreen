@@ -168,9 +168,13 @@ class BandDetector:
         return protocol.hit("r", self.ident(), self.b.cat, self.b.score, self.b.score, rssi, self.b.rule, "+%d dB" % round(self.peak))
 
 
-def rtl_power_cmd(cfg):
-    lo, hi = cfg.sweep_range()
-    cmd = ["rtl_power", "-f", "%dk:%dk:%dk" % (lo / 1e3, hi / 1e3, cfg.bin_hz / 1e3), "-i", "1", "-c", "0.2"]
+def rtl_power_cmd(cfg, lo=None, hi=None, bin_hz=None, device=None):
+    if lo is None:
+        lo, hi = cfg.sweep_range()
+    bin_hz = bin_hz or cfg.bin_hz
+    cmd = ["rtl_power", "-f", "%dk:%dk:%gk" % (lo / 1e3, hi / 1e3, bin_hz / 1e3), "-i", "1", "-c", "0.2"]
+    if device not in (None, "", "0", 0):
+        cmd += ["-d", str(device)]
     if cfg.gain != "auto":
         cmd += ["-g", cfg.gain]
     if cfg.ppm:
@@ -178,19 +182,19 @@ def rtl_power_cmd(cfg):
     return cmd + ["-"]
 
 
-async def run(cfg, on_sweep):
+async def run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="SDR"):
     """Runs rtl_power for as long as the service runs; restarts it if it stops (dongle unplugged and back)."""
-    if cfg.sdr_enabled == "off" or not cfg.bands:
-        log.info("SDR off")
+    if cfg.sdr_enabled == "off" or (lo is None and not cfg.bands):
+        log.info("%s off", name)
         return
     if not shutil.which("rtl_power"):
         log.warning("rtl_power not found (sudo apt install rtl-sdr): no SDR listening")
         return
     quiet = False
     while True:
-        cmd = rtl_power_cmd(cfg)
+        cmd = rtl_power_cmd(cfg, lo, hi, bin_hz, device)
         if not quiet:
-            log.info("starting: %s", " ".join(cmd))
+            log.info("%s starting: %s", name, " ".join(cmd))
         proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         asm, sweeps = SweepAssembler(), 0
         try:
@@ -209,11 +213,11 @@ async def run(cfg, on_sweep):
             await proc.wait()
         if sweeps:
             quiet = False
-            log.warning("rtl_power stopped after %d sweeps; restarting in 5 s", sweeps)
+            log.warning("%s: rtl_power stopped after %d sweeps; restarting in 5 s", name, sweeps)
             await asyncio.sleep(5)
         else:
             if not quiet:
-                why = "no RTL-SDR plugged in" if "No supported devices" in err else err.strip().splitlines()[-1:] or "?"
-                log.warning("SDR not running (%s); trying again every 60 s", why)
+                why = "no RTL-SDR plugged in" if "No supported devices" in err else (err.strip().splitlines() or ["?"])[-1]
+                log.warning("%s not running (%s); trying again every 60 s", name, why)
             quiet = True
             await asyncio.sleep(60)

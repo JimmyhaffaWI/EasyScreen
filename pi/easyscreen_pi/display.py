@@ -33,8 +33,9 @@ async def write_lines(client, lines):
 
 
 class DisplayLink:
-    def __init__(self, cfg, snapshot):
+    def __init__(self, cfg, snapshot, on_notify=None):
         self.cfg, self.snapshot = cfg, snapshot
+        self.on_notify = on_notify or (lambda text: None)   # the display's "V|<speed>|<heading>" lines
         self.q = asyncio.Queue(maxsize=300)
         self.up = False
 
@@ -103,6 +104,10 @@ class DisplayLink:
                         await write_lines(c, self.snapshot())
                     while not self.q.empty():
                         self.q.get_nowait()
+                    try:                                  # the detector's speed, once a second (display 1.3.x+)
+                        await c.start_notify(protocol.CHAR_UUID, lambda _ch, data: self.on_notify(bytes(data).decode(errors="replace")))
+                    except Exception as e:
+                        log.info("no speed from the display (%s): distance needs a GPS puck", e)
                     self.up, said = True, None
                     log.info("linked to display %s", addr)
                     while c.is_connected and not gone.is_set():
