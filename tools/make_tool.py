@@ -11,7 +11,7 @@ EasyScreen 1.03, 1.3.1 -> 1.03.1), so the page, its file name dist/EasyScreen-<v
 the firmware inside. An older dist/EasyScreen-*.html is removed."""
 import base64, glob, json, os, re, sys, time, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BOARD_ORDER = ["t4s3", "cyd"]
+BOARD_ORDER = ["t4s3", "cyd", "spotter"]   # spotter: the Spotter add-on (docs/SPOTTER.md), no screen
 _fw = re.search(r'#define FW_VERSION "(\d+)\.(\d+)\.(\d+)"', open(os.path.join(ROOT, "src", "core", "diag.h")).read())
 if not _fw:
     sys.exit("FW_VERSION \"X.Y.Z\" not found in src/core/diag.h")

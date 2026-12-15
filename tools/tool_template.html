@@ -477,7 +477,7 @@ $("bFlash").onclick = async () => {
     // Both boards: skip the settings area (NVS, 0x9000 to 0xE000) so an update keeps the display's settings, its pairings
     // with detectors and phones, the saved detectors and (CYD) the touch calibration. Everything else in the image is
     // written as one piece from address 0. A .bin you choose yourself is written whole.
-    const parts = ((board === "t4s3" || board === "cyd") && which !== "file" && data.length > 0xE000)
+    const parts = ((board === "t4s3" || board === "cyd" || board === "spotter") && which !== "file" && data.length > 0xE000)
       ? [{data: data.slice(0, 0x9000), address: 0}, {data: data.slice(0xE000), address: 0xE000}]
       : [{data, address: 0}];
     await loader.writeFlash({fileArray: parts, flashSize: "keep", flashMode: "keep", flashFreq: "keep",
