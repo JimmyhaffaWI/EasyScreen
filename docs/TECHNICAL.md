@@ -27,7 +27,7 @@ One firmware for every supported display: a shared core, a thin layer per board,
 | `cyd/`, `cyd_classic/`, `cyd_vortex/`, `t4s3/` | release files only: `dist/` (ready-to-flash images, the Wi-Fi update files and `latest.json`) and `tools/` (the installer page's board entry). No source |
 | `.github/workflows/` | CI (build every board, run the host tests) and the release workflow |
 
-Open `dist/EasyScreen-1.02.html` (Chrome or Edge), plug the display in, pick your board in step 3 and follow the steps. One page serves both screens.
+Open `dist/EasyScreen-1.03.html` (Chrome or Edge), plug the display in, pick your board in step 3 and follow the steps. One page serves both screens.
 Shared notes live in `docs/`.
 
 ### For developers

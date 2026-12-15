@@ -8,7 +8,7 @@ Board buttons appear in the order of BOARD_ORDER below."""
 import base64, json, os, sys, time, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOARD_ORDER = ["t4s3", "cyd"]
-out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "EasyScreen-1.02.html")
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "EasyScreen-1.03.html")
 t = open(os.path.join(ROOT, "tools", "tool_template.html"), encoding="utf-8").read()
 def b64(p):
     c = zlib.compressobj(9, zlib.DEFLATED, -15)          # raw deflate, read in the browser by DecompressionStream
