@@ -81,6 +81,7 @@ class BandDetector:
         self.base = {}               # bin freq -> usual level
         self.n = 0
         self.bin = 50e3
+        self.chan_ok = {}            # bin freq -> holds one of the band's channels (bands with a channel list)
         self.recent = deque(maxlen=3)
         self.active = False
         self.last_seen = 0.0
@@ -94,6 +95,8 @@ class BandDetector:
         for f, v in zip(freqs, dbs):
             if f < lo or f > hi or f not in self.base:
                 continue
+            if self.b.channels and lo == self.b.lo and not self._on_channel(f):
+                continue                                     # a channel list: only bins holding one of its channels
             e = v - self.base[f] - rise
             best_any = max(best_any, e)
             if e >= self.thr:
@@ -107,6 +110,13 @@ class BandDetector:
                 start = None
             prev = f
         return best_wide, best_any
+
+    def _on_channel(self, f):
+        ok = self.chan_ok.get(f)
+        if ok is None:                                       # a 12.5 kHz channel shows in the bin whose middle is nearest
+            half = self.bin / 2 + 6.25e3
+            ok = self.chan_ok[f] = any(abs(f - c) <= half for c in self.b.channels)
+        return ok
 
     def sweep(self, freqs, dbs, now=None):
         """Feed one sweep. Returns "new", "update", "gone" or None."""

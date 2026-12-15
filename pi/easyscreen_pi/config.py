@@ -41,7 +41,12 @@ DEFAULTS = {
 class Band:
     def __init__(self, name, sec, min_width_hz=150e3, confirm=2):
         self.name = name
-        self.lo, self.hi = float(sec["lo"]) * 1e6, float(sec["hi"]) * 1e6
+        # channels: exact transmit frequencies (MHz) of a known radio system. Only those count; lo/hi default to them.
+        ch = [x.strip() for x in sec.get("channels", "").replace("\n", ",").split(",") if x.strip()]
+        self.channels = sorted(float(x) * 1e6 for x in ch)
+        lo = sec.get("lo", "").strip() or (str(self.channels[0] / 1e6 - 0.05) if self.channels else "0")
+        hi = sec.get("hi", "").strip() or (str(self.channels[-1] / 1e6 + 0.05) if self.channels else "0")
+        self.lo, self.hi = float(lo) * 1e6, float(hi) * 1e6
         self.cat, self.score, self.rule = sec.get("cat", "L"), int(sec.get("score", "50")), sec.get("rule", name)
         nb = sec.get("neighbour", "").strip()
         self.neighbour = tuple(float(x) * 1e6 for x in nb.split("-")) if nb else None

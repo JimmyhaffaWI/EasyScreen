@@ -70,7 +70,10 @@ phone on Verizon's Band 13; for 800 MHz it's T-Mobile's uplink.
 Whether the radio bands mean anything depends on your area's police radio system: look up your county on
 radioreference.com. In Wisconsin, Milwaukee's system and the statewide WISCOM 800 (rolling out from 2027) use
 700/800 MHz. Agencies still on VHF (150–160 MHz) won't show up here yet. You can add your own bands in
-`/etc/easyscreen-pi.conf`.
+`/etc/easyscreen-pi.conf`. A band can also list a radio system's exact transmit channels (`channels = ...`, each
+repeater frequency from radioreference.com minus 45 MHz on 800). Then only those channels count, which cuts out
+utilities and businesses sharing the band. `dane800` (the Madison area) is an example: to use it, set
+`bands = band14_ul, ps700, dane800`.
 
 ## Tuning
 
