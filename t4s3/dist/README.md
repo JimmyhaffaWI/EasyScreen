@@ -1,6 +1,6 @@
 # T4-S3 firmware images
 
-Version 1.2.2 for the LilyGO T4-S3. The installer page for both displays is `../../dist/EasyScreen-1.02.html` (also at
+Version 1.2.3 for the LilyGO T4-S3. The installer page for both displays is `../../dist/EasyScreen-1.03.html` (also at
 https://jimmyhaffawi.github.io/EasyScreen/), rebuilt with `python tools/make_tool.py` from the repo root.
 
 ## Files
@@ -21,9 +21,9 @@ The T4-S3 is updated over USB with the installer page. It writes the whole image
 display keeps its settings and its pairings with detectors and phones. Another flasher writing a `-full-0x0.bin` file at
 0x0 clears them, see [docs/SETUP.md](../../docs/SETUP.md).
 
-From the first release after 1.2.2 the T4-S3 also updates itself over Wi-Fi: Menu > Update (Software Update), pick
+From version 1.2.3 the T4-S3 also updates itself over Wi-Fi: Menu > Update (Software Update), pick
 the home Wi-Fi, then Install latest update. Each look reads its own manifest here: `latest.json` (Vortex),
 `latest-classic.json`, `latest-scope.json`, `latest-redline.json`, `latest-valentine.json`, so a display never
-switches looks. Version 1.2.2 itself has no Wi-Fi update: install the newer release over USB once.
+switches looks. Version 1.2.2 and older have no Wi-Fi update: install 1.2.3 over USB once.
 
 Built from this repository with PlatformIO (envs `t4s3`, `t4s3_demo`, `t4s3_classic`, `t4s3_classic_demo`). The checks are described in [docs/TECHNICAL.md](../../docs/TECHNICAL.md).

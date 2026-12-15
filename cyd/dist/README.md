@@ -1,6 +1,6 @@
 # CYD firmware images and tool
 
-* The EasyScreen tool page for both screens is `../../dist/EasyScreen-1.02.html` (rebuilt with `python tools/make_tool.py` from the repo root).
+* The EasyScreen tool page for both screens is `../../dist/EasyScreen-1.03.html` (rebuilt with `python tools/make_tool.py` from the repo root).
 * `cyd-full-0x0.bin` - real build (talks to your detector). `cyd_demo-full-0x0.bin` - fake alerts, no detector needed.
 
 Flash the `.bin` files at address 0x0 with any flasher, or just use the HTML tool. The HTML tool skips the settings area (0x9000 to 0xE000), so a USB update keeps your saved detectors, phone pairings and touch calibration; another flasher writing the whole file clears them.
