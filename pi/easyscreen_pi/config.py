@@ -5,6 +5,9 @@ DEFAULTS = {
     "box": {
         "label": "",                 # shown on the display; empty: the Spotter's own name ("Spotter")
         "state": "/var/lib/easyscreen-pi/state.json",
+        # yes: right after the first pairing with the display, make the SD card read-only (overlay) and restart, so the
+        # car cutting power can't damage it. Set by the installer page's Pi setup; off for a hand install.
+        "auto_protect": "no",
     },
     "spotter": {
         "port": "auto",              # auto: the first CP210x / CH340 USB serial port; or e.g. /dev/ttyUSB0; "off": no Spotter
@@ -34,6 +37,9 @@ DEFAULTS = {
     "display": {
         "address": "",               # the display's Bluetooth address; empty: the saved one, else the first "...Display"
         "name_suffix": "Display",    # what the display's Bluetooth name ends with ("R8W@Display", "Uniden Display")
+        # yes: while no display is paired, the service pairs with the first one it finds in pairing mode
+        # (Menu > Pair phone), so no `easyscreen-pi pair` is needed.
+        "auto_pair": "yes",
     },
 }
 
@@ -78,6 +84,8 @@ class Config:
             if cp.has_section("band:" + n):
                 self.bands.append(Band(n, cp["band:" + n], self.min_width_hz))
         self.display_address = g("display", "address")
+        self.auto_pair = g("display", "auto_pair").lower() in ("yes", "true", "1", "on")
+        self.auto_protect = g("box", "auto_protect").lower() in ("yes", "true", "1", "on")
         self.name_suffix = g("display", "name_suffix")
 
     def sweep_range(self):

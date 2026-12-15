@@ -4,7 +4,7 @@ the detector, so "not found" is normal with the car off or the detector unplugge
 
 Pairing is done once with `easyscreen-pi pair` while the display is in pairing mode (Menu > Pair phone); BlueZ keeps
 the bond in /var/lib/bluetooth. After that `easyscreen-pi run` (the service) reconnects by itself."""
-import asyncio, logging
+import asyncio, logging, os, subprocess
 
 from . import protocol
 
@@ -59,10 +59,19 @@ class DisplayLink:
         while True:
             addr = self._address()
             if not addr:
+                if not self.cfg.auto_pair:
+                    if said != "unpaired":
+                        log.warning("not paired with a display yet: run  sudo easyscreen-pi pair  (display in Menu > Pair phone)")
+                        said = "unpaired"
+                    await asyncio.sleep(10)
+                    continue
                 if said != "unpaired":
-                    log.warning("not paired with a display yet: run  sudo easyscreen-pi pair  (display in Menu > Pair phone)")
+                    log.info("not paired yet: waiting for a display in pairing mode (on it: Menu > Pair phone)")
                     said = "unpaired"
-                await asyncio.sleep(10)
+                if await self._try_pair():
+                    said = None
+                    continue
+                await asyncio.sleep(15)
                 continue
             try:
                 dev = await find(self.cfg, addr)
@@ -116,6 +125,58 @@ class DisplayLink:
             await asyncio.sleep(3)
 
 
+    async def _try_pair(self):
+        """Auto-pairing: find a display, try to pair (works only while it's in pairing mode), save it."""
+        try:
+            dev = await find(self.cfg, None, timeout=10)
+        except Exception:
+            return False
+        if not dev:
+            return False
+        ok = await pair_with(self.cfg, dev, self.snapshot()[0], quiet=True)
+        if ok:
+            log.info("paired with display %s (%s)", dev.name, dev.address)
+            if self.cfg.auto_protect:
+                protect_sd()
+        return ok
+
+
+def protect_sd():
+    """Make the SD card read-only (Raspberry Pi OS overlay file system) and restart. Changes after this are forgotten at
+    every restart, so it runs only after the pairing is saved."""
+    try:
+        if "boot=overlay" in open("/proc/cmdline").read():
+            return
+    except OSError:
+        return
+    log.info("protecting the SD card (read-only overlay) and restarting")
+    try:
+        subprocess.run(["raspi-config", "nonint", "do_overlayfs", "0"], check=True, timeout=300)
+        subprocess.run(["systemctl", "reboot"], check=False)
+    except Exception as e:
+        log.warning("couldn't turn on the read-only overlay: %s (do it by hand: sudo raspi-config nonint do_overlayfs 0)", e)
+
+
+async def pair_with(cfg, dev, hello_line, quiet=False):
+    """Pair with dev (Just Works), check it's an EasyScreen display, say hello, save its address. False on any failure."""
+    from bleak import BleakClient
+    say = (lambda *a: None) if quiet else print
+    try:
+        async with BleakClient(dev, timeout=20) as c:
+            await c.pair()
+            if not c.services.get_characteristic(protocol.CHAR_UUID):
+                say("This display has no Spotter service: flash EasyScreen 1.3.0 or later on it first.")
+                return False
+            await write_lines(c, [hello_line])
+    except Exception as e:
+        say("Pairing failed: %s\nIs the display in pairing mode (Menu > Pair phone)? Then try again." % e)
+        return False
+    st = cfg.load_state()
+    st["display"] = dev.address
+    cfg.save_state(st)
+    return True
+
+
 async def pair(cfg, hello_line, wait_s=150):
     """Find a display in pairing mode, pair (Just Works), say hello, and save its address."""
     from bleak import BleakClient
@@ -130,18 +191,7 @@ async def pair(cfg, hello_line, wait_s=150):
         print("No display found. Is it on and linked to the detector? Is the Pi's Bluetooth on (sudo rfkill unblock bluetooth)?")
         return False
     print("Found %s (%s). Pairing..." % (dev.name, dev.address))
-    async with BleakClient(dev, timeout=20) as c:
-        try:
-            await c.pair()
-        except Exception as e:
-            print("Pairing failed: %s\nIs the display in pairing mode (Menu > Pair phone)? Then run this again." % e)
-            return False
-        if not c.services.get_characteristic(protocol.CHAR_UUID):
-            print("This display has no Spotter service: flash EasyScreen 1.3.0 or later on it first.")
-            return False
-        await write_lines(c, [hello_line])
-    st = cfg.load_state()
-    st["display"] = dev.address
-    cfg.save_state(st)
+    if not await pair_with(cfg, dev, hello_line):
+        return False
     print("Paired with %s and saved. The service connects to it by itself from now on." % dev.address)
     return True
