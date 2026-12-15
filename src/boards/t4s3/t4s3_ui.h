@@ -9,6 +9,9 @@
 #include <lvgl.h>
 #include "t4s3_lvgl.h"
 #include "uniden_settings.h"
+#ifndef T4S3_NO_NET
+#include "t4s3_net.h"        // Menu > Software Update: Wi-Fi scan and the update task (namespace upd)
+#endif
 #ifndef THEME_CLASSIC
 #define THEME_CLASSIC 0      // 1 = the Classic theme (CYD look) for the idle and alert screens: t4s3_classic.h
 #endif
@@ -35,8 +38,8 @@ static bool gHud = false;                  // "hud": mirror left-right for a win
 static int gColSrc = 0;                    // "colsrc": 0 = match the detector, 1 = manual (per band, "acol" + "frame")
 static int gFrameCol = 5;                  // "frame": manual frame/accent colour, index into r8::BG_PALETTE
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET };
-enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS };
+enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN };
 static Page page = PG_MAIN;
 static Kind cur = K_NONE;
 static bool rebuild = false;
@@ -1109,7 +1112,9 @@ static void updateAlert(const View& v, const Snap& s) {
 }
 
 // ------------------------------------------------------------------ menu
-static Tile mOrient, mColors, mLink, mDiag, mPair, mForget, mDet;
+static Tile mOrient, mColors, mLink, mDiag, mPair, mForget, mDet, mUpd;
+static char gWifiSsid[40] = "", gWifiPass[72] = "";   // home Wi-Fi for software updates (prefs "ssid"/"pass", as on the CYD)
+static void openUpdate(intptr_t);           // Software Update page (below)
 static uint32_t brightSaveAt = 0;
 static lv_obj_t *mSlider = nullptr, *mBrightVal = nullptr;
 
@@ -1175,9 +1180,10 @@ static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
   lv_obj_set_style_bg_color(mSlider, C(COL_TEXT), LV_PART_KNOB);
   lv_obj_set_style_pad_all(mSlider, 12, LV_PART_KNOB);
   lv_obj_add_event_cb(mSlider, sliderEvent, LV_EVENT_VALUE_CHANGED, nullptr);
-  // tiles: landscape 3 columns x 2 rows, portrait 2 x 3; the EXIT tile spans the last row
+  // tiles: landscape 3 columns x 3 rows (Detector | Software Update | EXIT on the last row), portrait 2 x 5 with EXIT
+  // across the last row
   const int y0 = por ? by + 104 : by + 56;
-  const int cols = por ? 2 : 3, rows = por ? 4 : 3;
+  const int cols = por ? 2 : 3, rows = por ? 5 : 3;
   auto at = [&](int i) { return cell(i % cols, i / cols, cols, rows, y0); };
   Cell c;
   c = at(0); mOrient = tile(scr, c.x, c.y, c.w, c.h, "Orientation", acc); onTap(mOrient.btn, "Orientation", goPage, PG_ORIENT);
@@ -1190,11 +1196,13 @@ static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
   c = at(por ? 4 : 3); mPair = tile(scr, c.x, c.y, c.w, c.h, "Pair phone", acc); onTap(mPair.btn, "Pair phone", startPairing);
   c = at(por ? 5 : 4); mForget = tile(scr, c.x, c.y, c.w, c.h, "Forget phones", acc); onTap(mForget.btn, "Forget phones", goPage, PG_FORGET);
   c = at(por ? 3 : 5); mDiag = tile(scr, c.x, c.y, c.w, c.h, "Diagnostics", acc); onTap(mDiag.btn, "Diagnostics", goPage, PG_DIAG);
-  c = cell(0, rows - 1, cols, rows, y0); mDet = tile(scr, c.x, c.y, c.w, c.h, "Detector", acc);
+  c = por ? at(6) : cell(0, 2, cols, rows, y0); mDet = tile(scr, c.x, c.y, c.w, c.h, "Detector", acc);
   onTap(mDet.btn, "Detector", goPage, PG_FINDDET);
-  Tile* const ts[] = {&mOrient, &mColors, &mLink, &mDiag, &mPair, &mForget, &mDet};
-  uniformTitles(ts, 7);
-  backTile(scr, cell(1, rows - 1, cols, rows, y0, cols - 1), "EXIT", acc, PG_MAIN, &font_mont_b56);
+  c = por ? at(7) : cell(1, 2, cols, rows, y0); mUpd = tile(scr, c.x, c.y, c.w, c.h, "Update", acc);   // Software Update (short: one title size for all)
+  onTap(mUpd.btn, "Software Update", openUpdate);
+  Tile* const ts[] = {&mOrient, &mColors, &mLink, &mDiag, &mPair, &mForget, &mDet, &mUpd};
+  uniformTitles(ts, 8);
+  backTile(scr, por ? cell(0, rows - 1, cols, rows, y0, cols) : cell(2, 2, cols, rows, y0), "EXIT", acc, PG_MAIN, &font_mont_b56);
 }
 static void updateMenu(const View& v) {
   tileValue(mDet, v.connected && gModelTxt[0] ? gModelTxt : "Find new");
@@ -1213,6 +1221,7 @@ static void updateMenu(const View& v) {
   tileValue(mPair, b);
   if (gPhoneBonds >= 0) snprintf(b, sizeof b, "%d paired", (int)gPhoneBonds); else strcpy(b, "");
   tileValue(mForget, b);
+  tileValue(mUpd, gWifiSsid[0] ? gWifiSsid : "set up Wi-Fi");
 }
 
 // ------------------------------------------------------------------ forget phones (confirm)
@@ -1680,6 +1689,263 @@ static void updateDiag(const View& v) {
   setText(dLog, lg);
 }
 
+// ------------------------------------------------------------------ software update over Wi-Fi (no phone, no computer)
+// Menu > Software Update: pick the home Wi-Fi (scan list or a typed name), type the password on the touch keyboard
+// (saved, as on the CYD: prefs "ssid"/"pass"), then Install latest update. The display pauses Bluetooth, downloads the
+// newest build of this look from GitHub (core/net_update.h; t4s3_net.h runs it in its own task), checks it and restarts.
+static char gUpMsg[110] = "";        // a note on the update page ("Saved. Tap Install to update.")
+static char gUpLast[64] = "";        // last step of the previous update try (from flash at start-up)
+static char gResetWhy[20] = "";
+static bool gUpGo = false;           // Install tapped: the loop starts the update (never from inside an LVGL event)
+
+#if THEME_CLASSIC
+static const char* const LOOK_NAME = "Classic";
+#elif THEME_SCOPE
+static const char* const LOOK_NAME = "Scope";
+#elif THEME_REDLINE
+static const char* const LOOK_NAME = "Redline";
+#elif THEME_VALENTINE
+static const char* const LOOK_NAME = "Valentine One";
+#else
+static const char* const LOOK_NAME = "Vortex";
+#endif
+
+// a column of text lines under the page title (labels wrap to the width)
+static lv_obj_t* textCol(lv_obj_t* scr, int x, int y, int w, int h) {
+  lv_obj_t* c = lv_obj_create(scr);
+  lv_obj_remove_style_all(c);
+  lv_obj_set_pos(c, x, y); lv_obj_set_size(c, w, h);
+  lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(c, 6, 0);
+  lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  return c;
+}
+static lv_obj_t* textLine(lv_obj_t* col, const lv_font_t* f, uint32_t c, const char* t) {
+  lv_obj_t* l = label(col, f, c, t);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(l, lv_pct(100));
+  return l;
+}
+
+static bool gNeedScan = true;
+static void openWifi(intptr_t) { gNeedScan = true; page = PG_WIFI; }
+static void openUpdate(intptr_t) { gUpMsg[0] = 0; page = PG_UPDATE; }
+static Tile uInst;
+static lv_obj_t *uWifi = nullptr, *uMsg = nullptr;
+static void tapInstall(intptr_t) {
+  if (!gWifiSsid[0]) { strlcpy(gUpMsg, "First pick your Wi-Fi: tap Wi-Fi network.", sizeof gUpMsg); return; }
+  gUpGo = true;
+}
+static void buildUpdate(lv_obj_t* scr, const r8::DetSettings& d) {
+  const int W = t4::width(), H = t4::height();
+  const uint32_t acc = accentRGB(d);
+  pageTitle(scr, "SOFTWARE UPDATE", acc, W - 32);
+  const int y0 = H - 12 - 2 * 96 - 12;                 // two rows of buttons at the bottom
+  lv_obj_t* col = textCol(scr, 16, 64, W - 32, y0 - 64 - 8);
+  const lv_font_t* f = H < 500 ? &lv_font_montserrat_24 : &lv_font_montserrat_28;
+  char b[120];
+  snprintf(b, sizeof b, "Installed: %s (%s, %s look)", FW_BUILD, DEMO_MODE ? "demo" : "real", LOOK_NAME);
+  textLine(col, &lv_font_montserrat_20, COL_TEXT, b);
+  uWifi = textLine(col, f, COL_TEXT, "");
+  textLine(col, &lv_font_montserrat_20, COL_GREY, "Downloads the newest version from GitHub. Bluetooth pauses, then the display restarts.");
+  uMsg = textLine(col, &lv_font_montserrat_20, acc, "");
+  Cell c = cell(0, 0, 2, 2, y0, 2);
+  uInst = tile(scr, c.x, c.y, c.w, c.h, "Install latest update", acc, &font_mont_b32);
+  onTap(uInst.btn, "Install latest update", tapInstall);
+  c = cell(0, 1, 2, 2, y0);
+  Tile wf = tile(scr, c.x, c.y, c.w, c.h, "Wi-Fi network", acc, &font_mont_b32, false);
+  onTap(wf.btn, "Wi-Fi network", openWifi);
+  backTile(scr, cell(1, 1, 2, 2, y0), "BACK", acc, PG_MENU);
+}
+static void updateUpdate(const r8::DetSettings& d) {
+  char b[80];
+  snprintf(b, sizeof b, "Wi-Fi: %s", gWifiSsid[0] ? gWifiSsid : "not set up yet");
+  setText(uWifi, b);
+  setColor(uWifi, gWifiSsid[0] ? COL_TEXT : 0xFFB000);
+  char m[200] = "";
+  if (gUpMsg[0]) { strlcpy(m, gUpMsg, sizeof m); setColor(uMsg, accentRGB(d)); }
+  else if (gUpLast[0]) { snprintf(m, sizeof m, "Last try: %s\nLast restart: %s", gUpLast, gResetWhy); setColor(uMsg, 0xFFB000); }
+  setText(uMsg, m);
+  tileValue(uInst, gWifiSsid[0] ? "" : "set up the Wi-Fi network first");
+  lv_obj_set_style_text_color(uInst.title, C(gWifiSsid[0] ? COL_TEXT : COL_GREY), 0);
+}
+
+// ---- Wi-Fi picker: networks in range, strongest first
+static const int NET_MAX = 6;
+static upd::Net gNets[NET_MAX]; static int gNetN = 0;
+static void saveWifi(const char* ssid, const char* pass) {
+  strlcpy(gWifiSsid, ssid, sizeof gWifiSsid); strlcpy(gWifiPass, pass, sizeof gWifiPass);
+  prefs.putString("ssid", gWifiSsid); prefs.putString("pass", gWifiPass);
+  dlog("[ui] update Wi-Fi set to %s", gWifiSsid);
+}
+// touch keyboard: kbTarget 0 = network name (a hidden network), 1 = password for kbSsid
+static int kbTarget = 1; static char kbSsid[40] = ""; static bool kbShow = false;
+static void kbStart(int target, const char* ssid) { kbTarget = target; strlcpy(kbSsid, ssid, sizeof kbSsid); kbShow = false; page = PG_KEYS; rebuild = true; }
+static void pickNet(intptr_t k) {
+  if (k < 0 || k >= gNetN) return;
+  if (gNets[k].open) { saveWifi(gNets[k].ssid, ""); strlcpy(gUpMsg, "Saved (open network). Tap Install to update.", sizeof gUpMsg); page = PG_UPDATE; }
+  else kbStart(1, gNets[k].ssid);
+}
+static void rescan(intptr_t) { gNeedScan = true; rebuild = true; }
+static void otherNet(intptr_t) { kbStart(0, ""); }
+static lv_obj_t* wStatus = nullptr;
+static void buildWifi(lv_obj_t* scr, const r8::DetSettings& d) {
+  const int W = t4::width(), H = t4::height();
+  const uint32_t acc = accentRGB(d);
+  pageTitle(scr, "CHOOSE YOUR WI-FI", acc, W - 32);
+  const int bh = 84, by = H - 12 - bh;
+  wStatus = label(scr, &lv_font_montserrat_28, COL_GREY, gNeedScan ? "Scanning for Wi-Fi networks..." : gNetN ? "" : "No networks found. Try Rescan.");
+  lv_obj_align(wStatus, LV_ALIGN_TOP_MID, 0, 150);
+  if (!gNeedScan) {
+    const int top = 64, gap = 8, rh = (by - 12 - top - (NET_MAX - 1) * gap) / NET_MAX;
+    for (int i = 0; i < gNetN; i++) {
+      lv_obj_t* r = lv_btn_create(scr);
+      lv_obj_set_pos(r, 12, top + i * (rh + gap)); lv_obj_set_size(r, W - 24, rh);
+      const bool sel = !strcmp(gNets[i].ssid, gWifiSsid);
+      lv_obj_set_style_bg_color(r, C(sel ? dim(acc, 40) : COL_TILE), 0);
+      lv_obj_set_style_bg_color(r, C(dim(acc, 45)), LV_STATE_PRESSED);
+      lv_obj_set_style_border_color(r, C(sel ? acc : dim(acc, 70)), 0);
+      lv_obj_set_style_border_width(r, 3, 0); lv_obj_set_style_radius(r, 12, 0); lv_obj_set_style_shadow_width(r, 0, 0);
+      lv_obj_set_style_pad_hor(r, 14, 0); lv_obj_set_style_pad_ver(r, 0, 0);
+      lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+      char sig[24]; snprintf(sig, sizeof sig, "%s%d dBm", gNets[i].open ? "open  " : "", gNets[i].rssi);
+      lv_obj_t* rl = label(r, &lv_font_montserrat_20, COL_GREY, sig);
+      lv_obj_align(rl, LV_ALIGN_RIGHT_MID, 0, 0);
+      lv_obj_update_layout(rl);
+      const int nw = W - 24 - 28 - lv_obj_get_width(rl) - 16;
+      lv_obj_t* nl = label(r, &lv_font_montserrat_28, COL_TEXT, "");
+      fitText(nl, gNets[i].ssid, nw, rh - 8, &lv_font_montserrat_28);
+      lv_obj_set_width(nl, nw);
+      lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
+      lv_obj_align(nl, LV_ALIGN_LEFT_MID, 0, 0);
+      onTap(r, "Wi-Fi network", pickNet, i);
+    }
+  }
+  Cell a = cell(0, 0, 3, 1, by), b2 = cell(1, 0, 3, 1, by), c = cell(2, 0, 3, 1, by);
+  Tile rs = tile(scr, a.x, a.y, a.w, a.h, "Rescan", acc, &font_mont_b32, false); onTap(rs.btn, "Rescan", rescan);
+  Tile ot = tile(scr, b2.x, b2.y, b2.w, b2.h, "Other...", acc, &font_mont_b32, false); onTap(ot.btn, "Other network", otherNet);
+  backTile(scr, c, "BACK", acc, PG_UPDATE);
+}
+static void updateWifi() {
+  // The scan blocks for a few seconds: let the "Scanning..." screen reach the panel first, then scan and rebuild.
+  if (!gNeedScan || millis() - switchedMs < 150) return;
+  gNetN = upd::scan(gNets, NET_MAX);
+  gNeedScan = false; rebuild = true;
+  dlog("[ui] Wi-Fi scan: %d networks", gNetN);
+}
+
+// ---- keyboard page: LVGL's own text area and keyboard
+static lv_obj_t *kTa = nullptr;
+static Tile kShowT;
+static void kbToggleShow(intptr_t) {
+  kbShow = !kbShow;
+  if (kTa) lv_textarea_set_password_mode(kTa, kbTarget == 1 && !kbShow);
+  strlcpy(kShowT.t, kbShow ? "Hide" : "Show", sizeof kShowT.t); tileLayout(kShowT);
+}
+static void kbEvent(lv_event_t* e) {
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_CANCEL) { page = kbTarget == 0 ? PG_WIFI : PG_UPDATE; return; }
+  if (code != LV_EVENT_READY || !kTa) return;
+  const char* t = lv_textarea_get_text(kTa);
+  if (kbTarget == 0) { if (t[0]) kbStart(1, t); return; }          // a typed network name: now its password
+  saveWifi(kbSsid, t);
+  strlcpy(gUpMsg, "Saved. Tap Install to update.", sizeof gUpMsg);
+  page = PG_UPDATE;
+}
+static void buildKeys(lv_obj_t* scr, const r8::DetSettings& d) {
+  const int W = t4::width(), H = t4::height();
+  const uint32_t acc = accentRGB(d);
+  char t[60];
+  if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
+  const int sw = 130;
+  Slot ttl = slot(scr, 16, 4, W - 32, 48, acc, LV_ALIGN_LEFT_MID);
+  slotText(ttl, t, &font_mont_b32, &lv_font_montserrat_20);
+  kTa = lv_textarea_create(scr);
+  lv_textarea_set_one_line(kTa, true);
+  lv_textarea_set_max_length(kTa, kbTarget == 0 ? 32 : 63);
+  lv_textarea_set_password_mode(kTa, kbTarget == 1 && !kbShow);
+  lv_textarea_set_placeholder_text(kTa, kbTarget == 0 ? "type the network name" : "type the password");
+  lv_obj_set_style_text_font(kTa, &lv_font_montserrat_28, 0);
+  lv_obj_set_style_bg_color(kTa, C(COL_TILE), 0);
+  lv_obj_set_style_text_color(kTa, C(COL_TEXT), 0);
+  lv_obj_set_style_border_color(kTa, C(acc), 0);
+  lv_obj_set_style_border_width(kTa, 3, 0);
+  lv_obj_set_style_radius(kTa, 12, 0);
+  lv_obj_set_style_text_color(kTa, C(COL_GREY), LV_PART_TEXTAREA_PLACEHOLDER);
+  lv_obj_set_style_bg_color(kTa, C(acc), LV_PART_CURSOR);
+  lv_obj_set_pos(kTa, 12, 56);
+  lv_obj_set_size(kTa, kbTarget == 1 ? W - 24 - sw - 12 : W - 24, 64);
+  lv_obj_add_state(kTa, LV_STATE_FOCUSED);                       // shows the cursor
+  if (kbTarget == 1) {
+    kShowT = tile(scr, W - 12 - sw, 56, sw, 64, kbShow ? "Hide" : "Show", acc, &lv_font_montserrat_28, false);
+    onTap(kShowT.btn, "Show password", kbToggleShow);
+  }
+  lv_obj_t* kb = lv_keyboard_create(scr);
+  const int ky = 132;
+  lv_obj_set_align(kb, LV_ALIGN_TOP_LEFT);                      // lv_keyboard_create aligns it to the bottom
+  lv_obj_set_pos(kb, 0, ky); lv_obj_set_size(kb, W, H - ky);
+  lv_obj_set_style_bg_color(kb, lv_color_black(), 0);
+  lv_obj_set_style_pad_all(kb, 6, 0);
+  lv_obj_set_style_pad_gap(kb, 6, 0);
+  lv_obj_set_style_text_font(kb, H > W ? &lv_font_montserrat_24 : &lv_font_montserrat_28, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(kb, C(0x303030), LV_PART_ITEMS);
+  lv_obj_set_style_text_color(kb, C(COL_TEXT), LV_PART_ITEMS);
+  lv_obj_set_style_radius(kb, 8, LV_PART_ITEMS);
+  lv_obj_set_style_border_width(kb, 0, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(kb, C(dim(acc, 45)), LV_PART_ITEMS | LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(kb, C(dim(acc, 35)), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_keyboard_set_textarea(kb, kTa);
+  lv_obj_add_event_cb(kb, kbEvent, LV_EVENT_READY, nullptr);
+  lv_obj_add_event_cb(kb, kbEvent, LV_EVENT_CANCEL, nullptr);
+}
+
+// ---- the update itself: progress screen, then the result, then a restart
+static lv_obj_t *rLine = nullptr, *rErr = nullptr, *rBar = nullptr, *rPct = nullptr, *rHint = nullptr;
+static void buildUpRun(lv_obj_t* scr) {
+  const int W = t4::width(), H = t4::height();
+  Slot ttl = slot(scr, 16, 10, W - 32, 56, 0xFFB000, LV_ALIGN_CENTER);
+  slotText(ttl, "SOFTWARE UPDATE", &font_mont_b48, &lv_font_montserrat_24);
+  rLine = label(scr, &lv_font_montserrat_28, COL_TEXT, "Starting...");
+  lv_label_set_long_mode(rLine, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(rLine, W - 48);
+  lv_obj_set_style_text_align(rLine, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(rLine, LV_ALIGN_TOP_MID, 0, H / 2 - 110);
+  rErr = label(scr, &lv_font_montserrat_24, COL_TEXT, "");
+  lv_label_set_long_mode(rErr, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(rErr, W - 48);
+  lv_obj_set_style_text_align(rErr, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(rErr, LV_ALIGN_TOP_MID, 0, H / 2 + 10);
+  rBar = lv_bar_create(scr);
+  lv_obj_set_size(rBar, W - 96, 34);
+  lv_obj_align(rBar, LV_ALIGN_TOP_MID, 0, H / 2 + 10);
+  lv_bar_set_range(rBar, 0, 100);
+  lv_obj_set_style_bg_color(rBar, C(0x303030), 0);
+  lv_obj_set_style_bg_color(rBar, C(0x3CE65A), LV_PART_INDICATOR);
+  lv_obj_add_flag(rBar, LV_OBJ_FLAG_HIDDEN);
+  rPct = label(scr, &font_mont_b32, COL_TEXT, "");
+  lv_obj_align(rPct, LV_ALIGN_TOP_MID, 0, H / 2 + 56);
+  rHint = label(scr, &lv_font_montserrat_24, COL_GREY, "Hold BOOT to cancel");
+  lv_obj_align(rHint, LV_ALIGN_BOTTOM_MID, 0, -18);
+}
+static void upRunShow(const upd::Status& us) {
+  if (us.state == upd::S_RUN) {
+    setText(rLine, us.line[0] ? us.line : "Starting...");
+    if (us.pct >= 0) {
+      show(rBar, true); lv_bar_set_value(rBar, us.pct, LV_ANIM_OFF);
+      char p[8]; snprintf(p, sizeof p, "%d%%", us.pct); setText(rPct, p);
+    }
+    return;
+  }
+  show(rBar, false); setText(rPct, ""); setText(rErr, "");
+  if (us.state == upd::S_OK) { setFont(rLine, &font_mont_b48); setColor(rLine, 0x3CE65A); setText(rLine, "Updated. Restarting..."); }
+  else if (us.state == upd::S_LATEST) { setFont(rLine, &font_mont_b32); setColor(rLine, 0x3CE65A); setText(rLine, "You have the latest version"); }
+  else {
+    setFont(rLine, &font_mont_b48); setColor(rLine, 0xFF3B30); setText(rLine, "Update failed");
+    setText(rErr, us.err);
+  }
+  setText(rHint, "The display restarts in a moment");
+}
+
 #if THEME_CLASSIC
 #include "t4s3_classic.h"
 #endif
@@ -1719,6 +1985,10 @@ static void build(Kind k, const Snap& s) {
     case K_DIAG:   buildDiag(scr, s.det); break;
     case K_FORGET: buildForget(scr, s.det); break;
     case K_FINDDET: buildFindDet(scr, s.det); break;
+    case K_UPDATE: buildUpdate(scr, s.det); break;
+    case K_WIFI:   buildWifi(scr, s.det); break;
+    case K_KEYS:   buildKeys(scr, s.det); break;
+    case K_UPRUN:  buildUpRun(scr); break;
     default: break;
   }
   lv_scr_load(scr);
@@ -1728,8 +1998,32 @@ static void build(Kind k, const Snap& s) {
   builtDetSeq = s.detSeq;
   switchedMs = millis();
   rebuild = false;
-  static const char* const nm[] = {"none", "idle", "alert", "menu", "orientation", "colors", "diagnostics", "forget"};
+  static const char* const nm[] = {"none", "idle", "alert", "menu", "orientation", "colors", "diagnostics", "forget",
+                                   "detector", "update", "wifi", "keyboard", "updating"};
   if (t4::touchLog) Serial.printf("[ui] screen: %s (%dx%d)\n", nm[k], t4::width(), t4::height());
+}
+
+// Install latest update: the progress screen, the update task (t4s3_net.h) followed from here, the result, a restart.
+// The loop task stays in here until the restart (the update has paused Bluetooth; nothing else needs it meanwhile).
+static void runUpdate(const Snap& s) {
+  gUpGo = false;
+  dlog("[ui] software update: start (Wi-Fi %s)", gWifiSsid);
+  if (!upd::start(gWifiSsid, gWifiPass)) {
+    strlcpy(gUpMsg, "Could not start the update (out of memory). Restart the display and try again.", sizeof gUpMsg);
+    page = PG_UPDATE; rebuild = true; return;
+  }
+  page = PG_UPDATE;
+  build(K_UPRUN, s);
+  upd::Status us; uint32_t seen = 0xFFFFFFFF;
+  for (;;) {
+    upd::get(us);
+    if (us.seq != seen) { seen = us.seq; upRunShow(us); }
+    lv_timer_handler();
+    if (us.state != upd::S_RUN) break;
+    delay(20);
+  }
+  for (uint32_t t0 = millis(); millis() - t0 < (us.state == upd::S_OK ? 1500u : 4500u);) { lv_timer_handler(); delay(20); }
+  upd::restart();
 }
 
 static void pollBoot() {                         // BOOT button: hold 0.7 s = open / close the menu
@@ -1752,6 +2046,16 @@ static void begin() {
   }
   gColSrc = prefs.getUChar("colsrc", 0) ? 1 : 0;
   gFrameCol = prefs.getUChar("frame", 5) & 7;
+  strlcpy(gWifiSsid, prefs.getString("ssid", "").c_str(), sizeof gWifiSsid);
+  strlcpy(gWifiPass, prefs.getString("pass", "").c_str(), sizeof gWifiPass);
+  strlcpy(gUpLast, prefs.getString("updstep", "").c_str(), sizeof gUpLast);
+  { const char* r = "other";
+    switch (esp_reset_reason()) {
+      case ESP_RST_POWERON: r = "power on"; break; case ESP_RST_SW: r = "restart"; break; case ESP_RST_PANIC: r = "CRASH"; break;
+      case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: r = "watchdog"; break;
+      case ESP_RST_BROWNOUT: r = "LOW POWER"; break; case ESP_RST_DEEPSLEEP: r = "sleep"; break; default: break; }
+    strlcpy(gResetWhy, r, sizeof gResetWhy); }
+  if (gUpLast[0]) dlog("[boot] reset reason: %s, last update step: %s", gResetWhy, gUpLast);
 #if THEME_GFX
   thLoad();
 #endif
@@ -1781,6 +2085,7 @@ static uint32_t lastWarnMs = 0;
 
 static void loop(const View& vIn) {
   pollBoot();
+  if (gUpGo) { runUpdate(snap()); return; }     // returns only if the update could not start
   if (brightSaveAt && (int32_t)(millis() - brightSaveAt) >= 0) {
     brightSaveAt = 0;
     if (prefs.getUChar("bpct", 0) != gBrightPct) prefs.putUChar("bpct", (uint8_t)gBrightPct);
@@ -1807,6 +2112,9 @@ static void loop(const View& vIn) {
     case PG_DIAG:   want = K_DIAG; break;
     case PG_FORGET: want = K_FORGET; break;
     case PG_FINDDET: want = K_FINDDET; break;
+    case PG_UPDATE: want = K_UPDATE; break;
+    case PG_WIFI:   want = K_WIFI; break;
+    case PG_KEYS:   want = K_KEYS; break;
     default:        want = warn ? K_ALERT : K_IDLE;
   }
   // Any page follows the linked detector's colors: rebuild when its frame color changes (switching from a blue DS1 to a
@@ -1836,6 +2144,8 @@ static void loop(const View& vIn) {
 #endif
     case K_DIAG:   updateDiag(v); break;
     case K_FINDDET: updateFindDet(); break;
+    case K_UPDATE: updateUpdate(s.det); break;
+    case K_WIFI:   updateWifi(); break;
     default: break;
   }
   ::menuOpen = page != PG_MAIN;
@@ -1861,6 +2171,10 @@ static bool command(const char* c) {
   }
   { int k; if (sscanf(c, "pickgo %d", &k) == 1) { pickSlot(k); Serial.printf("@OK pick tile %d (%s)\n", k, gPickName); return true; } }
 #endif
+  if (!strcmp(c, "update")) {                     // Menu > Software Update > Install, from USB
+    if (!gWifiSsid[0]) { Serial.println("@ERR no Wi-Fi network set up (Menu > Software Update > Wi-Fi network)"); return true; }
+    gUpGo = true; Serial.printf("@OK update: joining %s\n", gWifiSsid); return true;
+  }
   if (!strcmp(c, "fit")) { Serial.printf("@OK fit misses %u\n", (unsigned)fitMisses); return true; }
   if (sscanf(c, "shotrows %d %d", &a, &b) == 2) { t4::shotRows(a, b); return true; }
   if (sscanf(c, "touchlog %d", &a) == 1) {
@@ -1878,7 +2192,9 @@ static bool command(const char* c) {
     else if (!strcmp(p, "diag")) page = PG_DIAG;
     else if (!strcmp(p, "forget")) page = PG_FORGET;
     else if (!strcmp(p, "finddet")) page = PG_FINDDET;
-    else { Serial.println("@ERR ui main|menu|orient|colors|diag|forget"); return true; }
+    else if (!strcmp(p, "update")) page = PG_UPDATE;
+    else if (!strcmp(p, "wifi")) { gNeedScan = true; page = PG_WIFI; }
+    else { Serial.println("@ERR ui main|menu|orient|colors|diag|forget|finddet|update|wifi"); return true; }
     Serial.printf("@OK ui %s\n", p);
     return true;
   }
