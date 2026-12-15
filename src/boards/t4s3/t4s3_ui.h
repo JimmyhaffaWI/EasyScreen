@@ -1643,7 +1643,7 @@ static void updateDiag(const View& v) {
     SpotState sp; spotSnapshot(sp);
     if (sp.lastMs && millis() - sp.lastMs < 75000) {
       const bool named = sp.label[0] && strcmp(sp.label, "Spotter");
-      snprintf(it, sizeof it, "Spotter%s%s (%s): %d hit%s, BLE %u/s, Wi-Fi %u/s", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
+      snprintf(it, sizeof it, "%s%s%s (%s): %d hit%s, BLE %u/s, Wi-Fi %u/s", spotIsPi(sp) ? "Pi box" : "Spotter", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
                sp.n, sp.n == 1 ? "" : "s", (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
       packItem(b, sizeof b, ls, it, w);
       for (int i = 0; i < sp.n && i < 3; i++) {

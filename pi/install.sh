@@ -1,0 +1,60 @@
+#!/bin/bash
+# Installs the EasyScreen Pi box service on Raspberry Pi OS (Lite, 64-bit recommended; Pi 3 or later).
+#   git clone -b test-branch https://github.com/JimmyhaffaWI/EasyScreen.git
+#   sudo EasyScreen/pi/install.sh
+# Run it again to update (your /etc/easyscreen-pi.conf is kept).
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo $0"; exit 1; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DEST=/opt/easyscreen-pi
+
+if grep -q "boot=overlay" /proc/cmdline 2>/dev/null; then
+  echo "The read-only (overlay) file system is on, so nothing installed now would survive a restart."
+  echo "Turn it off first: sudo raspi-config nonint do_overlayfs 1 && sudo reboot   then run this again."
+  exit 1
+fi
+
+echo "== packages"
+apt-get update -qq
+apt-get install -y -qq python3-venv python3-serial rtl-sdr bluez >/dev/null
+
+echo "== RTL-SDR: keep the TV-tuner driver off the dongle"
+echo "blacklist dvb_usb_rtl28xxu" > /etc/modprobe.d/easyscreen-rtlsdr.conf
+modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true
+
+echo "== Bluetooth on"
+rfkill unblock bluetooth 2>/dev/null || true
+systemctl enable --now bluetooth >/dev/null
+
+echo "== program in $DEST"
+mkdir -p "$DEST"
+[ -x "$DEST/venv/bin/python" ] || python3 -m venv --system-site-packages "$DEST/venv"
+"$DEST/venv/bin/pip" install -q --upgrade "bleak>=0.22"
+rm -rf "$DEST/easyscreen_pi"
+cp -r "$HERE/easyscreen_pi" "$DEST/"
+cat > /usr/local/bin/easyscreen-pi <<EOF
+#!/bin/sh
+cd $DEST && exec $DEST/venv/bin/python -m easyscreen_pi "\$@"
+EOF
+chmod +x /usr/local/bin/easyscreen-pi
+[ -f /etc/easyscreen-pi.conf ] || cp "$HERE/easyscreen-pi.conf" /etc/easyscreen-pi.conf
+mkdir -p /var/lib/easyscreen-pi
+
+echo "== service"
+cp "$HERE/easyscreen-pi.service" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable easyscreen-pi >/dev/null
+systemctl restart easyscreen-pi
+
+cat <<'EOF'
+
+Installed. Next:
+  1. Pair with the display (once). Display linked to the detector, then on it: Menu > Pair phone. Here:
+       sudo systemctl stop easyscreen-pi && sudo easyscreen-pi pair && sudo systemctl start easyscreen-pi
+  2. Check it:   journalctl -u easyscreen-pi -f      (Ctrl-C to stop watching)
+     SDR levels: sudo systemctl stop easyscreen-pi && sudo easyscreen-pi sdr
+  3. Protect the SD card from the car cutting power (do this LAST, after pairing):
+       sudo raspi-config nonint do_overlayfs 0 && sudo reboot
+     Changes after that are forgotten at every restart. To change settings or pair again later:
+       sudo raspi-config nonint do_overlayfs 1 && sudo reboot
+EOF

@@ -1,0 +1,14 @@
+[Unit]
+Description=EasyScreen Pi box (Spotter + SDR -> display)
+After=bluetooth.target
+Wants=bluetooth.target
+
+[Service]
+ExecStart=/opt/easyscreen-pi/venv/bin/python -m easyscreen_pi run --config /etc/easyscreen-pi.conf
+WorkingDirectory=/opt/easyscreen-pi
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
