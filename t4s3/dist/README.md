@@ -19,6 +19,11 @@ flasher, or build it from source (`pio run -e t4s3_classic -t upload`).
 
 The T4-S3 is updated over USB with the installer page. It writes the whole image except the settings area, so the
 display keeps its settings and its pairings with detectors and phones. Another flasher writing a `-full-0x0.bin` file at
-0x0 clears them, see [docs/SETUP.md](../../docs/SETUP.md). Wi-Fi updates aren't in the T4-S3 firmware yet.
+0x0 clears them, see [docs/SETUP.md](../../docs/SETUP.md).
+
+From the first release after 1.2.2 the T4-S3 also updates itself over Wi-Fi: Menu > Update (Software Update), pick
+the home Wi-Fi, then Install latest update. Each look reads its own manifest here: `latest.json` (Vortex),
+`latest-classic.json`, `latest-scope.json`, `latest-redline.json`, `latest-valentine.json`, so a display never
+switches looks. Version 1.2.2 itself has no Wi-Fi update: install the newer release over USB once.
 
 Built from this repository with PlatformIO (envs `t4s3`, `t4s3_demo`, `t4s3_classic`, `t4s3_classic_demo`). The checks are described in [docs/TECHNICAL.md](../../docs/TECHNICAL.md).

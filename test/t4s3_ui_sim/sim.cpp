@@ -120,6 +120,22 @@ bool begin(Orient o, bool) {
 }
 }
 static bool wantPortrait = false;
+// Menu > Software Update: the Wi-Fi side (t4s3_net.h on the device) as a stand-in with fixed networks and a fixed status
+#define FW_BUILD "Dec 15 2026 09:30:00"
+#define T4S3_NO_NET 1
+namespace upd {
+struct Net { char ssid[34]; int8_t rssi; bool open; };
+enum State : uint8_t { S_IDLE, S_RUN, S_OK, S_LATEST, S_FAIL };
+struct Status { State state; int pct; char line[100]; char err[110]; uint32_t seq; };
+static Status simSt = {S_RUN, 62, "Downloading the update...", "", 1};
+static void get(Status& o) { o = simSt; }
+static int scan(Net* out, int max) {
+  static const Net n[] = {{"HomeWiFi", -48, false}, {"Garage-2.4G", -61, false}, {"NETGEAR47", -70, false}, {"xfinitywifi", -78, true}};
+  int k = 0; for (const Net& x : n) if (k < max) out[k++] = x; return k;
+}
+static bool start(const char*, const char*) { return true; }
+static void restart() {}
+}
 #include "t4s3_ui.h"
 
 static void settle(int loops = 6) { for (int i = 0; i < loops; i++) { simMs += 60; View v = buildView(); ui::loop(v); } lv_refr_now(nullptr); }
@@ -174,6 +190,17 @@ int main(int argc, char** argv) {
   g.alerts = r8::AlertSnapshot(); ui::lastWarnMs = 0; simMs += 5000; settle();
   ui::page = ui::PG_MENU; settle(); SHOT("30_menu");
   ui::page = ui::PG_COLORS; settle(); SHOT("31_colors");
+  // Menu > Software Update: the page, the Wi-Fi picker, the keyboard, the progress screen and a failed result
+  ui::page = ui::PG_UPDATE; settle(); SHOT("40_update_new");
+  prefs.putString("ssid", "HomeWiFi"); strcpy(ui::gWifiSsid, "HomeWiFi"); strcpy(ui::gUpMsg, "Saved. Tap Install to update."); settle(); SHOT("41_update");
+  ui::gNeedScan = true; ui::page = ui::PG_WIFI; settle(2); SHOT("42_wifi_scanning"); simMs += 400; settle(); SHOT("43_wifi");
+  ui::kbStart(1, "HomeWiFi"); settle(); SHOT("44_keyboard");
+  ui::page = ui::PG_UPDATE; settle();
+  { auto refresh = [] { for (int i = 0; i < 3; i++) { simMs += 30; lv_timer_handler(); } lv_refr_now(nullptr); };   // the update screen is
+    ui::Snap s = ui::snap(); ui::build(ui::K_UPRUN, s); ui::upRunShow(upd::simSt); refresh(); SHOT("45_updating");      // drawn by runUpdate, not loop
+    upd::Status f = upd::simSt; f.state = upd::S_FAIL; strcpy(f.err, "could not join HomeWiFi (check the password)"); ui::upRunShow(f); refresh(); SHOT("46_update_failed");
+    f.state = upd::S_OK; f.err[0] = 0; ui::upRunShow(f); refresh(); SHOT("47_update_ok"); }
+  ui::page = ui::PG_MAIN; settle();
   printf("fit misses: %u\n", (unsigned)ui::fitMisses);
   return 0;
 }
