@@ -281,6 +281,28 @@ class EventLog:
             "pi_only": sum(1 for p, d in zip(pi_caught, det_caught) if p and not d),
         }
 
+    def share_patterns(self):
+        """The Learn table without anything that points at a person or a place, for "Share what it learned":
+        - no single devices (id: keys: addresses), no times, no positions;
+        - a name pattern (Bluetooth / Wi-Fi name) only when it was seen at 2+ marks and doesn't look like someone's own
+          device name ("Jim's iPhone");
+        - only patterns that a mark or your own Learn-tab choice actually said something about."""
+        with self.lock:
+            rows = self.db.execute("SELECT key, descr, pos, neg, status FROM learn").fetchall()
+        out = []
+        for k, d, p, n, st in rows:
+            if k.startswith("id:") or not (p or n or st in ("rule", "ignore")):
+                continue
+            named = k.startswith(("bname:", "ssid:")) or (k.startswith("cid:") and k.count(":") >= 2)
+            if named:
+                if p + n < 2 and st not in ("rule", "ignore"):
+                    continue
+                if re.search(r"['\u2019]s\b|\bmy\b", k, re.I):            # "Jim's iPhone", "My Galaxy"
+                    continue
+            out.append({"key": k, "desc": d, "pos": p, "neg": n, "status": st})
+        out.sort(key=lambda r: (-(r["pos"] + r["neg"]), r["key"]))
+        return out
+
     def export_csv(self, t0=0, t1=None):
         f = io.StringIO()
         w = csv.writer(f)

@@ -63,6 +63,10 @@ DEFAULTS = {
         "password": "",
     },
     # Updates from the phone page (never by themselves): the GitHub repository and branch.
+    # Share what it learned (Learn tab): the anonymous file goes by email to whoever keeps the community list.
+    "share": {
+        "email": "",                 # where the Email button sends it; empty: Download only
+    },
     "update": {
         "repo": "JimmyhaffaWI/EasyScreen",
         "branch": "main",
@@ -137,6 +141,8 @@ class Config:
         self.auto_pair = g("display", "auto_pair").lower() in ("yes", "true", "1", "on")
         self.auto_protect = g("box", "auto_protect").lower() in ("yes", "true", "1", "on")
         self.name_suffix = g("display", "name_suffix")
+        self.share_email = g("share", "email")
+        self.community_path = os.path.join(self.freqs_dir, "learned.json")   # pi/community/learned.json, with the channels
 
     def data_dir(self):
         """A folder that survives the read-only (overlay) SD card if possible."""

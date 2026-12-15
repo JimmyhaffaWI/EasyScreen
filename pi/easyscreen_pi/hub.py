@@ -150,6 +150,7 @@ class Hub:
         self.descs = {}                                # feature key -> description, for marks
         self.combo_score_logged = 0
         self.health_down = []                          # inputs that are down (health.py), sent to the display as a W line
+        self.community = {}                            # feature key -> description: police gear learned by many boxes
 
     # ---- hello / status / snapshot
     def hello_line(self):
@@ -391,6 +392,20 @@ class Hub:
             self._log("combo", "P", key="combo", label=rule, score=best_score, rssi=cur.rssi, info={"parts": name, "v": VERSION})
 
     # ---- from the Spotter (on the event loop)
+    def load_community(self, path):
+        """The community list (pi/community/learned.json, from tools/merge_learned.py): patterns that several boxes'
+        owners marked as police gear. They count like gear you approved yourself, unless you ignore them (Learn tab)."""
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            self.community = {r["key"]: r.get("desc", r["key"]) for r in d.get("rules", [])
+                              if isinstance(r, dict) and isinstance(r.get("key"), str) and not r["key"].startswith("id:")}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            self.community = {}
+        if self.community:
+            log.info("community list: %d police gear patterns", len(self.community))
+        return len(self.community)
+
     def _features(self, proto, addr, pub, cid, u16, name, rule=None):
         fs = features(proto, addr, pub, cid, u16, name) + ([("rule:" + rule, "rule \"%s\"" % rule)] if rule else [])
         for k, d in fs:
@@ -402,6 +417,12 @@ class Hub:
         if self.events:
             self.events.seen(keys)
             st = self.events.status_of(keys)
+        if st is None and self.community:              # your own choices first; then the community list
+            for k in keys:
+                if k in self.community:
+                    self.descs.setdefault(k, self.community[k])
+                    st = "community:" + k
+                    break
         return fs, st
 
     def spotter_line(self, line):
@@ -430,10 +451,12 @@ class Hub:
             except ValueError:
                 return
             fs, st = self._features(f[1], f[2], f[4] == "1", f[5], f[6], f[7])
-            if st and st != "ignore":                  # a feature you approved as police gear
-                desc = dict(fs).get(st, st)
-                self._update(f[1], f[2], "P", LEARNED_SCORE, LEARNED_SCORE, rssi, ("Learned: " + desc)[:40], f[7],
-                             keys=[k for k, _ in fs])
+            if st and st != "ignore":                  # a feature you approved as police gear, or the community list's
+                community = st.startswith("community:")
+                key = st.split(":", 1)[1] if community else st
+                desc = dict(fs).get(key, key)
+                self._update(f[1], f[2], "P", LEARNED_SCORE, LEARNED_SCORE, rssi, (("Community: " if community else "Learned: ") + desc)[:40],
+                             f[7], keys=[k for k, _ in fs])
             elif self.events:
                 self.events.add("unk", f[1], key=f[2], label=f[7], rssi=rssi, info={"cid": f[5], "u16": f[6], "pub": f[4]},
                                 pos=self.position())

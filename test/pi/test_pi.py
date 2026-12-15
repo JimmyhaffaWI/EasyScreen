@@ -593,6 +593,94 @@ class HealthAndAccuracy(unittest.TestCase):
         self.assertEqual(v["0.3.3"]["alerts"], 2); self.assertEqual(v["before 0.3.3"]["alerts"], 1)
 
 
+
+class ShareLearned(unittest.TestCase):
+    """Share what it learned: nothing that points at a person or place leaves; the merge needs several boxes."""
+
+    def _log(self):
+        from easyscreen_pi import eventlog
+        log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 1e9)
+        for police in (True, True):
+            log._count(police, {"id:aa:bb:cc:dd:ee:ff": "this device", "oui:00:30:44": "Bluetooth maker 00:30:44",
+                                "bname:AXON-#": 'Bluetooth named like "AXON-#"', "bname:Jim's iPhone": "Bluetooth named like Jim's iPhone"},
+                        (43.07, -89.4), 1000.0)
+        log._count(False, {"ssid:CityBus-#": 'Wi-Fi named like "CityBus-#"'}, (43.0, -89.0), 2000.0)
+        log.set_status("u16:fe6c", "rule")
+        return log
+
+    def test_share_has_no_addresses_places_or_times(self):
+        log = self._log()
+        keys = [r["key"] for r in log.share_patterns()]
+        self.assertIn("oui:00:30:44", keys); self.assertIn("bname:AXON-#", keys); self.assertIn("u16:fe6c", keys)
+        self.assertNotIn("id:aa:bb:cc:dd:ee:ff", keys)                            # no single devices
+        self.assertNotIn("bname:Jim's iPhone", keys)                              # no one's own device name
+        self.assertNotIn("ssid:CityBus-#", keys)                                  # a name seen at one mark only
+        text = json.dumps(log.share_patterns())
+        for bad in ("43.07", "-89.4", "1000", "aa:bb:cc"):
+            self.assertNotIn(bad, text)
+
+    def test_app_share_file(self):
+        from easyscreen_pi import control
+        app = control.App.__new__(control.App)
+        d = tempfile.mkdtemp()
+        app.cfg = types.SimpleNamespace(area_state="WI", share_email="jim@example.com", state_path=os.path.join(d, "s.json"))
+        app.cfg.load_state = lambda: json.load(open(app.cfg.state_path)) if os.path.exists(app.cfg.state_path) else {}
+        app.cfg.save_state = lambda st: json.dump(st, open(app.cfg.state_path, "w"))
+        app.hub = types.SimpleNamespace(sp={"fw": "0.3.0"})
+        log = self._log()
+        app._events = lambda: log
+        a = app.share(); b = app.share()
+        self.assertEqual(a["email"], "jim@example.com")
+        self.assertEqual(a["data"]["box"], b["data"]["box"])                     # the same random name every time
+        self.assertEqual(set(a["data"]), {"kind", "format", "box", "month", "pi", "spotter", "state", "patterns", "accuracy"})
+        self.assertRegex(a["data"]["month"], r"^\d{4}-\d{2}$")
+
+    def test_merge_needs_several_boxes(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import merge_learned as ml
+        inbox = tempfile.mkdtemp()
+        def box(name, pats, month="2026-12"):
+            return {"kind": "easyscreen-learned", "format": 1, "box": name, "month": month, "patterns": pats,
+                    "accuracy": {"rules": [{"name": "Axon body cam", "alerts": 2, "hints": 0, "police": 2, "not": 0, "unmarked": 0}], "versions": []}}
+        gear = {"key": "oui:00:30:44", "desc": "Bluetooth maker 00:30:44", "pos": 3, "neg": 0, "status": "candidate"}
+        bus = {"key": "ssid:CityBus-#", "desc": "Wi-Fi named like CityBus-#", "pos": 2, "neg": 0, "status": "candidate"}
+        json.dump(box("a", [gear, bus, {"key": "id:aa", "desc": "x", "pos": 9, "neg": 0, "status": "rule"}]), open(os.path.join(inbox, "a.json"), "w"))
+        json.dump(box("a", [gear, bus], "2026-11"), open(os.path.join(inbox, "a-old.json"), "w"))     # the same box again
+        json.dump(box("b", [gear]), open(os.path.join(inbox, "b.json"), "w"))
+        open(os.path.join(inbox, "c.txt"), "w").write("EasyScreen learned data. Please send it as it is:\n\n" + json.dumps(box("c", [gear])))
+        import email.message
+        m = email.message.EmailMessage(); m["Subject"] = "EasyScreen learned data"; m.set_content("attached")
+        m.add_attachment(json.dumps(box("d", [dict(bus, pos=0, neg=3)])).encode(), maintype="application", subtype="json", filename="x.json")
+        open(os.path.join(inbox, "d.eml"), "wb").write(bytes(m))
+        out, boxes = ml.merge(ml.read_inbox(inbox), min_boxes=3)
+        self.assertEqual(len(boxes), 4)
+        self.assertEqual([r["key"] for r in out["rules"]], ["oui:00:30:44"])     # 3 boxes; the bus only 1 (and 1 against)
+        self.assertEqual(out["rules"][0]["boxes"], 3)
+        rp = os.path.join(inbox, "r.csv"); ml.report(boxes, rp)
+        self.assertIn("Axon body cam,4,8", open(rp).read())
+
+    def test_community_list_in_the_hub(self):
+        from easyscreen_pi import eventlog
+        d = tempfile.mkdtemp(); p = os.path.join(d, "learned.json")
+        json.dump({"rules": [{"key": "bname:GTX-#", "desc": 'Bluetooth named like "GTX-#"', "boxes": 4}, {"key": "id:aa", "desc": "x"}]}, open(p, "w"))
+        out = []
+        h = hubmod.Hub("", out.append, clock=lambda: 5000.0)
+        self.assertEqual(h.load_community(p), 1)                                 # no single devices, even if one is there
+        h.spotter_line("U|b|11:22:33:44:55:77|-60|0|0a12|-|GTX-4410")
+        hl = [l for l in out if l.startswith("H|b|11:22:33:44:55:77|P|65|65|")]
+        self.assertTrue(hl and "Community: Bluetooth named like" in hl[0] and hl[0].endswith("|Community"), out)
+        h.events = eventlog.EventLog(os.path.join(d, "e.db"), clock=lambda: 5000.0)   # your own "ignore" wins
+        h.events.set_status("bname:GTX-#", "ignore")
+        out.clear(); h.spotter_line("U|b|11:22:33:44:55:88|-60|0|0a12|-|GTX-5510")
+        self.assertFalse([l for l in out if l.startswith("H|b|11:22:33:44:55:88")])
+
+    def test_share_email_setting(self):
+        from easyscreen_pi import web
+        self.assertEqual(web.validate({"share.email": "jim@example.com"}), {("share", "email"): "jim@example.com"})
+        self.assertEqual(web.validate({"share.email": ""}), {("share", "email"): ""})
+        self.assertRaises(ValueError, web.validate, {"share.email": "not an address"})
+
+
 def _uls_zip(path):
     """A tiny l_LMpriv.zip in the FCC's layout (pipe-delimited, one .dat per record type)."""
     def rec(*f):

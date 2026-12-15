@@ -18,6 +18,7 @@ log = logging.getLogger("update")
 APP_DIR = "/opt/easyscreen-pi"
 SPOTTER_BIN = "spotter/dist/spotter_esp32-full-0x0.bin"
 SPOTTER_SRC = "src/spotter/spotter_main.cpp"
+COMMUNITY = "pi/community/learned.json"   # police gear learned by many boxes (tools/merge_learned.py), with the channels
 EXTRA = {"pi/guard.sh": (APP_DIR + "/guard.sh", 0o755)}
 
 
@@ -70,7 +71,7 @@ class Updater:
         out["pi"] = {"have": VERSION, "new": new_v, "files": len(changed), "update": bool(changed)}
         st = self.cfg.area_state
         ch = []
-        for p in (["pi/freqs/%s.json.gz" % st] if st else []) + ["pi/freqs/index.json"]:
+        for p in (["pi/freqs/%s.json.gz" % st] if st else []) + ["pi/freqs/index.json", COMMUNITY]:
             if p in tree and self._local_sha(os.path.join(self.cfg.freqs_dir, os.path.basename(p))) != tree[p]:
                 ch.append(p)
         out["channels"] = {"state": st, "update": bool(ch), "files": ch,
@@ -125,7 +126,7 @@ class Updater:
     def install_channels(self):
         tree = (self.last or {}).get("_tree") or self.check() and self.last["_tree"]
         n = 0
-        for p in [p for p in tree if p.startswith("pi/freqs/")]:
+        for p in [p for p in tree if p.startswith("pi/freqs/") or p == COMMUNITY]:
             self.persist.write(os.path.join(self.cfg.freqs_dir, os.path.basename(p)), self._get(p, tree))
             n += 1
         log.info("channel files updated (%d)", n)
