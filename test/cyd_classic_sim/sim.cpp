@@ -16,6 +16,7 @@ EspStub ESP;
 
 #include "core.h"          // the real shared state and view model (with the sim's diag.h)
 #include "ble_link.h"      // empty in the demo configuration
+#include "spotter_link.h"  // what a Spotter reports (fed with sample lines for the diagnostics shot)
 static void applyBrightness() {}
 static void cfgReply() {}
 static std::vector<std::string> sentCmds;
@@ -91,6 +92,13 @@ int main() {
   ui::gScPh = 0; ui::gScMph = false; ui::gScCmp = false; ui::resetKeys(); settle(); dump("speed-compass-off");
   ui::gScMph = ui::gScCmp = true; ui::resetKeys(); g.alerts = r8::AlertSnapshot(); settle();
 #endif
+  spotLine("I|0.1.0|Spotter|roof|25");
+  spotLine("H|b|5a:11:22:33:44:55|P|80|80|-67|Axon body cam (BWCDEVICE)|");
+  spotLine("H|w|00:30:44:12:34:56|F|60|60|-58|Cradlepoint Router|IBR900-1a2");
+  spotLine("H|b|00:1d:96:01:02:03|P|70|70|-81|WatchGuard Video camera|");
+  spotLine("S|3600|212|38|3");
+  ui::page = ui::PG_DIAG; ui::resetKeys(); settle(); dump("diag-spotter");
+  ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
   if (!getenv("SIM_ALL")) return 0;
   g.alerts = r8::AlertSnapshot(); settle(); setDet(r8::LD_SPEED); settle(); dump("01_idle_speed");
   setAlerts("1,00,K,5,33,24.1500,F,1&0&0&0"); settle(); dump("10_alert_k");

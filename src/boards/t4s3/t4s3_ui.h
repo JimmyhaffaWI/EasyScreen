@@ -1619,7 +1619,7 @@ static void updateDiag(const View& v) {
   if (millis() - dMs < 1000 && dSeq == dg::seq) return;
   dMs = millis(); dSeq = dg::seq;
   const int W = t4::width(), H = t4::height(), w = W - 28;
-  char b[480] = "", it[96];
+  char b[720] = "", it[96];
   int ls = 0;
   if (v.hasVolt) snprintf(it, sizeof it, "Voltage %.1fV", v.volt); else strcpy(it, "Voltage --");
   packItem(b, sizeof b, ls, it, w);
@@ -1639,6 +1639,21 @@ static void updateDiag(const View& v) {
   packItem(b, sizeof b, ls, it, w);
   snprintf(it, sizeof it, "PSRAM %uk free", (unsigned)(ESP.getFreePsram() / 1024));
   packItem(b, sizeof b, ls, it, w);
+  {                                                        // the Spotter (src/spotter/), when one is paired and talking
+    SpotState sp; spotSnapshot(sp);
+    if (sp.lastMs && millis() - sp.lastMs < 75000) {
+      const bool named = sp.label[0] && strcmp(sp.label, "Spotter");
+      snprintf(it, sizeof it, "Spotter%s%s (%s): %d hit%s, BLE %u/s, Wi-Fi %u/s", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
+               sp.n, sp.n == 1 ? "" : "s", (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
+      packItem(b, sizeof b, ls, it, w);
+      for (int i = 0; i < sp.n && i < 3; i++) {
+        const SpotHit& h = sp.hits[i];
+        snprintf(it, sizeof it, "%s%s %d %s", h.best >= 70 ? "! " : "", spotCatName(h.cat), (int)h.rssi, h.rule);
+        strlcat(b, "\n", sizeof b); ls = (int)strlen(b);
+        strlcat(b, it, sizeof b);
+      }
+    }
+  }
   if (dg::wifiOn) {
     packItem(b, sizeof b, ls, "Wi-Fi: join R8CYD-LOG (pw r8cyd-diag)", w);
     snprintf(it, sizeof it, "open 192.168.4.1 %s", dg::staIp);
