@@ -4,6 +4,7 @@
   H|proto|id|cat|score|best|rssi|rule|name       a hit (new, refreshed every 10 s, or closer by 6 dB)
   G|proto|id                                     a hit is gone
   S|uptime|ble/s|wifi/s|tracked                  status, every 30 s
+  N|ip|wifi name                                 the Pi box's network (its phone page address), on change
   # text                                         a note (never sent to the display)
 
 proto: b Bluetooth, w Wi-Fi, r radio (the Pi box's SDR). cat: P police, R road camera, F fleet router, C camera,
@@ -37,6 +38,10 @@ def gone(proto, ident):
 
 def status(uptime, ble, wifi, tracked):
     return "S|%d|%d|%d|%d" % (uptime, ble, wifi, tracked)
+
+
+def net(ip, ssid):
+    return "N|%s|%s" % (clean(ip, 15), clean(ssid, 32))
 
 
 def parse(line):

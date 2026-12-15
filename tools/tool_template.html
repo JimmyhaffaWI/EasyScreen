@@ -238,8 +238,10 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <div class="mu">Everything stays on this computer and goes only onto the card.</div>
  <div class="row"><b style="width:150px">Home Wi-Fi name</b><input id="piSsid" class="grow" autocomplete="off"></div>
  <div class="row"><b style="width:150px">Wi-Fi password</b><input id="piPsk" class="grow" type="password" autocomplete="off"><span class="mu">for the first start only (it downloads EasyScreen)</span></div>
+ <div class="row"><b style="width:150px">Phone hotspot</b><input id="piHs" class="grow" autocomplete="off" placeholder="its name, e.g. Jimmy's iPhone"></div>
+ <div class="row"><b style="width:150px">Hotspot password</b><input id="piHsPsk" class="grow" type="password" autocomplete="off"><span class="mu">in the car, turn the hotspot on to reach the Pi's page from your phone</span></div>
  <div class="row"><b style="width:150px">Country</b><select id="piCc"><option value="US" selected>United States</option><option value="CA">Canada</option><option value="GB">United Kingdom</option><option value="AU">Australia</option><option value="DE">Germany</option></select></div>
- <div class="row"><b style="width:150px">Pi user name</b><input id="piUser" value="easyscreen" autocomplete="off"><b style="width:80px;margin-left:12px">Password</b><input id="piPass" type="password" autocomplete="new-password"><span class="mu">only to log in later, if ever</span></div>
+ <div class="row"><b style="width:150px">Pi user name</b><input id="piUser" value="easyscreen" autocomplete="off"><b style="width:80px;margin-left:12px">Password</b><input id="piPass" type="password" autocomplete="new-password"><span class="mu">also logs you into the Pi's phone page</span></div>
  <div class="row"><b style="width:150px">Box name</b><input id="piLabel" maxlength="15" placeholder="Pi box"><span class="mu">shown on the display (optional)</span></div>
  <div class="row"><b style="width:150px">Your state</b><select id="piState"><option value="">(choose)</option><option>AL</option><option>AK</option><option>AZ</option><option>AR</option><option>CA</option><option>CO</option><option>CT</option><option>DE</option><option>DC</option><option>FL</option><option>GA</option><option>HI</option><option>ID</option><option>IL</option><option>IN</option><option>IA</option><option>KS</option><option>KY</option><option>LA</option><option>ME</option><option>MD</option><option>MA</option><option>MI</option><option>MN</option><option>MS</option><option>MO</option><option>MT</option><option>NE</option><option>NV</option><option>NH</option><option>NJ</option><option>NM</option><option>NY</option><option>NC</option><option>ND</option><option>OH</option><option>OK</option><option>OR</option><option>PA</option><option>RI</option><option>SC</option><option>SD</option><option>TN</option><option>TX</option><option>UT</option><option>VT</option><option>VA</option><option>WA</option><option>WV</option><option>WI</option><option>WY</option><option>PR</option></select><b style="width:80px;margin-left:12px">Counties</b><input id="piCounties" class="grow" placeholder="e.g. Dane, Rock (empty: the whole state)"></div>
  <div class="mu" style="margin:0 0 4px 150px">Picks the local police and public-safety radio channels from the FCC's license database. Counties narrow it to where you drive.</div>
@@ -253,6 +255,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
   <li>Put the card in the Pi, plug in the Spotter, the SDR(s) and the GPS puck if you have one, and power it <b>at home, in Wi-Fi range</b>. The first start installs EasyScreen from GitHub (and, if needed, your state's radio channels from the FCC): give it 15 to 25 minutes.</li>
   <li>In the car, with the display linked to the detector, open Menu &gt; <b>Pair phone</b> on the display. The Pi finds it and pairs by itself within about a minute.</li>
   <li>Menu &gt; <b>Diagnostics</b> shows "Pi box (roof): N hits". With "Protect the SD card" on, the Pi restarts once right after pairing; that's normal.</li>
+  <li><b>Settings and updates from your phone:</b> turn on your hotspot, start the car, and open <b>http://easyscreen-pi.local</b> (or the "Pi page" address on the display's Diagnostics). Log in with the Pi password. Updates only happen when you tap Install.</li>
  </ol>
  <details style="margin-top:10px"><summary class="mu">Setting it up by hand instead (SSH)</summary>
  <ol class="mu" style="margin:6px 0 0 18px;padding:0">
@@ -714,10 +717,21 @@ spSetConn(false); spShowPos();
 // ---------- Pi box: first-boot setup (cloud-init files on the card's boot partition). Nothing leaves this computer.
 const PI_BRANCH = "__PI_BRANCH__";
 const yq = v => JSON.stringify(String(v));            // a YAML double-quoted string
-function piFiles() {
+// The phone page's password: PBKDF2-SHA256 in the format pi/easyscreen_pi/web.py checks (the Pi never sees the text).
+async function piPwHash(pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iters = 200000;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({name: "PBKDF2", hash: "SHA-256", salt, iterations: iters}, key, 256));
+  const b64 = a => btoa(String.fromCharCode(...a));
+  return "pbkdf2_sha256$" + iters + "$" + b64(salt) + "$" + b64(bits);
+}
+async function piFiles() {
   const ssid = $("piSsid").value, psk = $("piPsk").value, user = $("piUser").value.trim(), pass = $("piPass").value;
+  const hs = $("piHs").value, hsPsk = $("piHsPsk").value;
   if (!ssid) throw new Error("enter your home Wi-Fi name");
   if (psk && (psk.length < 8 || psk.length > 63)) throw new Error("a Wi-Fi password is 8 to 63 characters");
+  if (hs && hsPsk && (hsPsk.length < 8 || hsPsk.length > 63)) throw new Error("the hotspot password is 8 to 63 characters");
+  if (hs && hs === ssid) throw new Error("the hotspot and home Wi-Fi have the same name");
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error("the Pi user name: lower-case letters, digits, - or _");
   if (pass.length < 6) throw new Error("choose a Pi password (6 or more characters)");
   const label = $("piLabel").value.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 15).trim();
@@ -726,7 +740,8 @@ function piFiles() {
   const counties = $("piCounties").value.split(/[,;]/).map(c => c.replace(/[^A-Za-z .'-]/g, "").trim()).filter(Boolean).join(", ");
   const conf = ["[box]", "label = " + label, "auto_protect = " + ($("piProtect").checked ? "yes" : "no"), "",
                 "[area]", "state = " + st, "counties = " + counties, "gps = " + ($("piGps").checked ? "auto" : "off"), "",
-                "[sdr]", "dongles = " + ($("piTwo").checked ? "2" : "1"), "", "[display]", "auto_pair = yes", ""];
+                "[sdr]", "dongles = " + ($("piTwo").checked ? "2" : "1"), "", "[display]", "auto_pair = yes", "",
+                "[web]", "password = " + await piPwHash(pass), "", "[update]", "branch = " + PI_BRANCH, ""];
   const install = "apt-get update && apt-get install -y git && rm -rf /opt/easyscreen-src && " +
     "git clone --depth 1 -b " + PI_BRANCH + " https://github.com/JimmyhaffaWI/EasyScreen.git /opt/easyscreen-src && " +
     "/opt/easyscreen-src/pi/install.sh";
@@ -738,15 +753,15 @@ function piFiles() {
     "write_files:", "  - path: /etc/easyscreen-pi.conf", "    permissions: \"0644\"", "    content: |",
     ...conf.map(l => "      " + l),
     "runcmd:", "  - [sh, -c, " + yq(install + " > /var/log/easyscreen-install.log 2>&1") + "]", ""].join("\n");
-  const ap = psk ? ["          password: " + yq(psk)] : [];
+  const apOf = (name, pw) => ["        " + yq(name) + ":", ...(pw ? ["          password: " + yq(pw)] : [])];
   const net = ["network:", "  version: 2", "  wifis:", "    renderer: NetworkManager", "    wlan0:", "      dhcp4: true",
-    "      regulatory-domain: " + yq($("piCc").value), "      access-points:", "        " + yq(ssid) + ":", ...ap,
+    "      regulatory-domain: " + yq($("piCc").value), "      access-points:", ...apOf(ssid, psk), ...(hs ? apOf(hs, hsPsk) : []),
     "      optional: true", ""].join("\n");
   return {"user-data": userData, "network-config": net};
 }
 $("piWrite").onclick = async () => {
   let files;
-  try { files = piFiles(); } catch (e) { $("piMsg").textContent = "Not written: " + e.message + "."; return; }
+  try { files = await piFiles(); } catch (e) { $("piMsg").textContent = "Not written: " + e.message + "."; return; }
   if (!window.showDirectoryPicker) { $("piMsg").textContent = "This browser can't write to the card directly: use Download the setup files instead."; return; }
   try {
     $("piMsg").textContent = "Pick the SD card's drive (named bootfs).";
@@ -763,9 +778,9 @@ $("piWrite").onclick = async () => {
       "Couldn't write to that drive (" + e.message + "). Use Download the setup files instead and copy them onto the bootfs drive.";
   }
 };
-$("piDl").onclick = () => {
+$("piDl").onclick = async () => {
   let files;
-  try { files = piFiles(); } catch (e) { $("piMsg").textContent = "Not made: " + e.message + "."; return; }
+  try { files = await piFiles(); } catch (e) { $("piMsg").textContent = "Not made: " + e.message + "."; return; }
   for (const [name, text] of Object.entries(files)) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "application/octet-stream"})); a.download = name; a.click();
   }

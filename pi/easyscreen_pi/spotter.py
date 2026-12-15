@@ -33,12 +33,25 @@ class SpotterReader:
         self.path = None                                  # the port in use (the GPS finder stays off it)
         self.lock = threading.Lock()
         self.stop = threading.Event()
+        self.paused = threading.Event()                    # set: the port is left alone (the Pi is flashing the Spotter)
+        self.closed = threading.Event()
 
     def start(self):
         if self.setting == "off":
             log.info("Spotter off")
             return
         threading.Thread(target=self._run, name="spotter", daemon=True).start()
+
+    def pause(self, timeout=5.0):
+        """Close the port and leave it alone until resume() (for esptool). Returns the port it was using."""
+        port = self.path or find_port(self.setting)
+        self.closed.clear()
+        self.paused.set()
+        self.closed.wait(timeout)
+        return port
+
+    def resume(self):
+        self.paused.clear()
 
     def send(self, text):
         with self.lock:
@@ -61,6 +74,10 @@ class SpotterReader:
     def _run(self):
         said_missing = False
         while not self.stop.is_set():
+            if self.paused.is_set():
+                self.closed.set()
+                time.sleep(0.5)
+                continue
             path = find_port(self.setting)
             if not path:
                 if not said_missing:
@@ -85,7 +102,7 @@ class SpotterReader:
             buf, next_hb = b"", 0.0
             hello_at = time.monotonic() + 1.5            # ask for its hello (and current hits) once it's up
             try:
-                while not self.stop.is_set():
+                while not self.stop.is_set() and not self.paused.is_set():
                     if hello_at and time.monotonic() >= hello_at:
                         self.send("hello")
                         hello_at = 0

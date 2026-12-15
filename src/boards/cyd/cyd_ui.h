@@ -1206,6 +1206,11 @@ static void diagScreen(const View& v, const r8::DetSettings& d) {
                sp.n, sp.n == 1 ? "" : "s", (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
       cut(b, F2, 308);
       drawT(b, 6, y, TL_DATUM, K_PHONE, F2); y += 16;
+      if (sp.ip[0]) {                                        // the Pi box's phone page
+        snprintf(b, sizeof b, "Pi page: http://%s  (%s)", sp.ip, sp.ssid[0] ? sp.ssid : "Wi-Fi");
+        cut(b, F1, 308);
+        drawT(b, 6, y, TL_DATUM, RGB(180, 180, 180), F1); y += 11;
+      }
       for (int i = 0; i < sp.n && i < 3; i++) {
         const SpotHit& h = sp.hits[i];
         snprintf(b, sizeof b, "%s%s %d %s %s", h.best >= 70 ? "! " : "  ", spotCatName(h.cat), (int)h.rssi, h.rule, h.name);

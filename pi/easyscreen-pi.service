@@ -1,9 +1,11 @@
 [Unit]
 Description=EasyScreen Pi box (Spotter + SDR -> display)
+StartLimitIntervalSec=0
 After=bluetooth.target
 Wants=bluetooth.target
 
 [Service]
+ExecStartPre=-/opt/easyscreen-pi/guard.sh
 ExecStart=/opt/easyscreen-pi/venv/bin/python -m easyscreen_pi run --config /etc/easyscreen-pi.conf
 WorkingDirectory=/opt/easyscreen-pi
 Environment=PYTHONUNBUFFERED=1

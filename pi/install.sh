@@ -29,9 +29,10 @@ systemctl enable --now bluetooth >/dev/null
 echo "== program in $DEST"
 mkdir -p "$DEST"
 [ -x "$DEST/venv/bin/python" ] || python3 -m venv --system-site-packages "$DEST/venv"
-"$DEST/venv/bin/pip" install -q --upgrade "bleak>=0.22"
+"$DEST/venv/bin/pip" install -q --upgrade "bleak>=0.22" "esptool>=4.7,<5"   # esptool: Spotter updates from the phone page
 rm -rf "$DEST/easyscreen_pi"
 cp -r "$HERE/easyscreen_pi" "$DEST/"
+install -m 755 "$HERE/guard.sh" "$DEST/guard.sh"                          # puts the old program back if an update fails
 if [ -d "$HERE/freqs" ]; then rm -rf "$DEST/freqs"; cp -r "$HERE/freqs" "$DEST/"; fi   # local channels (FCC)
 cat > /usr/local/bin/easyscreen-pi <<EOF
 #!/bin/sh
@@ -61,6 +62,8 @@ Installed. Next:
   1. Pair with the display (once). Display linked to the detector, then on it: Menu > Pair phone. Here:
        sudo systemctl stop easyscreen-pi && sudo easyscreen-pi pair && sudo systemctl start easyscreen-pi
   2. Check it:   journalctl -u easyscreen-pi -f      (Ctrl-C to stop watching)
+     Phone page:  http://easyscreen-pi.local  (set its password first if the installer page didn't:
+                  sudo easyscreen-pi web-password)
      SDR levels: sudo systemctl stop easyscreen-pi && sudo easyscreen-pi sdr
   3. Protect the SD card from the car cutting power (do this LAST, after pairing):
        sudo raspi-config nonint do_overlayfs 0 && sudo reboot
