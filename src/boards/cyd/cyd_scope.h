@@ -190,7 +190,7 @@ static void scBottom(bool alert, const char* btn, uint8_t btnAct, const char* wo
   char ph[12]; snprintf(ph, sizeof ph, "%s%s", phone ? "PH" : "", pm);
   for (char* c = ph; *c; c++) if (*c == ' ') memmove(c, c + 1, strlen(c));      // "PH+PI2": no room for spaces
   textBox(246, 220, 30, 16, word, p.mid, SC_TINY, 1, ML_DATUM, p.bg);
-  textBox(276, 220, 42, 16, ph, gPv.link == 2 ? K_RED : RGB(143, 182, 255), SC_TINY, 1, MR_DATUM, p.bg);
+  textBox(276, 220, 42, 16, ph, gPv.link == 2 ? K_RED : gPv.down ? RGB(255, 176, 0) : RGB(143, 182, 255), SC_TINY, 1, MR_DATUM, p.bg);
 }
 // Base + blips: repaints the whole face when the blips or the laser rim change.
 static void scScope(const ScCol& p, bool laser) {

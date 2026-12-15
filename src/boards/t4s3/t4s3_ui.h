@@ -1655,6 +1655,11 @@ static void updateDiag(const View& v) {
         strlcat(b, "\n", sizeof b); ls = (int)strlen(b);
         strlcat(b, it, sizeof b);
       }
+      if (spotIsPi(sp) && sp.down) {                         // the Pi's inputs that aren't working
+        snprintf(it, sizeof it, "Not working: %s", sp.downNames);
+        strlcat(b, "\n", sizeof b); ls = (int)strlen(b);
+        strlcat(b, it, sizeof b);
+      }
       for (int i = 0; i < sp.n && i < 3; i++) {
         const SpotHit& h = sp.hits[i];
         snprintf(it, sizeof it, "%s%s %d %s", h.best >= 70 ? "! " : "", spotCatName(h.cat), (int)h.rssi, h.rule);

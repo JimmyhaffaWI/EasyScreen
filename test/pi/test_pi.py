@@ -149,9 +149,9 @@ class HubTest(unittest.TestCase):
         self.assertEqual(out[1].split("|")[2], "aa:bb:cc:dd:ee:01")
         self.assertTrue(out[2].startswith("S|0|81|12|1"))
         snap = h.snapshot()
-        self.assertEqual(snap[0][:2], "I|"); self.assertEqual(len(snap), 3)
+        self.assertEqual(snap[0][:2], "I|"); self.assertEqual(len(snap), 4); self.assertEqual(snap[-1], "W|0|")
         h.spotter_line("G|b|aa:bb:cc:dd:ee:01")
-        self.assertEqual(out[-1], "G|b|aa:bb:cc:dd:ee:01"); self.assertEqual(len(h.snapshot()), 2)
+        self.assertEqual(out[-1], "G|b|aa:bb:cc:dd:ee:01"); self.assertEqual(len(h.snapshot()), 3)
 
     def test_label_and_gone(self):
         h = hubmod.Hub("Durango", self.out.append, clock=lambda: self.now[0])
@@ -532,6 +532,67 @@ class AuditFixes(unittest.TestCase):
         self.assertNotIn("proc.stderr.read()", src)
 
 
+
+class HealthAndAccuracy(unittest.TestCase):
+    def test_health_check(self):
+        from easyscreen_pi import health
+        now = 10000.0
+        hub = types.SimpleNamespace(sp_last=now - 5)
+        cfg = types.SimpleNamespace(spotter_port="auto", sdr_enabled="on", gps_port="auto")
+        sdrs = types.SimpleNamespace(health=lambda n: {"SDR1": {"state": "ok", "why": ""}, "SDR2": {"state": "down", "why": "no RTL-SDR plugged in"}})
+        gps = types.SimpleNamespace(port=None, lat=None, t=0)
+        items = health.check(hub, types.SimpleNamespace(up=True), types.SimpleNamespace(path="/dev/ttyUSB0"), sdrs, gps,
+                             types.SimpleNamespace(usb=lambda: False), cfg, now)
+        st = {i["name"]: i["state"] for i in items}
+        self.assertEqual(st, {"Display": "ok", "Spotter": "ok", "SDR1": "ok", "SDR2": "down", "GPS": "off", "USB drive": "down"})
+        self.assertEqual(health.down(items), ["SDR2", "USB drive"])
+        hub.sp_last = now - 200                                                   # a Spotter gone quiet
+        self.assertEqual({i["name"]: i["state"] for i in health.check(hub, None, types.SimpleNamespace(path="/dev/ttyUSB0"), None, gps,
+                          None, cfg, now)}["Spotter"], "down")
+
+    def test_sdr_health(self):
+        from easyscreen_pi.radio import SdrManager
+        m = SdrManager(Config(CONF), lambda d, e: None)
+        m.tasks = {"SDR1": None, "SDR2": None}
+        m.last = {"SDR1": 1000.0, "SDR2": 0.0}; m.why = {"SDR1": "", "SDR2": "no RTL-SDR plugged in"}; m.started = {"SDR1": 0, "SDR2": 0}
+        h = m.health(1010.0)
+        self.assertEqual(h["SDR1"]["state"], "ok"); self.assertEqual(h["SDR2"], {"state": "down", "why": "no RTL-SDR plugged in"})
+        self.assertEqual(m.health(1100.0)["SDR1"]["state"], "down")                # no sweeps for 30 s+
+        m.why["SDR2"] = "starting"; m.started["SDR2"] = 1090.0
+        self.assertEqual(m.health(1100.0)["SDR2"]["state"], "wait")
+
+    def test_w_line_to_display(self):
+        out = []
+        h = hubmod.Hub("", out.append, clock=lambda: 1000.0)
+        h.set_health(["SDR2", "USB drive"]); h.set_health(["SDR2", "USB drive"])
+        self.assertEqual([l for l in out if l.startswith("W|")], ["W|2|SDR2,USB drive"])    # once per change
+        self.assertIn("W|2|SDR2,USB drive", h.snapshot())                                    # and on every reconnect
+        h.set_health([]); self.assertEqual(out[-1], "W|0|")
+
+    def test_accuracy(self):
+        from easyscreen_pi import eventlog
+        log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 1e9)
+        t = 10000.0
+        # drive: a body cam alert 30 s before a police mark; a router hint before a not-police mark; an unmarked alert
+        log.add("hit", "P", key="b aa", label="Axon body cam", score=90, info={"v": "0.3.3"}, t=t)
+        log.add("det", "KA", key="KA 34.7", label="KA 34.700 GHz", score=6, t=t + 10)
+        log._count(True, {}, None, t + 30)
+        log.add("hit", "F", key="w bb", label="Cradlepoint (OUI)", score=60, info={"v": "0.3.3"}, t=t + 1000)
+        log._count(False, {}, None, t + 1020)
+        log.add("hit", "P", key="b cc", label="Axon body cam", score=90, info={"v": "0.3.3"}, t=t + 5000)
+        log.add("combo", "P", key="combo", label="Likely police vehicle", score=85, info={"parts": "gear+radio"}, t=t + 8000)
+        log._count(True, {}, None, t + 8010)
+        log._count(True, {}, None, t + 9000)                                     # police nobody caught
+        a = log.accuracy()
+        r = {x["name"]: x for x in a["rules"]}
+        self.assertEqual((r["Axon body cam"]["alerts"], r["Axon body cam"]["police"], r["Axon body cam"]["unmarked"], r["Axon body cam"]["right"]), (2, 1, 1, 100))
+        self.assertEqual((r["Cradlepoint (OUI)"]["hints"], r["Cradlepoint (OUI)"]["not"], r["Cradlepoint (OUI)"]["right"]), (1, 1, 0))
+        self.assertEqual(r["Combination: gear+radio"]["police"], 1)
+        self.assertEqual((a["police_marks"], a["not_marks"], a["pi_caught"], a["detector_caught"], a["both_missed"], a["pi_only"]), (3, 1, 2, 1, 1, 1))
+        v = {x["name"]: x for x in a["versions"]}
+        self.assertEqual(v["0.3.3"]["alerts"], 2); self.assertEqual(v["before 0.3.3"]["alerts"], 1)
+
+
 def _uls_zip(path):
     """A tiny l_LMpriv.zip in the FCC's layout (pipe-delimited, one .dat per record type)."""
     def rec(*f):
@@ -619,7 +680,7 @@ class Freqs(unittest.TestCase):
         from easyscreen_pi import radio
         started = []
 
-        async def fake_run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="SDR"):
+        async def fake_run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="SDR", **kw):
             started.append((name, lo, hi)); await asyncio.sleep(3600)
         real = radio.sdrmod.run; radio.sdrmod.run = fake_run
         try:

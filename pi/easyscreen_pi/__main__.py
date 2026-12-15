@@ -13,7 +13,7 @@
 """
 import argparse, asyncio, json, logging, os, sys, time
 
-from . import VERSION, freqs as fq, netinfo, sdr as sdrmod, web
+from . import VERSION, freqs as fq, health, netinfo, sdr as sdrmod, web
 from .persist import Persist
 from .config import Config
 from .hub import Hub
@@ -89,6 +89,11 @@ async def cmd_run(cfg, conf_path):
             if n % 3 == 1:                         # every 15 s: the Pi's network, for the display (its page address)
                 net = await loop.run_in_executor(None, netinfo.current)
                 hub.set_net(net["ip"], net["ssid"])
+            if n >= 6 and n % 3 == 0:              # every 15 s after the first 30: is every input working? ("+PI ?")
+                try:
+                    hub.set_health(health.down(health.check(hub, None, reader, sdrs, gps, storage, cfg)[1:]))
+                except Exception as e:
+                    logging.debug("health: %s", e)
             if n % 6 == 0:                         # every 30 s: a USB drive plugged in or pulled out
                 await loop.run_in_executor(None, open_storage)
             if n == 12:                            # a minute up: this version works (guard.sh stops watching)

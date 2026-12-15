@@ -74,6 +74,21 @@ never alerts and doesn't count in combinations (squads parked at the station).
 **Behaviour:** a hit whose signal rose 6 dB+ in the last 20 s is approaching (+5 to a combination). One whose signal
 peaked and has dropped 8 dB+ while you drove 250 m+ is marked "passed it" on the Status tab (often a parked car).
 
+## Is it working, and how right has it been?
+
+**Status tab, "Is everything working?"** Each input in one line: the display link, the Spotter, each SDR dongle,
+the GPS puck and the USB drive. *Working*, *not working* (with why: unplugged, no sweeps for 30 s, quiet), *waiting*
+(starting, no GPS fix yet) or *not used*. A quiet Pi looks just like "no police around", so anything not working is
+also sent to the display: `+PI ?` in amber after Phone, and the names in Menu › Diagnostics.
+
+**Accuracy tab.** Worked out from your Police here / Not police marks (all drives, or one):
+- **Your police marks:** how many the Pi alerted on, how many your detector alerted on, how many only the Pi caught,
+  and how many neither did.
+- **By rule and combination:** alerts and hints, how many were marked police / not police / not at all, and
+  **Right**: of the marked ones, the share that were police. A hit counts for the mark that covers it (the 2 minutes
+  before it, the nearest if two do). Unmarked hits count neither way, so mark generously.
+- **By program version:** the same per Pi version (logged since 0.3.3), to see whether an update helped.
+
 ## Your phone: settings and updates
 
 The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it from your phone:

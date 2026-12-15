@@ -22,7 +22,7 @@ Decisions:
 import json, logging, os, time
 from collections import deque
 
-from . import SHORT, protocol
+from . import SHORT, VERSION, protocol
 from .eventlog import features
 
 log = logging.getLogger("hub")
@@ -149,6 +149,7 @@ class Hub:
         self.places = []                               # police stations / plate readers (maps.fetch_places)
         self.descs = {}                                # feature key -> description, for marks
         self.combo_score_logged = 0
+        self.health_down = []                          # inputs that are down (health.py), sent to the display as a W line
 
     # ---- hello / status / snapshot
     def hello_line(self):
@@ -162,7 +163,18 @@ class Hub:
 
     def snapshot(self):
         return ([self.hello_line()] + [h.line() for h in self.hits.values() if h.shown] + [self.status_line()] +
-                ([protocol.net(*self.net)] if any(self.net) else []))
+                ([protocol.net(*self.net)] if any(self.net) else []) + [protocol.health(self.health_down)])
+
+    def set_health(self, down):
+        """The names of the inputs that are down (health.check); the display hears about each change."""
+        down = list(down)
+        if down != self.health_down:
+            if down:
+                log.warning("not working: %s", ", ".join(down))
+            elif self.health_down:
+                log.info("every input is working again")
+            self.health_down = down
+            self.send(protocol.health(down))
 
     def set_net(self, ip, ssid):
         if (ip, ssid) != self.net:
@@ -326,7 +338,7 @@ class Hub:
             if not h.logged and h.id != COMBO_KEY[1]:
                 h.logged = True
                 self._log("hit", h.cat, key="%s %s" % (h.proto, h.id), label=h.rule, score=h.best, rssi=h.rssi,
-                          info={"name": h.name, "station": h.station})
+                          info={"name": h.name, "station": h.station, "v": VERSION})
         elif h.shown:
             h.shown = False
             self.send(protocol.gone(h.proto, h.id))
@@ -376,7 +388,7 @@ class Hub:
         self._publish(cur, force=changed)
         if best_score > self.combo_score_logged:
             self.combo_score_logged = best_score
-            self._log("combo", "P", key="combo", label=rule, score=best_score, rssi=cur.rssi, info={"parts": name})
+            self._log("combo", "P", key="combo", label=rule, score=best_score, rssi=cur.rssi, info={"parts": name, "v": VERSION})
 
     # ---- from the Spotter (on the event loop)
     def _features(self, proto, addr, pub, cid, u16, name, rule=None):

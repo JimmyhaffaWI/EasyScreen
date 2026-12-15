@@ -105,6 +105,9 @@ int main() {
   spotLine("I|pi0.3/0.3.0|Pi box|roof|25");
   spotLine("H|r|sdr-b14|L|60|60|-70|Band 14 (FirstNet) uplink|");
   setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle(8); dump("pi-hints");
+  spotLine("W|2|SDR2,USB drive"); setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle(8); dump("pi-down");   // "+PI ?": an input is down
+  ui::page = ui::PG_DIAG; ui::resetKeys(); settle(); dump("pi-diag"); ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
+  spotLine("W|0|");
   spotLine("H|b|5a:11:22:33:44:66|P|90|90|-58|Axon body cam (BWCDEVICE)||Body cam"); setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle(8); dump("pi-police");
   spotLine("H|r|combo|P|90|90|-55|Likely police vehicle approaching|radio+router|Radio + router"); setTel("12.1&0&NE,62,193,C&0&12&D&D"); settle(8); dump("pi-combo");
   spotLine("G|r|combo"); spotLine("G|b|5a:11:22:33:44:66");

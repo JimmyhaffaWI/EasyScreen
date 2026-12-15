@@ -225,7 +225,7 @@ static void scBottom(bool alert, const char* btn, int act, const char* word, boo
   char ph[16]; snprintf(ph, sizeof ph, "%s%s", phone ? "PH" : "", pm);                  // the Pi box is linked too: "PH+PI"
   for (char* c = ph; *c; c++) if (*c == ' ') memmove(c, c + 1, strlen(c));
   const int pw = SG.phone.w * 5 / 2;
-  gxTextBox(SG.phone.x + SG.phone.w - pw, SG.phone.y, pw, SG.phone.h, ph, gPv.link == 2 ? 0xFF4040 : 0x8FB6FF, SC_SM, 2, GX_MR, p.bg);
+  gxTextBox(SG.phone.x + SG.phone.w - pw, SG.phone.y, pw, SG.phone.h, ph, gPv.link == 2 ? 0xFF4040 : gPv.down ? 0xFFB000 : 0x8FB6FF, SC_SM, 2, GX_MR, p.bg);
 }
 static const char* scWord(const View& v, const r8::DetSettings& d) {
   static char w[24];

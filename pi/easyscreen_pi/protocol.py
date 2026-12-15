@@ -75,6 +75,12 @@ def status(uptime, ble, wifi, tracked):
     return "S|%d|%d|%d|%d" % (uptime, ble, wifi, tracked)
 
 
+def health(down_names):
+    """W|<how many inputs are down>|<their names, comma separated>: the display marks "+PI ?" while any is down."""
+    names = ",".join(clean(n, 16).replace(",", " ") for n in down_names)
+    return "W|%d|%s" % (len(down_names), clean(names, 60))
+
+
 def net(ip, ssid):
     return "N|%s|%s" % (clean(ip, 15), clean(ssid, 32))
 

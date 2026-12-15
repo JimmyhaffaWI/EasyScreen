@@ -87,6 +87,7 @@ to the display's Spotter characteristic (service `e5c0a000-7d3b-4c6e-9e1d-53706f
 | `H\|<b\|w\|r>\|<address>\|<P\|R\|F\|C\|L>\|<score>\|<best>\|<rssi>\|<rule>\|<name>[\|<tag>]` | a match: new, every 10 s while heard, or at once when 6 dB stronger. `tag` (from the Pi box, 0.3.1+): the short name the display shows for an alert, like a laser gun's name ("Body cam", "Flock cam", "Router + Ka") |
 | `G\|<b\|w\|r>\|<address>` | not heard for 60 s |
 | `S\|<uptime s>\|<ble adv/s>\|<wifi frames/s>\|<tracked>` | status, every 30 s |
+| `W\|<n>\|<names>` | (Pi box 0.3.3+) how many of the Pi's inputs aren't working, and which (Spotter, SDR1/SDR2, USB drive). The display shows `+PI ?` in amber while n > 0, and the names in Diagnostics |
 
 `b` Bluetooth, `w` Wi-Fi, `r` radio (a Pi box's SDR). Categories: `P` police / public safety, `R` road camera / plate
 reader, `F` fleet router, `C` security camera, `L` Band 14 LTE. A Pi box's hello has `pi<version>/<Spotter version>` as
@@ -96,7 +97,8 @@ its fw (the display then says "Pi box"). `best` >= 70 is an alert. The display k
 ## Alerts on the display
 
 Only a Pi box's alerts (`best` >= 70) reach the main screen; a hint (50-69) only counts on the small `+PI` mark next to
-Phone (`+PI 2`: two hints; `+PI !`: the Pi box went quiet). Your detector always wins:
+Phone (`+PI 2`: two hints; `+PI ?` in amber: one of the Pi's inputs isn't working, see its phone page or the
+display's Diagnostics; `+PI !`: the Pi box went quiet). Your detector always wins:
 - Detector quiet: the alert takes the screen, laid out like that look's laser alert. **POLICE** (blue: police gear, a
   likely police vehicle) or **CAMERA** (purple: plate readers, Flock, cameras) where the band goes, the Pi's tag where
   the laser gun's name goes, "APPROACHING" when it is getting stronger fast, and the strength bars. No direction arrow

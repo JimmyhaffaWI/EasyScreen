@@ -93,7 +93,7 @@ static const uint16_t K_POL = RGB(47, 123, 255), K_POLL = RGB(143, 182, 255), K_
 static PiView gPv;                                       // refreshed by loop(); what the screens show of the Pi box
 static uint16_t piCol(char k) { return k == 'C' ? K_CAMP : K_POL; }
 static uint16_t piLight(char k) { return k == 'C' ? K_CAMPL : K_POLL; }
-static uint16_t piMarkCol() { return gPv.link == 2 ? K_RED : K_POLL; }
+static uint16_t piMarkCol() { return gPv.link == 2 ? K_RED : gPv.down ? K_AMBER : K_POLL; }   // amber: an input is down
 
 struct Fnt { const GFXfont* gf; uint8_t font; uint8_t sz; };       // gf: a FreeSans bold face; else a built-in TFT_eSPI font
 static const Fnt FB32 = {&FreeSansBold32pt7b, 0, 1}, FB24 = {&FreeSansBold24pt7b, 0, 1}, FB24x2 = {&FreeSansBold24pt7b, 0, 2}, FB18 = {&FreeSansBold18pt7b, 0, 1}, FB12 = {&FreeSansBold12pt7b, 0, 1},
@@ -1254,6 +1254,11 @@ static void diagScreen(const View& v, const r8::DetSettings& d) {
         snprintf(b, sizeof b, "Pi page: http://%s  (%s)", sp.ip, sp.ssid[0] ? sp.ssid : "Wi-Fi");
         cut(b, F1, 308);
         drawT(b, 6, y, TL_DATUM, RGB(180, 180, 180), F1); y += 11;
+      }
+      if (spotIsPi(sp) && sp.down) {                         // the Pi's inputs that aren't working
+        snprintf(b, sizeof b, "Not working: %s", sp.downNames);
+        cut(b, F1, 308);
+        drawT(b, 6, y, TL_DATUM, K_AMBER, F1); y += 11;
       }
       for (int i = 0; i < sp.n && i < 3; i++) {
         const SpotHit& h = sp.hits[i];
