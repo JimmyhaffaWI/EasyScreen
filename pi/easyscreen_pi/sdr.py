@@ -6,7 +6,7 @@ hint (score 50, never an alert). Mobile radios on the 700 MHz public-safety narr
 where your area's police radio system uses them, a burst there is a better sign (score 60, still not an alert alone).
 The levels are relative (rtl_power's dB aren't calibrated): "+14 dB" means 14 dB above that band's usual level here.
 """
-import asyncio, logging, shutil, time
+import asyncio, collections, logging, shutil, time
 from collections import deque
 
 from . import protocol
@@ -197,6 +197,16 @@ async def run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="S
             log.info("%s starting: %s", name, " ".join(cmd))
         proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         asm, sweeps = SweepAssembler(), 0
+        # rtl_power's messages are read as they come (the last 20 kept): a full, unread pipe would freeze it silently
+        tail = collections.deque(maxlen=20)
+
+        async def drain():
+            while True:
+                ln = await proc.stderr.readline()
+                if not ln:
+                    return
+                tail.append(ln.decode(errors="replace").rstrip())
+        drainer = asyncio.ensure_future(drain())
         try:
             while True:
                 raw = await proc.stdout.readline()
@@ -209,8 +219,12 @@ async def run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="S
         finally:
             if proc.returncode is None:
                 proc.kill()
-            err = (await proc.stderr.read()).decode(errors="replace")
             await proc.wait()
+            try:
+                await asyncio.wait_for(drainer, 2)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                drainer.cancel()
+            err = "\n".join(tail)
         if sweeps:
             quiet = False
             log.warning("%s: rtl_power stopped after %d sweeps; restarting in 5 s", name, sweeps)

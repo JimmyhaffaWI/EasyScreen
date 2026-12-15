@@ -1,5 +1,7 @@
 """Settings: /etc/easyscreen-pi.conf (see pi/easyscreen-pi.conf for every option). Missing ones use these defaults."""
-import configparser, json, os
+import configparser, json, logging, os
+
+log = logging.getLogger("config")
 
 DEFAULTS = {
     "box": {
@@ -161,11 +163,19 @@ class Config:
 
     # The display address found by `easyscreen-pi pair`, kept between runs.
     def load_state(self):
+        """The saved state, always a dict of known keys with the right types ({} if the file is missing or damaged)."""
         try:
             with open(self.state_path) as f:
-                return json.load(f)
+                st = json.load(f)
         except (OSError, ValueError):
             return {}
+        if not isinstance(st, dict):
+            log.warning("%s is not a settings object; ignoring it", self.state_path)
+            return {}
+        out = {k: v for k, v in st.items() if isinstance(k, str) and isinstance(v, (str, int, float, bool, list, dict))}
+        if not isinstance(out.get("display", ""), str):           # the paired display's address: text or nothing
+            out.pop("display")
+        return out
 
     def save_state(self, st):
         if self.persist:

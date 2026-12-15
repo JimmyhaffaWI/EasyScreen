@@ -29,7 +29,8 @@ systemctl enable --now bluetooth >/dev/null
 echo "== program in $DEST"
 mkdir -p "$DEST"
 [ -x "$DEST/venv/bin/python" ] || python3 -m venv --system-site-packages "$DEST/venv"
-"$DEST/venv/bin/pip" install -q --upgrade "bleak>=0.22" "esptool>=4.7,<5" "pmtiles>=3.4,<4"   # esptool: Spotter updates; pmtiles: offline map
+# Exact versions (the ones this program was written and tested against), so every box gets the same ones
+"$DEST/venv/bin/pip" install -q "bleak==3.1.0" "esptool==4.10.0" "pmtiles==3.8.2"   # esptool: Spotter updates; pmtiles: offline map
 echo "== map viewer (Leaflet, protomaps-leaflet; checked against npm's published checksums)"
 mkdir -p "$DEST/static" /mnt/easyscreen-usb
 "$DEST/venv/bin/python" - "$DEST/static" <<'PY'

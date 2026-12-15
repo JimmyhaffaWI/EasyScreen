@@ -1,5 +1,5 @@
 """Host tests for the Pi box (pi/easyscreen_pi): run  test/pi/run.sh"""
-import asyncio, json, os, random, stat, sys, tempfile, threading, time, types, unittest
+import asyncio, io, json, os, random, sqlite3, stat, sys, tempfile, threading, time, types, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "pi"))
@@ -363,6 +363,173 @@ class HubDecisions(unittest.TestCase):
         self.assertFalse(any(l.startswith("H|r|sdr-local_vhf_e") for l in self.out))   # 45: under SHOW_MIN
         self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Cradlepoint (OUI)|R1900")
         self.assertTrue(self.combo_line().startswith("H|r|combo|P|60|60|"))           # router + PS radio: possible
+
+
+
+class AuditFixes(unittest.TestCase):
+    """Regression tests for the source-code audit of 0719925 (one per finding fixed)."""
+
+    def test_f01_logout_ends_session_and_sessions_are_pruned(self):
+        import http.client
+        from easyscreen_pi import web
+
+        class FakeApp:
+            sessions = {}
+            cfg = types.SimpleNamespace(web_password=web.hash_password("hunter22", iters=1000))
+            def login_note(self): return ""
+            def status(self): return {"version": "x"}
+        app = FakeApp()
+        srv = web.serve(app, 0); port = srv.server_address[1]
+        try:
+            def req(method, path, body=None, headers=None):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request(method, path, body, headers or {}); r = c.getresponse(); d = r.read(); c.close()
+                return r, d
+            r, _ = req("POST", "/login", "password=hunter22", {"Content-Type": "application/x-www-form-urlencoded"})
+            cookie = r.getheader("Set-Cookie").split(";")[0]
+            self.assertEqual(req("GET", "/api/status", headers={"Cookie": cookie})[0].status, 200)
+            r, _ = req("POST", "/logout", "{}", {"Cookie": cookie, "X-ES": "1", "Content-Type": "application/json"})
+            self.assertEqual(r.status, 200)
+            self.assertEqual(req("GET", "/api/status", headers={"Cookie": cookie})[0].status, 401)   # gone on the Pi too
+        finally:
+            srv.shutdown()
+        s = {"old": 5.0, "live": 1e12}
+        web.prune_sessions(s, now=10.0); self.assertEqual(list(s), ["live"])
+        s = {"t%d" % i: 100.0 + i for i in range(30)}
+        web.prune_sessions(s, now=0.0); self.assertEqual(len(s), web.MAX_SESSIONS - 1); self.assertNotIn("t0", s)
+
+    def test_f02_failed_swap_puts_old_version_back(self):
+        from easyscreen_pi import persist as pm
+        root = tempfile.mkdtemp(); app = os.path.join(root, "app")
+        os.makedirs(app); open(os.path.join(app, "v"), "w").write("old")
+        new = tempfile.mkdtemp(); open(os.path.join(new, "v"), "w").write("new")
+        p = pm.Persist(lower="/nonexistent", active=False)
+        real = os.rename
+
+        def flaky(a, b):
+            if a.endswith(".stage"):
+                raise OSError("disk full")
+            return real(a, b)
+        os.rename = flaky
+        try:
+            self.assertRaises(OSError, p.replace_dir, new, app)
+        finally:
+            os.rename = real
+        self.assertEqual(open(os.path.join(app, "v")).read(), "old")             # still a program to start
+
+    def test_f02_guard_restores_missing_program_at_once(self):
+        import subprocess
+        d = tempfile.mkdtemp(); starts = os.path.join(d, "starts")
+        os.makedirs(os.path.join(d, "easyscreen_pi.prev")); open(os.path.join(d, "easyscreen_pi.prev", "v"), "w").write("old")
+        env = dict(os.environ, ES_DIR=d, ES_STARTS=starts)
+        subprocess.run(["sh", os.path.join(ROOT, "pi", "guard.sh")], env=env, check=True, capture_output=True)
+        self.assertEqual(open(os.path.join(d, "easyscreen_pi", "v")).read(), "old")   # first start, no marker needed
+
+    def test_f02_marker_written_before_swap(self):
+        src = open(os.path.join(ROOT, "pi", "easyscreen_pi", "updater.py")).read()
+        self.assertLess(src.index('".updated"'), src.index("self.persist.replace_dir(pkg"))
+
+    def test_f03_f04_gps_rejects_impossible_fixes(self):
+        from easyscreen_pi import gps
+
+        def rmc(lat, ns, lon, ew, kn="010.0"):
+            body = "GPRMC,123519,A,%s,%s,%s,%s,%s,084.4,230394,003.1,W" % (lat, ns, lon, ew, kn)
+            c = 0
+            for ch in body:
+                c ^= ord(ch)
+            return "$%s*%02X" % (body, c)
+        self.assertIsNotNone(gps.parse_rmc(rmc("4304.500", "N", "08924.000", "W")))
+        for bad in (rmc("9900.000", "N", "19900.000", "E"), rmc("nan", "N", "08924.000", "W"), rmc("4364.000", "N", "08924.000", "W"),
+                    rmc("4304.500", "E", "08924.000", "W"), rmc("4304.500", "N", "inf", "W")):
+            self.assertIsNone(gps.parse_rmc(bad), bad)
+        self.assertIsNone(gps.parse_rmc(rmc("4304.500", "N", "08924.000", "W", kn="nan"))[2])
+        src = open(os.path.join(ROOT, "pi", "easyscreen_pi", "gps.py")).read()   # a sentence that blows up is counted, not fatal
+        self.assertIn("self.bad += 1", src)
+        self.assertEqual(gps.Gps(setting="off").bad, 0)
+
+    def test_f05_csv_formulas_neutralised(self):
+        from easyscreen_pi import eventlog
+        log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 1000.0)
+        for lab in ("=1+1", "+cmd", "-2", "@SUM(A1)", "plain, with \"quotes\"\nand a newline"):
+            log.add("hit", "P", key="b aa", label=lab, score=80, rssi=-60)
+        import csv as _csv
+        rows = list(_csv.reader(io.StringIO(log.export_csv())))[1:]
+        labels = [r[5] for r in rows]
+        self.assertEqual(labels[:4], ["'=1+1", "'+cmd", "'-2", "'@SUM(A1)"])
+        self.assertEqual(labels[4], 'plain, with "quotes"\nand a newline')
+        self.assertEqual(rows[0][6], "80"); self.assertEqual(rows[0][7], "-60")   # numbers stay numbers
+
+    def test_f06_status_saved_matches_cache(self):
+        from easyscreen_pi import eventlog
+        path = os.path.join(tempfile.mkdtemp(), "d.db")
+        log = eventlog.EventLog(path, clock=lambda: 1000.0)
+        log.set_status("id:new", "ignore")                                        # no row yet: one is made
+        self.assertEqual(log.status_of(["id:new"]), "ignore")
+        self.assertEqual(log.db.execute("SELECT status FROM learn WHERE key = 'id:new'").fetchone(), ("ignore",))
+        self.assertEqual(eventlog.EventLog(path, clock=lambda: 1.0).status_of(["id:new"]), "ignore")   # same after a restart
+        self.assertRaises(ValueError, log.set_status, "", "ignore")
+
+    def test_f07_wrong_shaped_state_file(self):
+        d = tempfile.mkdtemp(); cfg = Config(CONF); cfg.state_path = os.path.join(d, "state.json")
+        for text, want in (('[1, 2]', {}), ('"x"', {}), ('{"display": ["a"]}', {}), ('{"display": "AA:BB"}', {"display": "AA:BB"}),
+                           ("{broken", {})):
+            open(cfg.state_path, "w").write(text)
+            self.assertEqual(cfg.load_state(), want, text)
+
+    def test_f08_pause_refuses_without_close(self):
+        r = spmod.SpotterReader("/dev/fake", 0, on_line=lambda l: None)
+        r.thread = types.SimpleNamespace(is_alive=lambda: True)                  # a reader that never lets go
+        self.assertRaises(IOError, r.pause, 0.2)
+        self.assertFalse(r.paused.is_set())                                      # and it isn't left paused
+        threading.Timer(0.05, r.closed.set).start()                              # one that does let go
+        r.thread = types.SimpleNamespace(is_alive=lambda: True)
+        self.assertEqual(r.pause(2.0), "/dev/fake")
+
+    def test_f12_mark_is_one_transaction(self):
+        from easyscreen_pi import eventlog
+        log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 1000.0)
+        real = log.db
+
+        class Boom:                                                               # the mark's own log line fails
+            def __init__(self, db): self.db = db
+            def execute(self, sql, *a):
+                if sql.startswith("INSERT INTO events"):
+                    raise sqlite3.OperationalError("disk I/O error")
+                return self.db.execute(sql, *a)
+            def __getattr__(self, n): return getattr(self.db, n)
+        log.db = Boom(real)
+        self.assertRaises(sqlite3.OperationalError, log.mark_keys, False, ["id:aa"])
+        log.db = real
+        self.assertEqual(real.execute("SELECT COUNT(*) FROM learn").fetchone(), (0,))   # no half-saved counts
+
+    def test_f13_saves_wait_for_update_and_one_job(self):
+        from easyscreen_pi import control
+        app = control.App.__new__(control.App)
+        app.job = {"running": True}; app.op_lock = threading.Lock()
+        self.assertRaises(ValueError, app.save_settings, {})
+        self.assertRaises(ValueError, app.action, "restart")
+        self.assertRaises(ValueError, app.start_job, "pi")
+
+    def test_f13_persist_one_at_a_time(self):
+        from easyscreen_pi.persist import Persist
+        lower = tempfile.mkdtemp(); root = tempfile.mkdtemp()
+        state = {"rw": 0, "bad": 0}
+
+        def remount(l, rw):
+            state["rw"] += 1 if rw else -1
+            if state["rw"] > 1:
+                state["bad"] += 1                                                 # two saves overlapping
+            time.sleep(0.01)
+        p = Persist(lower=lower, active=True, remount=remount)
+        ts = [threading.Thread(target=p.write, args=(os.path.join(root, "f%d" % i), "x")) for i in range(8)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(state["bad"], 0)
+        self.assertEqual(sorted(os.listdir(root)), ["f%d" % i for i in range(8)])    # no stray temp files
+
+    def test_f16_rtl_power_messages_are_drained(self):
+        src = open(os.path.join(ROOT, "pi", "easyscreen_pi", "sdr.py")).read()
+        self.assertIn("proc.stderr.readline()", src)
+        self.assertNotIn("proc.stderr.read()", src)
 
 
 def _uls_zip(path):

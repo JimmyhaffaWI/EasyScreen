@@ -117,12 +117,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *a):
         log.debug("%s %s", self.address_string(), fmt % a)
 
+    def _token(self):
+        m = re.search(r"es_session=([A-Za-z0-9_-]+)", self.headers.get("Cookie", ""))
+        return m.group(1) if m else None
+
     def _session(self):
-        c = self.headers.get("Cookie", "")
-        m = re.search(r"es_session=([A-Za-z0-9_-]+)", c)
-        if not m:
-            return False
-        exp = self.app.sessions.get(m.group(1))
+        tok = self._token()
+        exp = self.app.sessions.get(tok) if tok else None
+        if exp and exp <= time.time():
+            self.app.sessions.pop(tok, None)
         return bool(exp and exp > time.time())
 
     def _send(self, code, body, ctype="application/json", headers=None):
@@ -228,6 +231,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             stored = self.app.cfg.web_password
             if stored and check_password(f.get("password", ""), stored):
                 tok = secrets.token_urlsafe(24)
+                prune_sessions(self.app.sessions)
                 self.app.sessions[tok] = time.time() + SESSION_S
                 return self._send(303, b"", "text/html", {"Location": "/",
                                   "Set-Cookie": "es_session=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d" % (tok, SESSION_S)})
@@ -251,7 +255,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, self.app.learn_set(f.get("key", ""), f.get("status", "")))
             if path == "/api/action":
                 return self._send(200, self.app.action(f.get("do", "")))
-            if path == "/logout":
+            if path == "/logout":                       # the session ends on the Pi too, not only in the browser
+                self.app.sessions.pop(self._token(), None)
                 return self._send(200, {"ok": True}, headers={"Set-Cookie": "es_session=; Path=/; Max-Age=0"})
         except ValueError as e:
             return self._send(400, {"error": str(e)})
@@ -259,6 +264,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             log.warning("%s failed: %s", path, e)
             return self._send(500, {"error": str(e)})
         self._send(404, {"error": "not found"})
+
+
+MAX_SESSIONS = 20
+
+
+def prune_sessions(sessions, now=None):
+    """Drop expired sessions; keep at most MAX_SESSIONS - 1 (the newest), so a new login always fits."""
+    now = time.time() if now is None else now
+    for k in [k for k, exp in list(sessions.items()) if exp <= now]:
+        sessions.pop(k, None)
+    while len(sessions) >= MAX_SESSIONS:
+        sessions.pop(min(sessions, key=sessions.get), None)
 
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):

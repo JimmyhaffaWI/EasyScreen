@@ -24,6 +24,15 @@ def norm(name):
     return re.sub(r"[0-9A-Fa-f]{4,}|\d+", "#", (name or "").strip())[:24]
 
 
+def csv_text(v):
+    """Text for the CSV export. Labels include names strangers give their Bluetooth devices, so a cell that a
+    spreadsheet would run as a formula (=, +, -, @, tab, CR) gets a leading ' and stays plain text. Numbers are untouched."""
+    if v is None or isinstance(v, (int, float)):
+        return v
+    s = str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
 def features(proto, addr, pub, cid, u16, name):
     """[(key, description)] for one device (U line, or a hit)."""
     out = [("id:" + addr.lower(), "this device (%s)" % addr.lower())]
@@ -105,31 +114,46 @@ class EventLog:
         return self._count(police, {k: (descs or {}).get(k, k) for k in keys}, pos, t)
 
     def _count(self, police, keys, pos, t):
+        """The counts and the mark's own log entry go in ONE transaction: all of it is saved, or none of it."""
         col = "pos" if police else "neg"
+        lat, lon = (pos or (None, None))[:2]
+        ignored = []
         with self.lock:
-            for k, d in keys.items():
-                self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (k, d, t, t))
-                self.db.execute("UPDATE learn SET %s = %s + 1, last = ? WHERE key = ?" % (col, col), (t, k))
-                if not police and k.startswith("id:"):            # one device marked "not police" twice, never police
-                    row = self.db.execute("SELECT pos, neg, status FROM learn WHERE key = ?", (k,)).fetchone()
-                    if row and row[0] == 0 and row[1] >= 2 and row[2] == "candidate":
-                        self.db.execute("UPDATE learn SET status = 'ignore' WHERE key = ?", (k,))
-                        self._status[k] = "ignore"
-            self.db.commit()
-        self.add("mark", "police" if police else "not", label="Police" if police else "Not police",
-                 info={"keys": len(keys)}, pos=pos, t=t)
+            try:
+                for k, d in keys.items():
+                    self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (k, d, t, t))
+                    self.db.execute("UPDATE learn SET %s = %s + 1, last = ? WHERE key = ?" % (col, col), (t, k))
+                    if not police and k.startswith("id:"):            # one device marked "not police" twice, never police
+                        row = self.db.execute("SELECT pos, neg, status FROM learn WHERE key = ?", (k,)).fetchone()
+                        if row and row[0] == 0 and row[1] >= 2 and row[2] == "candidate":
+                            self.db.execute("UPDATE learn SET status = 'ignore' WHERE key = ?", (k,))
+                            ignored.append(k)
+                self.db.execute("INSERT INTO events (t, lat, lon, src, kind, key, label, score, rssi, info) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                (t, lat, lon, "mark", "police" if police else "not", "", "Police" if police else "Not police",
+                                 0, 0, json.dumps({"keys": len(keys)})))
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
+            for k in ignored:                                         # the cache follows only what is saved
+                self._status[k] = "ignore"
         return sorted(keys)
 
     def set_status(self, key, status):
         if status not in ("candidate", "rule", "ignore"):
             raise ValueError("status: candidate, rule or ignore")
+        if not key or len(key) > 200:
+            raise ValueError("no such entry in the Learn table")
         with self.lock:
+            # a key that has no row yet (seen, never marked) gets one, so what the cache says is always what is saved
+            t = self.clock()
+            self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (key, key, t, t))
             self.db.execute("UPDATE learn SET status = ? WHERE key = ?", (status, key))
             self.db.commit()
-        if status == "candidate":
-            self._status.pop(key, None)
-        else:
-            self._status[key] = status
+            if status == "candidate":                       # the cache follows only what is saved
+                self._status.pop(key, None)
+            else:
+                self._status[key] = status
 
     def status_of(self, keys):
         """'ignore' if any key is ignored, else the description key of a 'rule', else None."""
@@ -211,8 +235,8 @@ class EventLog:
         w = csv.writer(f)
         w.writerow(["time", "lat", "lon", "source", "kind", "label", "score", "rssi", "key"])
         for e in self.events(t0, t1, srcs=("det", "hit", "combo", "mark", "unk"), limit=200000):
-            w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["t"])), e["lat"], e["lon"], e["src"], e["kind"],
-                        e["label"], e["score"], e["rssi"], e["key"]])
+            w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["t"])), e["lat"], e["lon"], e["src"], csv_text(e["kind"]),
+                        csv_text(e["label"]), e["score"], e["rssi"], csv_text(e["key"])])
         return f.getvalue()
 
     def export_gpx(self, t0=0, t1=None):
