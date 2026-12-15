@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the host UI simulator of the T4-S3 screens and renders them to PNGs in $1 (default /tmp/t4s3_sim), for the theme in
-# $2 (classic or vortex, default classic) and the orientation in $3 (land or port, default land).
+# $2 (classic, vortex, scope, redline or valentine; default classic) and the orientation in $3 (land or port, default land).
 # Needs a C/C++ compiler and Python 3. LVGL 8.4 and the sources come from the repository; LVGL itself is taken from the
 # PlatformIO libdeps of the t4s3_demo env (run `pio run -e t4s3_demo` once).
 set -e
@@ -20,9 +20,10 @@ while IFS= read -r -d '' f; do
   cc1 "$f" &
   while [ "$(jobs -r | wc -l)" -ge 8 ]; do sleep 0.05; done
 done < <(find "$LVGL/src" -name '*.c' -print0)
-for f in "$ROOT"/src/boards/t4s3/fonts/font_mont_b*.c; do cc1 "$f" & done
+for f in "$ROOT"/src/boards/t4s3/fonts/font_mont_b*.c "$ROOT"/src/boards/t4s3/fonts/font_stm*.c; do cc1 "$f" & done
 wait
-T=0; [ "$THEME" = classic ] && T=1
-c++ -std=c++17 "${FLAGS[@]}" -DTHEME_CLASSIC=$T "$HERE/sim.cpp" "$OBJ"/*.o -o "$OUT/sim-$THEME"
+T="-DTHEME_CLASSIC=0"
+case "$THEME" in classic) T="-DTHEME_CLASSIC=1";; scope) T="-DTHEME_SCOPE=1";; redline) T="-DTHEME_REDLINE=1";; valentine) T="-DTHEME_VALENTINE=1";; esac
+c++ -std=c++17 "${FLAGS[@]}" $T "$HERE/sim.cpp" "$OBJ"/*.o -o "$OUT/sim-$THEME"
 (cd "$OUT" && ./sim-$THEME "$OUT" "$ORI")
 python3 -I "$HERE/ppm2png.py" "$OUT"

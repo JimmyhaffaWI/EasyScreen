@@ -55,6 +55,46 @@ builds the real UI code against LVGL 8.4 and the real fonts on a PC and renders 
 `pio run -e t4s3_demo` first, to fetch LVGL). Its Vortex renders match the device screenshots above: the idle screens
 in both orientations are pixel identical.
 
+## Scope, Redline and Valentine One (T4-S3)
+
+The three looks that started on the CYD, redrawn for the T4-S3's 600 x 450 AMOLED. Each is its own build (Look picker in the
+installer), with its own Wi-Fi update manifest in `t4s3/dist/` (`latest-scope.json`, `latest-redline.json`,
+`latest-valentine.json`), so a display stays on the look it was flashed with.
+
+| Look | Env | Drawing code |
+|---|---|---|
+| Scope | `t4s3_scope`, `t4s3_scope_demo` | `src/boards/t4s3/t4s3_scope.h` (flag `-DTHEME_SCOPE=1`) |
+| Redline | `t4s3_redline`, `t4s3_redline_demo` | `src/boards/t4s3/t4s3_redline.h` (flag `-DTHEME_REDLINE=1`) |
+| Valentine One | `t4s3_valentine`, `t4s3_valentine_demo` | `src/boards/t4s3/t4s3_valentine.h` (flag `-DTHEME_VALENTINE=1`) |
+
+**How they are drawn.** These looks are made of shapes (circles, triangles, segments, bars) rather than LVGL widgets, so
+they draw into one full-screen LVGL canvas through a small drawing layer, `src/boards/t4s3/t4s3_gfx.h`: each call writes
+straight into the canvas buffer (PSRAM) and only the changed rectangle is sent to the panel, text uses the LVGL fonts
+(antialiased), and touch areas are transparent LVGL objects with the usual tap handling. Menus, picker, diagnostics and
+orientation are the normal T4-S3 pages; **Menu > Colors** opens the look's own page (Scope: **Scope Settings** with phosphor
+colour, speed and compass; Redline and Valentine One: a colour for each part). The settings use the CYD's preference keys
+(`scph` / `scmph` / `sccmp`, `rlcol`, `v1col`). On an alert, a tap anywhere outside the buttons mutes, as on the other T4-S3
+screens.
+
+**Layouts.** Landscape is the CYD layout at 1.875x (the two screens have the same 4:3 shape), with thicker lines and
+bigger, antialiased text. Portrait gets its own arrangement:
+- Scope: the scope on top (radius 190) with speed and compass in its top corners, the menu button and MUTED in its bottom
+  corners; under it the head line and the next alert, band and frequency side by side, a row of 8 rising bars, and the
+  mode / phone (idle) or LOCK OUT / MUTE (alert).
+- Redline: the speed and frequency boxes side by side (182 x 182), the band badge and the meter under them, the side
+  arrows at the screen edges, the status line, then MUTE / LOCK OUT with the rear arrow between them.
+- Valentine One: the panel across the full width at the top, the band and frequency on their own line in a bigger font,
+  MUTE / LOCK OUT along the bottom.
+
+| | | |
+|---|---|---|
+| ![Scope idle](images/t4s3-scope-theme/landscape-01_idle.png) | ![Redline Ka](images/t4s3-redline-theme/landscape-10_ka_multi.png) | ![Valentine Ka](images/t4s3-valentine-theme/landscape-10_ka_multi.png) |
+| Scope, idle. | Redline, Ka with more alerts. | Valentine One, Ka with more alerts. |
+| ![Scope portrait](images/t4s3-scope-theme/portrait-10_ka_multi.png) | ![Redline portrait](images/t4s3-redline-theme/portrait-10_ka_multi.png) | ![Valentine portrait](images/t4s3-valentine-theme/portrait-10_ka_multi.png) |
+| Portrait. | Portrait. | Portrait. |
+
+Rendered with the T4-S3 simulator: `test/t4s3_ui_sim/build.sh <out> scope|redline|valentine land|port`.
+
 ## CYD themes
 
 The CYD (ESP32-2432S028R, 320 x 240) has several looks in the installer (Look, in step 3). The look is the build you flash. Both use the same shared core; they differ only in the screens.
