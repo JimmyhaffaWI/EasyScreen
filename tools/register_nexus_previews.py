@@ -10,13 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 GALLERIES = {
     "cyd": [
         ("idle.png", "Dashboard (host render)", (640, 480)),
-        ("connecting.png", "Connecting (host render)", (640, 480)),
+        ("connecting.png", "Disconnected demo (host render)", (640, 480)),
         ("alert.png", "Radar alert (synthetic host render)", (640, 480)),
         ("menu.png", "Settings menu (host render)", (640, 480)),
     ],
     "t4s3": [
         ("landscape-idle.png", "Landscape dashboard (host render)", (600, 450)),
-        ("landscape-connecting.png", "Connecting (host render)", (600, 450)),
+        ("landscape-connecting.png", "Disconnected demo (host render)", (600, 450)),
         ("landscape-alert.png", "Radar alert (synthetic host render)", (600, 450)),
         ("landscape-menu.png", "Settings menu (host render)", (600, 450)),
         ("landscape-colors.png", "Color settings (host render)", (600, 450)),
