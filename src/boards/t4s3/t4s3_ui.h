@@ -56,8 +56,8 @@ static bool gHud = false;                  // "hud": mirror left-right for a win
 static int gColSrc = 0;                    // "colsrc": 0 = match the detector, 1 = manual (per band, "acol" + "frame")
 static int gFrameCol = 5;                  // "frame": manual frame/accent colour, index into r8::BG_PALETTE
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS };
-enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_COBRA };
+enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN, K_COBRA };
 static Page page = PG_MAIN;
 static Kind cur = K_NONE;
 static bool rebuild = false;
@@ -67,6 +67,7 @@ static lv_indev_t* touch = nullptr;
 static const int TAP_SLOP = 30;            // px a finger may move and still count as a tap
 
 static void requestRebuild() { rebuild = true; }
+static bool gWifiIcon = false;             // Wi-Fi connected (a software update, or a phone on the Wi-Fi log page)
 
 // ------------------------------------------------------------------ what the core asks of every board's UI (docs/BOARDS.md)
 static int NPICK = 0;                      // Info Box pictures: the T4-S3 has none (its left box follows the detector's own setting)
@@ -88,6 +89,12 @@ static uint32_t segRGB(int i) {           // signal bar segment i (0..7), like t
   if (i <= 4) return 0xFFD700;
   if (i == 5) return 0xFF8C00;
   return 0xFF1E14;
+}
+// Laser: no strength bar, from any detector. Laser carries no strength, it is on or off: the R4 sends 5
+// in every laser record, the R8W 8, a Valentine 1 lights its whole bar graph, and the Cobra laser records all had the same
+// byte. Gun ID, pulse rate, jammer state and arrows still show. Radar keeps its bar.
+static bool laserNoBar(const r8::Alert& a) {
+  return r8::bandGroup(a.band) == r8::BG_LASER;
 }
 static int abOf(r8::BandGrp b) {
   switch (b) {
@@ -157,6 +164,7 @@ static lv_obj_t* box(lv_obj_t* p, int x, int y, int w, int h, uint32_t bg, int r
   lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
   return o;
 }
+
 // Sets a label's text only when it changed (lv_label_set_text always invalidates).
 static void setText(lv_obj_t* l, const char* t) {
   if (!l) return;
@@ -173,6 +181,44 @@ static void show(lv_obj_t* o, bool on) {
   if (!o) return;
   if (on == lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) { if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 }
+
+// ---- Valentine 1 bogey counter: a 7-segment digit that mirrors the V1's own (its display packet sends the segment
+// image: bit 0 a (top), 1 b, 2 c, 3 d (bottom), 4 e, 5 f, 6 g (middle), 7 decimal point). Idle it shows the sweep mode
+// the way the V1 does (A All Bogeys, l Logic, L Advanced Logic), during alerts the number of bogeys.
+struct Seg7 { lv_obj_t* c = nullptr; lv_obj_t* s[8] = {}; uint16_t shown = 0xFFFF; uint32_t col = 0; };
+static const uint32_t SEG7_OFF = 0x240A07;             // unlit segments: a faint red ghost, like an LED digit
+static void seg7Make(lv_obj_t* scr, Seg7& g, int x, int y, int w, int h) {
+  g = Seg7();
+  g.c = box(scr, x, y, w, h, 0x000000);
+  lv_obj_set_style_bg_opa(g.c, LV_OPA_TRANSP, 0);
+  x = 0; y = 0;
+  int t = h / 9; if (t > w / 4) t = w / 4; if (t < 8) t = 8;
+  const int gap = t / 6 + 1, dw = w - t - gap * 2;   // dw: digit width (dp to its right)
+  const int vh = (h - 3 * t) / 2 + t - 2 * gap;                                 // vertical segment height
+  const int xs[8] = {x + t / 2 + gap, x + dw - t, x + dw - t, x + t / 2 + gap, x, x, x + t / 2 + gap, x + w - t};
+  const int ys[8] = {y, y + t / 2 + gap, y + h / 2 + gap, y + h - t, y + h / 2 + gap, y + t / 2 + gap, y + (h - t) / 2,
+                     y + h - t};
+  for (int i = 0; i < 8; i++) {
+    const bool horiz = i == 0 || i == 3 || i == 6;
+    const int sw = i == 7 ? t : horiz ? dw - t - 2 * gap : t, sh = i == 7 ? t : horiz ? t : vh;
+    g.s[i] = box(g.c, xs[i], ys[i], sw, sh, SEG7_OFF, t / 2);
+  }
+}
+static void seg7Show(Seg7& g, bool on) { if (g.c) show(g.c, on); }
+static void seg7Set(Seg7& g, uint8_t img, uint32_t col) {
+  if (!g.s[0] || (g.shown == img && g.col == col)) return;
+  g.shown = img; g.col = col;
+  for (int i = 0; i < 8; i++) lv_obj_set_style_bg_color(g.s[i], C((img >> i) & 1 ? col : SEG7_OFF), 0);
+}
+// The V1's current bogey counter image; when it blinks (image 2 differs), alternate about 3 times a second.
+// While a finished alert is still held on screen (ALERT_HOLD_MS), the counter keeps the digit it showed with the alert,
+// so the bogey counter and the alert picture clear together (no sweep-mode letter next to a held alert).
+static bool gBogeyHolding = false;
+static uint16_t gBogeyHeld = 0;
+static uint8_t v1BogeyNow() {
+  const uint16_t b = gBogeyHolding ? gBogeyHeld : gV1Bogey;
+  return (millis() / 160) % 2 ? (uint8_t)(b >> 8) : (uint8_t)(b & 0xFF);
+}
 static void setFont(lv_obj_t* l, const lv_font_t* f) {
   if (l && lv_obj_get_style_text_font(l, 0) != f) lv_obj_set_style_text_font(l, f, 0);
 }
@@ -180,11 +226,12 @@ static void setFont(lv_obj_t* l, const lv_font_t* f) {
 // ------------------------------------------------------------------ text fitting
 // Every font the UI may use, largest first. Fitting walks down this list from a starting font and takes the first
 // one that shows the text on ONE line inside its box (lv_txt_get_size), so a title never wraps mid-word and never
-// gets an ellipsis while a smaller font would fit. font_mont_b100 only has digits and "-.: NESWV", and the bold
+// gets an ellipsis while a smaller font would fit. font_mont_b130 only has band letters (V1 band), font_mont_b100
+// only digits, band letters and "-.: NESWV", and the bold
 // fonts have no LV_SYMBOL glyphs: a font missing any glyph of the text is skipped. Labels stay content-sized (LVGL
 // never wraps them); the caller centres them in their box. Only long descriptive texts (wrap2) may use two lines,
 // and then only split at a space.
-static const lv_font_t* const FONTS[] = {&font_mont_b100, &font_mont_b56, &font_mont_b48, &font_mont_b32,
+static const lv_font_t* const FONTS[] = {&font_mont_b130, &font_mont_b116, &font_mont_b100, &font_mont_b56, &font_mont_b48, &font_mont_b32,
     &lv_font_montserrat_32, &lv_font_montserrat_28, &lv_font_montserrat_24, &lv_font_montserrat_20, &lv_font_montserrat_16};
 static const int NFONTS = sizeof FONTS / sizeof FONTS[0];
 static const lv_font_t* const F_MIN = &lv_font_montserrat_16;
@@ -261,6 +308,7 @@ static const lv_font_t* fitText(lv_obj_t* l, const char* t, int w, int h, const 
 
 // An invisible w x h box at (x, y) holding one label, centred in it (or aligned left / right) at any size.
 struct Slot { lv_obj_t* box; lv_obj_t* l; int w, h; };
+static void moveSlot(Slot& s, int x, int w);
 static Slot slot(lv_obj_t* p, int x, int y, int w, int h, uint32_t col, lv_align_t al = LV_ALIGN_CENTER) {
   Slot s;
   s.box = lv_obj_create(p);
@@ -282,6 +330,11 @@ static const lv_font_t* slotText(Slot& s, const char* t, const lv_font_t* from, 
 typedef void (*Action)(intptr_t arg);
 struct Tap { Action fn; intptr_t arg; const char* name; };
 static lv_point_t pressPt;
+static uint32_t longMs = 0;
+static void toast(const char* t);
+static void screenToast(const char* t, uint32_t ms = 2500);
+static bool gIdleShowsSens = false;            // the idle screen shows the sensitivity / sweep mode right now (updateIdle): a long press then needs no toast
+static int gIdleCity = -1;                     // Uniden sensitivity on the idle screen, -1 = can't change it now                    // a long press just fired: ignore the click that follows its release
 
 static void tapEvent(lv_event_t* e) {
   lv_event_code_t code = lv_event_get_code(e);
@@ -291,6 +344,8 @@ static void tapEvent(lv_event_t* e) {
     return;
   }
   if (code != LV_EVENT_CLICKED) return;
+  if (longMs && millis() - longMs < 3000) { longMs = 0; return; }
+  longMs = 0;
   Tap* t = (Tap*)lv_event_get_user_data(e);
   if (!t || !in) return;
   lv_point_t p;
@@ -414,8 +469,8 @@ static Snap snap() {
 static const int TOPBAR_H = 46;
 static const int PHONE_ICON_W = 16, PHONE_ICON_H = 26;
 static const uint32_t COL_PHONE = 0x4FA8FF, COL_PAIR = 0x4FA8FF, COL_NOPHONE = 0x6E6E6E;
-struct Status { lv_obj_t* dot; Slot txt; Slot phone; lv_obj_t* icon; lv_obj_t* iconBtn; int maxW, y, cy, phoneKey; };
-static Status statusMake(lv_obj_t* scr, int maxW, int cy = TOPBAR_H / 2) {   // cy: centre line (the menu button's)
+struct Status { lv_obj_t* dot; Slot txt; Slot phone; lv_obj_t* icon; lv_obj_t* iconBtn; lv_obj_t* wifi; int maxW, y, cy, phoneKey; };
+static Status statusMake(lv_obj_t* scr, int maxW, int cy = TOPBAR_H / 2, uint32_t acc = COL_TEXT) {   // cy: centre line (the menu button's)
   Status st;
   st.maxW = maxW;
   st.cy = cy;
@@ -429,11 +484,15 @@ static Status statusMake(lv_obj_t* scr, int maxW, int cy = TOPBAR_H / 2) {   // 
   lv_obj_set_style_border_width(st.icon, 3, 0);
   lv_obj_set_style_border_color(st.icon, C(COL_NOPHONE), 0);
   st.iconBtn = box(st.icon, (PHONE_ICON_W - 6) / 2 - 3, PHONE_ICON_H - 3 - 6, 6, 3, COL_NOPHONE, 1);
+  st.wifi = label(scr, &lv_font_montserrat_24, COL_TEXT, LV_SYMBOL_WIFI);   // only while Wi-Fi is connected
+  lv_obj_add_flag(st.wifi, LV_OBJ_FLAG_HIDDEN);
   return st;
 }
 static void statusUpdate(Status& st, const View& v) {
   const bool shot = ::gShot;
-  uint32_t c = (v.connected || shot) ? 0x3CE65A : (v.linkOn ? 0xFFB000 : 0x5A5A5A);
+  // Dot: green = linked and the detector is sending data; amber = linked but no data; red = not connected (searching);
+  // grey = Radar Link turned off in the menu (on purpose)
+  uint32_t c = shot ? 0x3CE65A : !v.linkOn ? 0x5A5A5A : !v.connected ? 0xFF5A4F : v.mode == M_NODATA ? 0xFFB000 : 0x3CE65A;
   setBg(st.dot, c);
   char det[24], shortDet[12];                        // shortDet: used when det doesn't fit next to the phone state
 #if DEMO_MODE
@@ -444,7 +503,19 @@ static void statusUpdate(Status& st, const View& v) {
   snprintf(det, sizeof det, "%s%s", gModelTxt[0] ? gModelTxt : "Detector", v.mode == M_NODATA ? ": no data" : "");
   strlcpy(shortDet, v.mode == M_NODATA ? "No data" : (gModelTxt[0] ? gModelTxt : "Linked"), sizeof shortDet);
 #endif
-  const char* t = (v.connected || shot) ? det : (v.linkOn ? "Searching" : "Link off");
+  // Escort names are long ("MaxCam 360c"): where the full name doesn't fit (portrait next to "No phone"), show the model's
+  // first word ("MaxCam", "Redline") rather than a clipped "MaxCam 360".
+  if (gEscActive && gModelTxt[0] && strchr(gModelTxt, ' ') && strcmp(shortDet, "No data")) {
+    size_t n = (size_t)(strchr(gModelTxt, ' ') - gModelTxt); if (n >= sizeof shortDet) n = sizeof shortDet - 1;
+    memcpy(shortDet, gModelTxt, n); shortDet[n] = 0;
+  }
+  const char* t = (v.connected || shot) ? det : nullptr;
+  char down[40];                                      // link down: "Searching for V1", "Connecting to R8W", "Pairing refused", "Link off"
+  if (!t) {
+    char mdl[16]; lt::model(mdl, sizeof mdl, gModelTxt);
+    lt::bar(down, sizeof down, v.linkOn, gLinkPhase, mdl);
+    t = down;
+  }
   // phone state
   const bool pair = pairingActive() && !shot;
   const bool ph = gPhone > 0 || shot;
@@ -475,9 +546,18 @@ static void statusUpdate(Status& st, const View& v) {
   if (lv_obj_get_style_border_color(st.icon, 0).full != C(pc).full) lv_obj_set_style_border_color(st.icon, C(pc), 0);
   setBg(st.iconBtn, pc);
   show(st.icon, !pair || (millis() / 500) % 2 == 0);  // the icon blinks in pairing mode
-  const int tw = avail - phoneW - 6 - PHONE_ICON_W - 14;
+  const bool wf = gWifiIcon;                          // Wi-Fi icon left of the phone icon, only while connected
+  const int wfW = wf ? textW(LV_SYMBOL_WIFI, &lv_font_montserrat_24) + 10 : 0;
+  show(st.wifi, wf);
+  if (wf) lv_obj_set_pos(st.wifi, 36 + avail - phoneW - 6 - PHONE_ICON_W - wfW, st.cy - lv_font_montserrat_24.line_height / 2);
+  const int tw = avail - phoneW - 6 - PHONE_ICON_W - 14 - wfW;
   if (st.txt.w != tw) { st.txt.w = tw; lv_obj_set_width(st.txt.box, tw); }
   if (t == det && !fitOne(det, tw, st.txt.h, &lv_font_montserrat_20)) t = shortDet;
+  else if (t == down && !fitOne(down, tw, st.txt.h, &lv_font_montserrat_20)) {   // a long model: its first word, then none
+    char mdl[16], w1[16]; lt::model(mdl, sizeof mdl, gModelTxt); lt::firstWord(w1, sizeof w1, mdl);
+    lt::bar(down, sizeof down, v.linkOn, gLinkPhase, w1);
+    if (!fitOne(down, tw, st.txt.h, &lv_font_montserrat_20)) lt::bar(down, sizeof down, v.linkOn, gLinkPhase, "");
+  }
   fitText(st.txt.l, t, tw, st.txt.h, &lv_font_montserrat_20);
   setColor(st.txt.l, COL_GREY);
 }
@@ -510,9 +590,66 @@ struct Idle {
   lv_obj_t* heart = nullptr;            // the detector's "Scan Icon": a blinking heart
   int nScan = 0;
   uint8_t left = 0, dmode = 0; bool scanIcon = false;
+  uint8_t lay = 0; int subY = 0, subX = 0, subW = 0, modeY = 0;    // 0 box, 1 V1 (note line at the bottom, below the counter), 2 no box
+  esc::SpeedSeen spd;                   // Escort family: a speed came in on this link, so the speed box shows
+  Seg7 bogey;                           // Valentine 1: its bogey counter, in place of the box
 } I;
 
 static void goPage(intptr_t p) { page = (Page)p; }
+
+// Long-press the idle screen to step the detector's sensitivity, the way its own button does. A screen note says why
+// nothing changed, and names the new mode unless the idle screen already shows it (gIdleShowsSens). Where no mode write
+// is known for the detector (DS1) the long press does nothing at all: only a log line, no pop-up.
+// Valentine 1 (like JBV1): All Bogeys -> Logic -> Advanced Logic; the bogey counter shows A, l or L.
+// Uniden: Highway -> City -> Auto -> Advanced (Settings1 byte 1, BTreqSETC:1=n, verified on an R8W); the mode
+// text changes when the detector's settings are read back.
+// Escort: steps through the values the detector lists (00 01 06 05 on ours).
+// Cobra: Auto -> Low -> Medium -> High -> Extreme (F5 03 83 01 <val>, esc::cobraSensNext). The mode on screen changes
+// only when the detector's settings report comes back (read again 400 ms after the write), not on the tap.
+static void idleLongPress() {
+  longMs = millis() | 1;                           // the release that follows must not open the menu
+  char t[48];
+#if DETECTOR_V1
+  if (gV1Active) {
+    static const char* const nm[] = {"?", "All Bogeys", "Logic", "Advanced Logic"};
+    const uint8_t cur = gV1Mode;
+    const int nx = cur == 1 ? 2 : cur == 2 ? 3 : 1;
+    gV1ModeReq = nx;
+    dlog("[ui] long press: V1 mode %s -> %s", v1::modeName(cur), v1::modeName((uint8_t)nx));
+    if (!gIdleShowsSens) { snprintf(t, sizeof t, "V1: %s", nm[nx]); screenToast(t); }   // the bogey digit (A, L, l) already shows it
+    return;
+  }
+#endif
+  if (gEscActive && gEscCobra) {
+    const int cur = gEscSens, nx = esc::cobraSensNext(cur);
+    if (nx < 0) { screenToast("Cobra mode not read yet"); return; }
+    dlog("[ui] long press: Cobra mode %s -> %s", esc::cobraSensName(cur) ? esc::cobraSensName(cur) : "?", esc::cobraSensName(nx));
+    gEscSensReq = nx;
+    if (!gIdleShowsSens) { snprintf(t, sizeof t, "Mode: %s", esc::cobraSensName(nx)); screenToast(t); }
+    return;
+  }
+  if (gEscActive) {
+    const int cur = gEscSens; const int n = gEscSensN;
+    if (cur < 0 || n == 0) { screenToast("Escort sensitivity not read yet"); return; }
+    if (!gEscLogin) { screenToast("Escort hasn't finished its login yet"); return; }
+    int k = 0; while (k < n && gEscSensList[k] != cur) k++;
+    const int nx = gEscSensList[(k + 1) % n];
+    dlog("[ui] long press: Escort sensitivity %s -> %s", esc::sensName(cur) ? esc::sensName(cur) : "?", esc::sensName(nx) ? esc::sensName(nx) : "?");
+    gEscSensReq = nx;
+    if (!gIdleShowsSens) { snprintf(t, sizeof t, "Sensitivity: %s", esc::sensName(nx) ? esc::sensName(nx) : "next"); screenToast(t); }
+    return;
+  }
+  if (gIdleCity < 0) {
+    const Snap z = snap();
+    if (z.connected && ds1Now()) { dlog("[ui] long press: DS1 mode not changed (write not known)"); return; }   // no pop-up
+    screenToast(!z.connected ? "Detector not connected" : "Sensitivity not read yet");
+    return;
+  }
+  const int nx = (gIdleCity + 1) & 3;
+  dlog("[ui] long press: sensitivity %s -> %s", r8::CITY_NAMES[gIdleCity & 3], r8::CITY_NAMES[nx]);
+  queueDetectorSetting(r8::S_CITY_MODE, nx);
+  if (!gIdleShowsSens) { snprintf(t, sizeof t, "Sensitivity: %s", r8::CITY_NAMES[nx]); screenToast(t); }   // Scan display: the change isn't visible, so say it
+}
 
 static void buildIdle(lv_obj_t* scr, const r8::DetSettings& d) {
   I = Idle();
@@ -521,12 +658,13 @@ static void buildIdle(lv_obj_t* scr, const r8::DetSettings& d) {
   const uint32_t acc = accentRGB(d);
   I.left = d.leftDisplay; I.dmode = d.displayMode; I.scanIcon = d.scanIcon;
   onTap(scr, "screen (menu)", goPage, PG_MENU);
+  lv_obj_add_event_cb(scr, [](lv_event_t*) { idleLongPress(); }, LV_EVENT_LONG_PRESSED, nullptr);
 
   // top bar: status | scan icon | menu button
   lv_obj_t* mb = menuButton(scr, acc);
   onTap(mb, "menu button", goPage, PG_MENU);
   const int heartX = W - MENUBTN_W - 10 - 16 - 32;
-  I.st = statusMake(scr, heartX - 12 - 12, 6 + MENUBTN_H / 2);
+  I.st = statusMake(scr, heartX - 12 - 12, 6 + MENUBTN_H / 2, acc);
   const int barBottom = 6 + MENUBTN_H;
 
   // left box (square-ish), frame in the detector's colour
@@ -541,13 +679,19 @@ static void buildIdle(lv_obj_t* scr, const r8::DetSettings& d) {
   I.unit = slot(scr, ix, by + bh - 50, iw, 40, acc);
   if (hasTop) I.big = slot(scr, ix, by + 52, iw, bh - 104, COL_TEXT);
   else I.big = slot(scr, ix, by + 12, iw, bh - 64, COL_TEXT);
+  {                                                          // V1 bogey counter: one big digit, centred
+    const int gh = por ? 300 : 260, gw = gh * 60 / 100;
+    seg7Make(scr, I.bogey, (W - gw) / 2 + gw / 14, barBottom + (H - barBottom - gh) / 2, gw, gh);
+    seg7Show(I.bogey, false);
+  }
 
   // idle area: scan bar, or the sensitivity mode
   int ax, aw, acy;
   if (por) { ax = 20; aw = W - 40; acy = by + bh + (H - (by + bh)) / 2; }
   else { ax = bx + bw + 20; aw = W - ax - 16; acy = by + bh / 2; }
-  I.mode = slot(scr, ax, acy - 40, aw, 66, acc);
-  I.sub = slot(scr, ax, acy + 30, aw, 56, COL_GREY);
+  // the mode slot is 124 px tall so an Escort's sensitivity word can use the 100 px font like LASER; centre unchanged
+  I.mode = slot(scr, ax, acy - 69, aw, 124, acc);
+  I.sub = slot(scr, ax, acy + 30, aw, 56, COL_GREY); I.subY = acy + 30; I.subX = ax; I.subW = aw; I.modeY = acy - 69;
 
   // Scan Icon (detector setting): a small blinking heart in the top bar, between the status and the menu button
   {
@@ -578,6 +722,7 @@ static void buildIdle(lv_obj_t* scr, const r8::DetSettings& d) {
 static void updateIdle(const View& v, const Snap& s) {
   statusUpdate(I.st, v);
   const r8::DetSettings& d = s.det;
+  gIdleCity = (s.connected && d.valid && !ds1Now() && !gV1Active && !gEscActive) ? d.cityMode : -1;   // for the long press
   const uint32_t acc = accentRGB(d);
   char big[16] = "---", top[16] = "", unit[16] = "";
   const r8::Telemetry& t = s.tel;
@@ -606,26 +751,35 @@ static void updateIdle(const View& v, const Snap& s) {
   slotText(I.top, top, &font_mont_b32);
   slotText(I.unit, unit, &font_mont_b32);
   lv_obj_set_style_border_color(I.boxO, C(acc), 0);
+  // Valentine 1: no box (its voltage isn't worth the space), just its bogey counter as the V1 shows it
+  const bool v1 = gV1Active;
+  // Escort family (Cobra RAD 700i): no speed over Bluetooth, so no empty box until one has sent a speed on this link
+  const bool boxOn = !v1 && esc::showSpeedBox(gEscActive, I.spd.update(v.connected, data && t.hasSpeed));
+  show(I.boxO, boxOn); show(I.big.box, boxOn); show(I.top.box, boxOn); show(I.unit.box, boxOn);
 
   // idle area
-  char m[24] = "", sub[48] = "";
+  char m[24] = "", sub[72] = "";
   uint32_t mc = acc;
-  bool scanOn = false;
-  if (!v.linkOn) { strcpy(m, "LINK OFF"); mc = COL_GREY; strcpy(sub, "Radar Link is off (menu)"); }
-  else if (!v.connected) { strcpy(m, "SEARCHING"); mc = COL_GREY; strcpy(sub, "looking for the detector"); }
-  else if (v.mode == M_NODATA) { strcpy(m, "NO DATA"); mc = COL_GREY; snprintf(sub, sizeof sub, "linked, waiting  ok:%u bad:%u", (unsigned)v.pktOk, (unsigned)v.pktBad); }
+  bool scanOn = false, sensText = false;           // sensText: the big word is the sensitivity mode
+  // Status words with a short line below (src/core/link_text.h, the same words on every screen)
+  const bool linkDown = !v.linkOn || !v.connected || v.mode == M_NODATA;
+  if (linkDown) {
+    char mdl[16]; lt::model(mdl, sizeof mdl, gModelTxt);
+    lt::idle(m, sizeof m, sub, sizeof sub, v.linkOn, v.connected, v.mode == M_NODATA, gLinkPhase, mdl, v.dataAgeS, v.upAgeS);
+    mc = !v.linkOn || !v.connected ? COL_GREY : 0xFFB000;
+  }
   // DS1: no scanning bar on the display (the sensitivity goes there once its byte is mapped)
-  else if (I.dmode == r8::DM_SCAN && !ds1Now() && !gV1Active) { scanOn = true; }
-  // Time display: the detector sends no clock over Bluetooth, so the sensitivity is shown instead (Mode and Time both
-  // land here)
+  else if (I.dmode == r8::DM_SCAN && !ds1Now() && !gV1Active && !gEscActive) { scanOn = true; }
+  // Time display: the detector sends no clock over Bluetooth, so the sensitivity shows there, as with Mode.
   // DS1: its sensitivity byte isn't mapped yet (a DS1 set to Custom read as "Highway"), so nothing rather than a wrong mode
   else if (ds1Now()) { m[0] = 0; }
+  // Escort: the sensitivity read from the detector (setting 01, esc::sensName; Cobra: esc::cobraSensName); nothing until read
+  else if (gEscActive) { const char* sn = esc::sensNameFor(gEscSens, gEscCobra); strlcpy(m, sn ? sn : "", sizeof m); sensText = m[0] != 0; }
   // Valentine 1: no Uniden settings (scan bar, city mode) exist, so nothing instead of a Uniden default
 #if DETECTOR_V1
-  // Valentine 1: its sweep mode (All Bogeys, Logic, Advanced Logic), as on its own display
-  else if (gV1Active) { strlcpy(m, v1::modeName(gV1Mode), sizeof m); }
+  else if (gV1Active) { m[0] = 0; }               // the bogey counter already shows it (A, l, L)
 #endif
-  else { strlcpy(m, r8::CITY_NAMES[d.cityMode & 3], sizeof m); }
+  else { strlcpy(m, r8::CITY_NAMES[d.cityMode & 3], sizeof m); sensText = true; }
   uint32_t subC = COL_GREY;
   if (!sub[0] && pairingActive() && !::gShot) {      // pairing mode: say so where it's easy to see
     int ps = pairingSecsLeft();
@@ -633,11 +787,27 @@ static void updateIdle(const View& v, const Snap& s) {
     subC = COL_PAIR;
   }
   setColor(I.sub.l, subC);
-  show(I.heart, I.scanIcon && v.connected && v.mode != M_NODATA && (millis() / 600) % 2 == 0);
+  show(I.heart, false && I.scanIcon && v.connected && v.mode != M_NODATA && (millis() / 600) % 2 == 0);
   setColor(I.mode.l, mc);
-  slotText(I.mode, m, &font_mont_b56, &font_mont_b32);   // bold at every size ("Advanced" too)
+  slotText(I.mode, m, gEscActive && sensText ? &font_mont_b100 : &font_mont_b56, &font_mont_b32);   // bold at every size ("Advanced" too)
   slotText(I.sub, sub, &lv_font_montserrat_24, F_MIN, true);
   show(I.sub.l, sub[0] != 0);
+  // Valentine 1: the bogey counter fills the middle, so it only shows when there is no status word (SEARCHING,
+  // NO DATA, ...) to put there; a note line (pairing mode) moves below it
+  seg7Show(I.bogey, v1 && !m[0]);
+  gIdleShowsSens = !linkDown && (v1 ? !m[0] : sensText);     // long press: no toast when the screen shows the change
+  if (v1 && !m[0]) seg7Set(I.bogey, data ? v1BogeyNow() : 0x40, acc);
+  const uint8_t lay = v1 ? 1 : boxOn ? 0 : 2;
+  if (lay != I.lay) {                           // no box: the status word and note line centre on the screen
+    I.lay = lay;
+    const int W = t4::width(), H = t4::height(), cy = (6 + MENUBTN_H + H) / 2;   // middle below the top bar
+    const bool wide = lay != 0;
+    lv_obj_set_y(I.sub.box, lay == 1 ? H - I.sub.h - 4 : lay == 2 ? cy + 30 : I.subY);
+    moveSlot(I.sub, wide ? 20 : I.subX, wide ? W - 40 : I.subW);
+    lv_obj_set_y(I.mode.box, lay == 1 ? (H - I.mode.h) / 2 : lay == 2 ? cy - 69 : I.modeY);
+    moveSlot(I.mode, wide ? 20 : I.subX, wide ? W - 40 : I.subW);
+    lv_obj_set_x(I.sub.box, wide ? 20 : I.subX); lv_obj_set_x(I.mode.box, wide ? 20 : I.subX);
+  }
   // scanning animation: a bright head sweeps back and forth with a fading trail, in the frame colour
   const int N = I.nScan, period = 2 * (N - 1);
   int ph = (int)((millis() / 70) % period), head = ph < N ? ph : period - ph, dir = ph < N ? 1 : -1;
@@ -663,16 +833,24 @@ struct AlertUi {
   lv_obj_t* seg[8] = {};
   Slot rowDir[4], rowBand[4], rowFreq[4];
   lv_obj_t* rowSeg[4][8] = {};
+  // Valentine 1: the other alerts as one line of up to 3 (direction, band, frequency, thin meter under), centred
+  // between the strength bar and the buttons. Ordered like JBV1: band (laser, Ka, K, X), then strength; muted last.
+  Slot ex[3]; lv_obj_t* exSeg[3][8] = {}; int exW = 0;
   lv_obj_t *btnMute = nullptr, *btnLock = nullptr, *lblMute = nullptr, *lblLock = nullptr;
   int aw = 160, ah = 200, btnH = 72, muteW = 0;
   int colX = 0, colW = 0;               // column right of the arrow; without an arrow band/freq/mute use the full width
   bool por = false, wide = false;
   int top = 0, btnY = 0, ax = 14, layRows = -1, barH = 28;
   int headY = 0, freqY = 0, headKey = -1;      // portrait: arrow row top, frequency top; band/mute placement cache
+  bool muteOn = true;                          // the mute / jammer state line has text: else its room goes to the band
+  bool noBar = false;                          // laser (laserNoBar, not V1): no strength bar, its room goes to the state line
+  int rowBandW = 0, rowBandWide = 0;           // alert row band width: normal, and over the frequency and mini bar (laser)
   char lastArrow = 0; uint32_t lastArrowCol = 1;
   char muteCmd[24] = "", lockCmd[32] = "";
   int lockShown = -1;
   uint32_t toastMs = 0;
+  bool v1 = false;                      // Valentine 1 linked when the screen was built: bigger band, bogey counter
+  Seg7 bogey; int bogeyW = 0, bogeyH = 0, bandY = 0;
 } A;
 
 static void drawArrow(char dir, uint32_t col) {
@@ -718,8 +896,42 @@ static void drawArrow(char dir, uint32_t col) {
   }
 }
 
+// A short note over whatever page is showing (LVGL's top layer, so it survives a page change), e.g. the idle long press
+// "Sensitivity: City". Hidden again by screenToastTick after ms.
+static lv_obj_t* gToastBox = nullptr;
+static lv_obj_t* gToastL = nullptr;
+static uint32_t gToastMs = 0, gToastFor = 0;
+static void screenToast(const char* t, uint32_t ms) {
+  const int W = t4::width(), H = t4::height();
+  if (!gToastBox) {
+    gToastBox = lv_obj_create(lv_layer_top());
+    lv_obj_clear_flag(gToastBox, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(gToastBox, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(gToastBox, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(gToastBox, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(gToastBox, C(0xFFB000), 0);
+    lv_obj_set_style_border_width(gToastBox, 3, 0);
+    lv_obj_set_style_radius(gToastBox, 14, 0);
+    lv_obj_set_style_pad_all(gToastBox, 0, 0);
+    gToastL = lv_label_create(gToastBox);
+    lv_obj_set_style_text_color(gToastL, C(0xFFB000), 0);
+    lv_obj_set_style_text_align(gToastL, LV_TEXT_ALIGN_CENTER, 0);
+  }
+  const int bw = W - 40, bh = 76;
+  lv_obj_set_size(gToastBox, bw, bh);
+  lv_obj_set_pos(gToastBox, 20, (H - bh) / 2);       // middle of the screen, sized for the current orientation
+  fitText(gToastL, t, bw - 20, bh - 10, &font_mont_b32, &lv_font_montserrat_20);
+  lv_obj_align(gToastL, LV_ALIGN_CENTER, 0, 0);       // the label sizes to its text, centred in the box
+  lv_obj_clear_flag(gToastBox, LV_OBJ_FLAG_HIDDEN);
+  gToastMs = millis() | 1; gToastFor = ms;
+}
+static void screenToastTick() {
+  if (gToastMs && millis() - gToastMs > gToastFor) { gToastMs = 0; if (gToastBox) lv_obj_add_flag(gToastBox, LV_OBJ_FLAG_HIDDEN); }
+}
+// Brief feedback after MUTE / LOCK OUT on the alert screen; on any other page (picker, colors, idle) the screen note.
+// (A.toast belongs to the alert screen, which is deleted when another page is built.)
 static void toast(const char* t) {
-  if (!A.toast.box) return;
+  if (cur != K_ALERT || !A.toast.box) { screenToast(t); return; }
   slotText(A.toast, t, &lv_font_montserrat_20, F_MIN, true);
   show(A.toast.box, true);
   A.toastMs = millis();
@@ -737,7 +949,11 @@ static uint32_t gMutePendMs = 0;
 static void sendCmd(intptr_t which) {
   const char* c = which == 0 ? A.muteCmd : A.lockCmd;
   if (!c[0]) return;
+  const bool escLock = which == 1 && !strncmp(c, "ESCreqLOCK", 10);
+  if (which == 1 && gEscActive && !escLock) { A.lockCmd[0] = 0; return; }   // Escort / Cobra: never a Uniden lock-out command
   queueDetectorCommand(c);
+  // Cobra: a lock-out is kept by GPS position and applies on the next encounter, so the alert on show keeps alerting
+  if (escLock) toast(c[11] == '1' ? "Locks out next time" : "Unlock sent");
   if (!strncmp(c, "BTreqMMEM:0", 11)) gUnlockMs = millis();
   if (!strcmp(c, "BTreqMUTE:4")) { gDisarmMs = millis(); if (A.lblMute) lv_label_set_text(A.lblMute, LV_SYMBOL_MUTE " MUTE"); strcpy(A.muteCmd, "BTreqMUTE:1"); }
   else if (which == 0) {
@@ -745,7 +961,9 @@ static void sendCmd(intptr_t which) {
     gMutePendMs = millis();
     muteUser(gMutePend == 1);                // a manual mute survives Quiet Ride (core/mute_service.h)
     strcpy(A.muteCmd, gMutePend ? "BTreqMUTE:0" : "BTreqMUTE:1");
-    if (A.lblMute) lv_label_set_text(A.lblMute, gMutePend ? LV_SYMBOL_VOLUME_MAX " UNMUTE" : LV_SYMBOL_MUTE " MUTE");
+    const bool escLatch = gEscActive && !gEscToggle;   // Redline / MaxCam: no unmute command, the button just says Muted
+    if (escLatch && gMutePend) A.muteCmd[0] = 0;       // (a Cobra: UNMUTE sends 9E 00)
+    if (A.lblMute) lv_label_set_text(A.lblMute, escLatch && gMutePend ? "Muted" : gMutePend ? LV_SYMBOL_VOLUME_MAX " UNMUTE" : LV_SYMBOL_MUTE " MUTE");
   }
 #if UI_DEBUG_TOASTS
   char b[64];
@@ -764,7 +982,7 @@ static void sendCmd(intptr_t which) {
 // Swipes are ignored like everywhere else (tapEvent).
 static void tapMute(intptr_t) {
   if (!strcmp(A.muteCmd, "BTreqMUTE:4") || !strcmp(A.muteCmd, "BTreqMUTE:1")) sendCmd(0);   // jamming: disarm; else mute
-  else toast("already muted (UNMUTE button to unmute)");
+  else if (!gEscActive || gEscToggle) toast("already muted (UNMUTE button to unmute)");   // Redline / MaxCam: the button already says Muted
 }
 
 static lv_obj_t* bigButton(lv_obj_t* scr, int x, int y, int w, int h, lv_obj_t** lbl, const char* name, intptr_t which) {
@@ -785,6 +1003,8 @@ static lv_obj_t* bigButton(lv_obj_t* scr, int x, int y, int w, int h, lv_obj_t**
 }
 
 static const int ROW_H = 28;
+static const int EX_TXT_H = 30, EX_SEG_H = 6, EX_H = EX_TXT_H + 3 + EX_SEG_H;   // V1 extras line
+static const uint32_t V1_EXTRA = 0xC8281C;     // V1 extras: dim red (grey when muted)
 // 8 signal segments spanning exactly x .. x + w (the rounding goes into the gaps, so both ends line up)
 static void placeBar(int x, int w) {
   const int gap = 6, sw = (w - 7 * gap) / 8, extra = w - (8 * sw + 7 * gap);
@@ -805,47 +1025,68 @@ static void setSlotH(Slot& s, int h) {
 static void layoutAlert(int n) {
   if (A.layRows == n) return;
   A.layRows = n;
-  const int avail = A.btnY - 8 - A.top, rowsH = n * ROW_H;
-  int y;
+  const int avail = A.btnY - 8 - A.top, rowsH = A.v1 ? EX_H + 8 : n * ROW_H;
+  if (A.v1) n = 1;
+  int y, barY = 0;
   if (!A.por) {
-    const int barH = A.barH;
     // with extra alert rows, give the main frequency whatever height is left over (bigger digits, no empty space)
     // single alert too: start at the big size, so it never draws small and then grows when a second slot appears
-    int fh = avail - (A.band.h + A.muteTxt.h + barH + rowsH) - (n ? 5 : 4) * 8;
+    // Valentine 1: MUTED goes under the arrow instead of in the column, so 3 extra rows fit with a full-size frequency
+    // no mute / jammer state to show: its line is left out and the frequency gets its room (the band is always tall, bandRoom)
+    const int mh = A.v1 || !A.muteOn ? 0 : A.muteTxt.h, nb = (A.v1 || !A.muteOn ? 3 : 4) - (A.noBar ? 1 : 0);
+    const int barH = A.noBar ? 0 : A.barH;     // laser: no bar (the state line took its height, updateAlert)
+    const int gp = n >= 3 ? 3 : 8;   // three or more extra rows: tighter gaps so the frequency keeps the big font
+    int fh = avail - (A.band.h + mh + barH + rowsH) - (n ? nb + 1 : nb) * gp;
     if (fh > 100) fh = 100;
     if (fh < 64) fh = 64;
     setSlotH(A.freq, fh);
-    const int colBlocks = A.band.h + A.freq.h + A.muteTxt.h + barH;
-    int g = (avail - colBlocks - rowsH) / (n ? 5 : 4);
+    const int colBlocks = A.band.h + A.freq.h + mh + barH;
+    int g = (avail - colBlocks - rowsH) / (n ? nb + 1 : nb);
     if (g > 20) g = 20;
     if (g < 2) g = 2;
-    const int colH = colBlocks + 3 * g;
+    const int colH = colBlocks + (nb - 1) * g;
     y = A.top + (n ? g : (avail - colH) / 2);
     const int colY = y;
-    lv_obj_set_y(A.band.box, y); y += A.band.h + g;
+    lv_obj_set_y(A.band.box, y); A.bandY = y; y += A.band.h + g;
     lv_obj_set_y(A.freq.box, y); y += A.freq.h + g;
-    lv_obj_set_y(A.muteTxt.box, y); y += A.muteTxt.h + g;
+    if (!A.v1 && A.muteOn) { lv_obj_set_y(A.muteTxt.box, y); y += A.muteTxt.h + g; }
+    barY = y;
     for (int i = 0; i < 8; i++) lv_obj_set_y(A.seg[i], y);
-    y += barH + g;
-    const int bf = A.band.h + g + A.freq.h;                // arrow centred on band + frequency
+    if (!A.noBar) y += barH + g;
+    const int bf = !A.v1 && A.band.h >= 100 && !lv_label_get_text(A.freq.l)[0] ? A.band.h : A.band.h + g + A.freq.h;   // arrow centred on band + frequency (plain laser: on the word)
     int cy = colY + (bf - A.ah) / 2;
     if (cy < A.top) cy = A.top;
+    if (!A.v1 && A.band.h >= 100 && !lv_label_get_text(A.freq.l)[0]) {   // plain laser: the arrow and the word sit centred in the free height
+      cy = A.top + (avail - A.ah) / 2; if (cy < A.top) cy = A.top;
+      lv_obj_set_y(A.band.box, cy + (A.ah - A.band.h) / 2); A.bandY = cy + (A.ah - A.band.h) / 2;
+    }
     if (A.canvas) lv_obj_set_y(A.canvas, cy);
+    if (A.v1) lv_obj_set_y(A.muteTxt.box, barY + (barH - A.muteTxt.h) / 2);   // V1: MUTED level with the bar, under the arrow
     (void)colH;
   } else {
-    const int headH = A.ah, barH = A.barH;
+    // laser (noBar): no bar block and one gap less, the rest spreads over the height
+    const int headH = A.ah, barH = A.noBar ? 0 : A.barH, nob = A.noBar ? 1 : 0;
     const int blocks = headH + A.freq.h + barH + rowsH;
-    int g = (avail - blocks) / (n ? 4 : 3);
+    int g = (avail - blocks) / ((n ? 4 : 3) - nob);
     if (g > 36) g = 36;
     if (g < 2) g = 2;
-    y = A.top + (n ? g / 2 : (avail - blocks - 2 * g) / 2);
+    y = A.top + (n ? g / 2 : (avail - blocks - (2 - nob) * g) / 2);
     if (A.canvas) lv_obj_set_y(A.canvas, y);
     A.headY = y; A.headKey = -1;                         // band + mute: placeHead()
     y += headH + g;
     A.freqY = y;
     lv_obj_set_y(A.freq.box, y); y += A.freq.h + g;
+    barY = y;
     for (int i = 0; i < 8; i++) lv_obj_set_y(A.seg[i], y);
-    y += barH + g;
+    if (!A.noBar) y += barH + g;
+  }
+  if (A.v1) {                                   // y = just below the bar + gap: centre the line between bar and buttons
+    const int barBot = barY + A.barH;   // LVGL's own y is only valid after the next layout pass
+    const int ey = barBot + (A.btnY - barBot - EX_H) / 2;
+    for (int i = 0; i < 3; i++) {
+      lv_obj_set_y(A.ex[i].box, ey);
+      for (int k = 0; k < 8; k++) lv_obj_set_y(A.exSeg[i][k], ey + EX_TXT_H + 3);
+    }
   }
   for (int r = 0; r < 4; r++) {
     const int ry = y + r * ROW_H;
@@ -868,7 +1109,7 @@ static void buildAlert(lv_obj_t* scr, const r8::DetSettings& d) {
     statusW = W - 90 - 12 - 12;
   }
 #endif
-  A.st = statusMake(scr, statusW);
+  A.st = statusMake(scr, statusW, TOPBAR_H / 2, accentRGB(d));
   const int top = TOPBAR_H + 2;
   A.btnH = por ? 80 : 72;
   const int btnY = H - A.btnH - 8;
@@ -879,19 +1120,26 @@ static void buildAlert(lv_obj_t* scr, const r8::DetSettings& d) {
     A.aw = 150; A.ah = 170;
     const int cx = A.ax + A.aw + 12, cw = W - cx - 12;
     A.colX = cx; A.colW = cw;
-    A.band = slot(scr, cx, 0, cw, 64, COL_TEXT);
+    A.v1 = gV1Active;
+    A.bogeyH = 100; A.bogeyW = A.v1 ? 66 : 0;
+    A.band = slot(scr, cx, 0, A.v1 ? cw - A.bogeyW - 10 : cw, A.v1 ? 112 : 64, COL_TEXT);
     A.muteTxt = slot(scr, cx, 0, cw, 56, 0xFFB000);
     A.freq = slot(scr, 12, 0, W - 24, 80, 0xFFB000);
     barX = 12; barW = W - 24; barH = 40;
   } else {
     A.aw = THEME_NEXUS ? 180 : 160; A.ah = THEME_NEXUS ? 180 : 170;
-    const int cx = A.ax + A.aw + 14, cw = W - cx - 12;
+    A.v1 = gV1Active;
+    // V1: band and frequency start right beside the arrow, left-aligned, so the gap between them is used
+    const int cx = A.ax + A.aw + (A.v1 ? 4 : 14), cw = W - cx - 12;
+    const lv_align_t tal = A.v1 ? LV_ALIGN_LEFT_MID : LV_ALIGN_CENTER;
     A.colX = cx; A.colW = cw;
-    A.band = slot(scr, cx, 0, cw, 60, COL_TEXT);
-    A.freq = slot(scr, cx, 0, cw, 76, 0xFFB000);
-    A.muteTxt = slot(scr, cx, 0, cw, 30, 0xFFB000);
+    A.bogeyH = 100; A.bogeyW = A.v1 ? 66 : 0;
+    A.band = slot(scr, cx, 0, A.v1 ? cw - A.bogeyW - 10 : cw, A.v1 ? 96 : 60, COL_TEXT, tal);   // V1: 96 leaves the frequency 100 px digits
+    A.freq = slot(scr, cx, 0, cw, 76, 0xFFB000, tal);
+    A.muteTxt = A.v1 ? slot(scr, A.ax, 0, A.aw, 30, 0xFFB000) : slot(scr, cx, 0, cw, 30, 0xFFB000);
     barX = cx; barW = cw; barH = 28;
   }
+  if (A.v1) { seg7Make(scr, A.bogey, A.colX + A.colW - A.bogeyW, 0, A.bogeyW, A.bogeyH); seg7Show(A.bogey, true); }
   A.unit = slot(scr, 0, 0, 60, 44, 0xFFB000, LV_ALIGN_BOTTOM_LEFT);   // "ft" after a camera distance, placed in update
   if (!arrowBuf) arrowBuf = (lv_color_t*)heap_caps_malloc(ARROW_MAXW * ARROW_MAXH * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
   if (arrowBuf) {
@@ -907,11 +1155,21 @@ static void buildAlert(lv_obj_t* scr, const r8::DetSettings& d) {
   const int rx = 12, rw = W - 24, rh = ROW_H;
   const int msw = 14, mgap = 3, miniW = 8 * (msw + mgap) - mgap, mx = rx + rw - miniW;
   const int dirW = 44, bandW = por ? 100 : 120, freqX = rx + dirW + bandW + 8, freqW = mx - 10 - freqX;
+  A.rowBandW = bandW; A.rowBandWide = rw - dirW - 4;
   for (int r = 0; r < 4; r++) {
     A.rowDir[r] = slot(scr, rx, 0, dirW, rh, COL_TEXT);
     A.rowBand[r] = slot(scr, rx + dirW + 4, 0, bandW, rh, COL_TEXT, LV_ALIGN_LEFT_MID);
     A.rowFreq[r] = slot(scr, freqX, 0, freqW, rh, COL_TEXT, LV_ALIGN_LEFT_MID);
     for (int i = 0; i < 8; i++) A.rowSeg[r][i] = box(scr, mx + i * (msw + mgap), 0, msw, rh - 10, COL_UNLIT, 2);
+  }
+  if (A.v1) {
+    A.exW = (W - 24) / 3;
+    const int sg = 2, sw = (A.exW - 20 - 7 * sg) / 8;
+    for (int i = 0; i < 3; i++) {
+      const int x = 12 + i * A.exW;
+      A.ex[i] = slot(scr, x, 0, A.exW, EX_TXT_H, V1_EXTRA);
+      for (int k = 0; k < 8; k++) A.exSeg[i][k] = box(scr, x + 10 + k * (sw + sg), 0, sw, EX_SEG_H, COL_UNLIT, 2);
+    }
   }
   A.toast = slot(scr, 12, btnY - 52, W - 24, 48, 0xFFB000);   // brief feedback after MUTE / LOCK OUT, over the rows
   lv_obj_set_style_bg_color(A.toast.box, lv_color_black(), 0);
@@ -961,8 +1219,10 @@ static void arrowColumn(bool arrow) {
   if (wide == A.wide) return;
   A.wide = wide;
   const int W = t4::width(), x = wide ? 12 : A.colX, w = wide ? W - 24 : A.colW;
-  moveSlot(A.band, x, w);
-  moveSlot(A.muteTxt, x, w);
+  moveSlot(A.band, x, A.v1 ? w - A.bogeyW - 10 : w);
+  if (A.v1 && A.bogey.c) lv_obj_set_x(A.bogey.c, x + w - A.bogeyW);
+  if (!A.por && A.v1) moveSlot(A.muteTxt, A.ax, A.aw);   // V1 landscape: MUTED under the arrow
+  else moveSlot(A.muteTxt, x, w);
   if (!A.por) {
     moveSlot(A.freq, x, w);
     placeBar(x, w);
@@ -970,17 +1230,83 @@ static void arrowColumn(bool arrow) {
   if (A.canvas) show(A.canvas, arrow);
 }
 
+// The band is always the big size (landscape 100 px, portrait beside the arrow 130 px) where the name fits its width
+// (Ka, K, X, LASER; long names stay smaller), muted or not (bench: Ka and K at 56 px were too small while muted). A mute /
+// jammer state (MUTED, JAMMING ...) gets its own smaller line under the band; with none that line is left out and the
+// frequency gets its room. A Valentine 1 keeps its own fixed layout.
+static void bandRoom(bool mute, bool tall = false) {
+  if (A.v1) return;
+  const int h = A.por || tall ? 100 : 76;      // tall: landscape laser, the word LASER at the 100 px size
+  if (A.band.h == h && A.muteOn == mute) return;
+  A.muteOn = mute;
+  setSlotH(A.band, h);
+  A.layRows = -1; A.headKey = -1;                 // lay out again (state line in or out)
+}
+static const lv_font_t* bandFont() {
+  if (A.v1) return &font_mont_b130;
+  return A.band.h >= 100 ? &font_mont_b130 : A.band.h >= 76 ? &font_mont_b100 : &font_mont_b56;
+}
+
 // Portrait: band (and the mute state, when there is one) centred beside the arrow; with no arrow they sit right
 // above the frequency instead, so the text block stays together.
 static void placeHead(bool mute) {
   if (!A.por) return;
+  if (A.v1) mute = true;                 // V1: always keep the MUTED line's room, so muting never moves Ka or the counter
   const int key = (A.wide ? 2 : 0) | (mute ? 1 : 0);
   if (A.headKey == key) return;
   A.headKey = key;
   const int bm = A.band.h + (mute ? 4 + A.muteTxt.h : 0);
   const int y = A.wide ? A.freqY - 8 - bm : A.headY + (A.ah - bm) / 2;
-  lv_obj_set_y(A.band.box, y);
+  lv_obj_set_y(A.band.box, y); A.bandY = y;
   lv_obj_set_y(A.muteTxt.box, y + A.band.h + 4);
+}
+
+// Long names (GATSO RT4, DS3D HD) on two lines when that gives a bigger font than one line. Portrait only, where
+// there is free height: a Uniden's band is centred on the arrow, which is taller than the band slot; a V1's MUTED line
+// below the band is empty while not muted. Tight line spacing (the names are capitals, no descenders). Short names and
+// muted alerts keep the normal one-line slot, so Ka, K and the counter never move.
+static void bandTwoLines(const char* t, bool muteShown, const lv_font_t* from) {
+  static int grown = 0, baseY = 0;                 // extra height currently given to the band box, and its normal y
+  int room = 0;
+  if (A.por && strchr(t, ' ') && !muteShown) room = A.v1 ? A.muteTxt.h + 4 : A.ah - A.band.h - 8;
+  const lv_font_t* best = nullptr; int bestSplit = -1, bestLs = 0;
+  if (room > 0) {
+    const lv_font_t* one = fitOne(t, A.band.w, A.band.h, from);
+    const int len = (int)strlen(t);
+    for (int i = fontIdx(from); i < NFONTS && (!one || i < fontIdx(one)); i++) {
+      const lv_font_t* f = FONTS[i];
+      if (!hasGlyphs(t, f)) continue;
+      const int lh = f->line_height, ls = -lh / 5;
+      if (2 * lh + ls > A.band.h + room) continue;
+      int split = -1, bw = 1 << 30;
+      for (int k = 1; k + 1 < len; k++) {
+        if (t[k] != ' ') continue;
+        char a[40]; if (k >= (int)sizeof a) break;
+        memcpy(a, t, k); a[k] = 0;
+        const int wa = textW(a, f), wb = textW(t + k + 1, f), m = wa > wb ? wa : wb;
+        if (m <= A.band.w && m < bw) { bw = m; split = k; }
+      }
+      if (split >= 0) { best = f; bestSplit = split; bestLs = ls; break; }
+    }
+  }
+  baseY = A.bandY;                                // placeHead / layoutAlert keep the normal y here
+  if (best) {
+    char out[40]; strlcpy(out, t, sizeof out); out[bestSplit] = '\n';
+    const int need = 2 * best->line_height + bestLs, extra = need > A.band.h ? need - A.band.h : 0;
+    lv_obj_set_user_data(A.band.l, nullptr);      // bypass fitText's cache; the next one-line text is fitted again
+    lv_obj_set_style_text_line_space(A.band.l, bestLs, 0);
+    setFont(A.band.l, best); setText(A.band.l, out);
+    lv_obj_set_height(A.band.box, A.band.h + extra);
+    lv_obj_set_y(A.band.box, A.v1 ? baseY : baseY - extra / 2);   // V1 grows down into the empty MUTED line
+    grown = extra ? extra : 1;
+  } else if (grown) {
+    lv_obj_set_style_text_line_space(A.band.l, 0, 0);
+    lv_obj_set_height(A.band.box, A.band.h);
+    lv_obj_set_y(A.band.box, baseY);
+    lv_obj_set_user_data(A.band.l, nullptr);
+    slotText(A.band, t, from);
+    grown = 0;
+  }
 }
 
 static void showRows(int n) {
@@ -999,6 +1325,14 @@ static const char* muteName(int m) {
 }
 static const char* dirSym(char d) { return d == 'F' ? LV_SYMBOL_UP : d == 'R' ? LV_SYMBOL_DOWN : d == 'S' ? LV_SYMBOL_LEFT LV_SYMBOL_RIGHT : " "; }
 
+// Laser (laserNoBar) on or off: landscape gives the bar's height to the state line; lay out again.
+static void setNoBar(bool noBar) {
+  if (noBar == A.noBar) return;
+  A.noBar = noBar;
+  if (!A.por && !A.v1) setSlotH(A.muteTxt, noBar ? 30 + A.barH : 30);   // 30: the landscape state line (buildAlert)
+  A.layRows = -1; A.headKey = -1;
+}
+
 static void updateAlert(const View& v, const Snap& s) {
   statusUpdate(A.st, v);
   const r8::DetSettings& d = s.det;
@@ -1006,8 +1340,11 @@ static void updateAlert(const View& v, const Snap& s) {
   if (A.toastMs && millis() - A.toastMs > 3500) { show(A.toast.box, false); A.toastMs = 0; }
   if (v.mode == M_CAM) {
     arrowColumn(false);
+    setNoBar(false);                                     // the camera layout as before (its bar is hidden below)
+    bandRoom(true);                                     // camera: the normal band height (its LIMIT line sits under it)
     layoutAlert(0);
-    const char* k = v.camKind == "SPEEDCAM" ? "SPEED CAM" : v.camKind == "REDLIGHT" ? "RED LIGHT" : "CAMERA";
+    const std::string camLbl = r8::camLabel(v.camKind);   // known kinds in words, any other kind as sent
+    const char* k = camLbl.c_str();
     setColor(A.band.l, arrowRGB(d, r8::BG_GATSO, 'F'));
     slotText(A.band, k, &font_mont_b56);
     char b[16] = "";
@@ -1056,15 +1393,34 @@ static void updateAlert(const View& v, const Snap& s) {
       else lockedF[hit] = 0;
     }
   }
+  // Escort family: locked out on the detector (its band byte has bit 5 clear: escAlertLocked): grey and LOCKED
+  const bool escLocked = escAlertLocked(a);
+  if (escLocked) lockedOut = true;
   const uint32_t LOCK_GREY = 0x6E6E6E;
   const uint32_t arrowC = lockedOut ? LOCK_GREY : muted ? dim(arrowRGB(d, bg, a.dir), 45) : arrowRGB(d, bg, a.dir);
   const uint32_t bandC = lockedOut ? LOCK_GREY : muted ? dim(bandRGB(d, bg, a.dir, a.strength), 55) : bandRGB(d, bg, a.dir, a.strength);
   drawArrow(a.dir, arrowC);
   arrowColumn(a.dir == 'F' || a.dir == 'R' || a.dir == 'S');
-  std::string bn = r8::prettyBand(a.band);
-  if (bg == r8::BG_GATSO) bn = "GATSO " + a.band;
+  // Laser: no strength bar (laserNoBar). Landscape: the state line (JAMMING, DISARMED, MUTED) takes the bar's height
+  // and a bigger font; portrait: the bar's row is left out and the state line beside the arrow gets the bigger font.
+  // Valentine 1: the bar is only hidden and nothing moves (its MUTED line, bogey counter and extras keep their places).
+  const bool hideBar = laserNoBar(a);
+  setNoBar(hideBar && !A.v1);
+  std::string bn = r8::alertLabel(a);               // "GATSO RT4"; Escort / DS1 "GATSO" stays one word; Cobra LASER (its rate goes below)
   setColor(A.band.l, bandC);
-  slotText(A.band, bn.c_str(), &font_mont_b56);
+  // Valentine 1 laser: no frequency, so LASER moves down into the frequency line at the big size
+  // Landscape laser with no gun name and no rate to show (Uniden, Escort): the band slot grows so LASER gets the
+  // 100 px size, at the top of the column like K
+  const bool plainLaser = bg == r8::BG_LASER && !(d.laserGunId && a.laserId >= 0 && a.laserId < 20) && r8::laserRateText(a).empty();
+  // Portrait photo radar (MRCT, GATSO): the word takes the full-width frequency line at the big size (the band slot
+  // beside the arrow is too narrow for it); these alerts carry no frequency to show
+  const bool wordInFreq = A.por && !A.v1 && (bg == r8::BG_MRCD || bg == r8::BG_GATSO) && !a.hasFreq;
+  const bool v1Word = A.v1 && (bg == r8::BG_MRCD || bg == r8::BG_GATSO) && !a.hasFreq;   // V1 photo radar: the name takes the frequency line
+  const bool v1Laser = (A.v1 && bg == r8::BG_LASER && !(d.laserGunId && a.laserId >= 0)) || wordInFreq || v1Word;
+  if (A.por) {                                         // the word needs the 100 px font's height; everything else keeps 80
+    const int fh = wordInFreq || v1Word ? 104 : 80;
+    if (A.freq.h != fh) { setSlotH(A.freq, fh); A.layRows = -1; A.headKey = -1; }
+  }
   // Laser with jammers connected (the detector adds a receive-mode field): show what the jammers are doing.
   const bool jam = bg == r8::BG_LASER && a.hasRcv;
   bool jamming = jam && a.alertId == 2;
@@ -1076,10 +1432,17 @@ static void updateAlert(const View& v, const Snap& s) {
     else if (a.rcv == -1) strcpy(st, "RECEIVE ONLY");
     else strcpy(st, "DISARMED");
     if (muted) strlcat(st, " - MUTED", sizeof st);
-  } else strlcpy(st, muteName(a.muteVal), sizeof st);
+  } else strlcpy(st, escLocked ? "LOCKED OUT" : muteName(a.muteVal), sizeof st);
+  bandRoom(st[0] != 0, !A.por && (bg == r8::BG_LASER || bg == r8::BG_MRCD || bg == r8::BG_GATSO));   // word bands (LASER, MRCT, GATSO) at the 100 px size                                // the state line in or out (the band stays big)
+  slotText(A.band, v1Laser ? "" : bn.c_str(), bandFont());   // V1: band about as tall as its bogey counter
   setColor(A.muteTxt.l, jamming ? 0xFF3B30 : lockedOut ? 0x9A9A9A : v1Look() ? V1_RED : 0xFFB000);
-  slotText(A.muteTxt, st, &lv_font_montserrat_28, F_MIN, true);
+  slotText(A.muteTxt, st, A.noBar ? &font_mont_b48 : &lv_font_montserrat_28, F_MIN, true);
   placeHead(st[0] != 0);
+  bandTwoLines(v1Laser ? "" : bn.c_str(), st[0] != 0, bandFont());
+  if (A.v1 && A.bogey.c) {                             // bogey counter beside the band, as the V1 shows it
+    lv_obj_set_y(A.bogey.c, A.bandY + (A.band.h - A.bogeyH) / 2);
+    seg7Set(A.bogey, v1BogeyNow(), muted ? dim(acc, 70) : acc);
+  }
   char f[24] = "";
   if (a.hasFreq) snprintf(f, sizeof f, "%.3f", a.freqGhz);
   static const char* const guns[20] = {"Generic laser", "LTI 20/20", "Stalker", "RIEGL", "Laser Ally", "Kustom", "Atlanta",
@@ -1088,11 +1451,13 @@ static void updateAlert(const View& v, const Snap& s) {
   // Laser: field 5 is a gun ID (names as listed in AegisX86/UnidenR8wlink PROTOCOL.md), shown
   // when the detector's Laser Gun ID setting is on. The R8W's laser test sends ID 1.
   if (bg == r8::BG_LASER && d.laserGunId && a.laserId >= 0 && a.laserId < 20) strlcpy(f, guns[a.laserId], sizeof f);
+  if (!f[0]) strlcpy(f, r8::laserRateText(a).c_str(), sizeof f);   // Cobra laser: "100 PPS" on its own line
   const uint32_t fc = v1Look() ? V1_RED : 0xFFB000;                 // frequency: amber, or V1 red
   setColor(A.freq.l, lockedOut ? LOCK_GREY : muted ? (v1Look() ? dim(fc, 55) : 0x8C6A00) : fc);
-  slotText(A.freq, f, &font_mont_b100);                  // digits use the 100 px font; gun names fall to 56 / 48 / 32
+  if (v1Laser) { strlcpy(f, wordInFreq || v1Word ? bn.c_str() : "LASER", sizeof f); setColor(A.freq.l, bandC); }
+  slotText(A.freq, f, !A.por && !A.v1 ? &font_mont_b116 : &font_mont_b100);   // landscape digits try the 116 px font first, then 100; gun names fall to 56 / 48 / 32
   for (int i = 0; i < 8; i++) {
-    show(A.seg[i], true);
+    show(A.seg[i], !hideBar);
     setBg(A.seg[i], i >= a.strength ? COL_UNLIT : lockedOut ? 0x555555 : muted ? dim(segRGB(i), 45) : segRGB(i));
   }
   // rows: the OTHER alerts only (up to 4). The main alert is shown big above and never repeated below, so one
@@ -1100,22 +1465,93 @@ static void updateAlert(const View& v, const Snap& s) {
   const int n = (int)s.alerts.alerts.size();
   int others[4]; int nr = 0;
   for (int k = 0; k < n && nr < 4; k++) if (k != p) others[nr++] = k;
-  layoutAlert(nr);
-  showRows(nr);
+  // Valentine 1: the layout always keeps room for 3 extra rows, so a second or third bogey appearing or going away
+  // never moves the main alert (only a 5th bogey would)
+  if (A.v1) {
+    // JBV1 order: band (laser, Ka, K, X), then strength; muted ones last
+    auto rank = [&](int k) {
+      const r8::Alert& x = s.alerts.alerts[k];
+      const int br[] = {4, 2, 3, 3, 1, 0};                 // BG_X, BG_K, BG_MRCD, BG_GATSO, BG_KA, BG_LASER
+      const int g = r8::bandGroup(x.band);
+      return (x.muted ? 100 : 0) + (g < 6 ? br[g] : 5) * 10 + (8 - x.strength);
+    };
+    int all[8]; int na = 0;
+    for (int k = 0; k < n && na < 8; k++) if (k != p) all[na++] = k;
+    for (int i = 1; i < na; i++) for (int j = i; j > 0 && rank(all[j]) < rank(all[j - 1]); j--) { int t = all[j]; all[j] = all[j - 1]; all[j - 1] = t; }
+    layoutAlert(1);
+    showRows(0);
+    // Stable places: a signal keeps the place it first got until it goes away; a gap stays a gap, and new
+    // signals fill free places in priority order. So nothing on the line moves while signals come and go.
+    // A signal is matched by band and frequency within 5 MHz (V1 frequencies drift a few MHz).
+    static int slotKey[3] = {-1, -1, -1};
+    auto keyOf = [&](int k) { const r8::Alert& x = s.alerts.alerts[k];
+      return (int)r8::bandGroup(x.band) * 100000 + (x.hasFreq ? (int)(x.freqGhz * 1000.0f + 0.5f) % 100000 : 0); };
+    int slotIdx[3] = {-1, -1, -1};
+    bool used[8] = {};
+    for (int i = 0; i < 3; i++) {
+      if (slotKey[i] < 0) continue;
+      for (int j = 0; j < na; j++) {
+        if (used[j]) continue;
+        const int kk = keyOf(all[j]);
+        if (kk / 100000 == slotKey[i] / 100000 && abs(kk % 100000 - slotKey[i] % 100000) <= 5) {
+          slotIdx[i] = all[j]; used[j] = true; slotKey[i] = kk; break;
+        }
+      }
+      if (slotIdx[i] < 0) slotKey[i] = -1;                 // that signal went away (or became the main alert)
+    }
+    for (int j = 0; j < na; j++) {                        // newcomers, best first, into the free places
+      if (used[j]) continue;
+      for (int i = 0; i < 3; i++) if (slotKey[i] < 0) { slotIdx[i] = all[j]; slotKey[i] = keyOf(all[j]); used[j] = true; break; }
+    }
+    const int ne = 3;
+    // three fixed places, filled from the left, one font: a second or third signal never moves the first
+    const int iw = A.exW;
+    for (int i = 0; i < 3; i++) {
+      const bool on = i < ne && slotIdx[i] >= 0;
+      show(A.ex[i].box, on);
+      for (int k = 0; k < 8; k++) show(A.exSeg[i][k], on && !laserNoBar(s.alerts.alerts[slotIdx[i]]));   // laser: no meter
+      if (!on) continue;
+      const r8::Alert& x = s.alerts.alerts[slotIdx[i]];
+      const uint32_t c = x.muted ? LOCK_GREY : V1_EXTRA;
+      char t[32];
+      if (x.hasFreq) snprintf(t, sizeof t, "%s %s %.3f", dirSym(x.dir), r8::prettyBand(x.band).c_str(), x.freqGhz);
+      else snprintf(t, sizeof t, "%s %s", dirSym(x.dir), r8::prettyBand(x.band).c_str());
+      const int x0 = 12 + i * iw;
+      moveSlot(A.ex[i], x0, iw);
+      lv_obj_set_x(A.ex[i].box, x0);
+      setColor(A.ex[i].l, c);
+      slotText(A.ex[i], t, &lv_font_montserrat_24);
+      const int mw = (iw > A.exW ? A.exW : iw) - 20, sg = 2, sw = (mw - 7 * sg) / 8, mx = x0 + (iw - (8 * sw + 7 * sg)) / 2;
+      for (int k = 0; k < 8; k++) {
+        lv_obj_set_x(A.exSeg[i][k], mx + k * (sw + sg));
+        setBg(A.exSeg[i][k], k >= x.strength ? COL_UNLIT : x.muted ? 0x555555 : V1_EXTRA);
+      }
+    }
+    nr = 0;
+  } else {
+    layoutAlert(nr);
+    showRows(nr);
+  }
   for (int r = 0; r < nr; r++) {
     const r8::Alert& x = s.alerts.alerts[others[r]];
     const r8::BandGrp xg = r8::bandGroup(x.band);
     char t[16];
     if (x.hasFreq) snprintf(t, sizeof t, "%.3f", x.freqGhz); else t[0] = 0;
-    const bool xl = x.muteVal == 3 || x.muteVal == 4;               // locked out: grey row
+    const bool xl = x.muteVal == 3 || x.muteVal == 4 || escAlertLocked(x);               // locked out: grey row
     const uint32_t rc = xl ? LOCK_GREY : 0xC8C8C8;
     setColor(A.rowDir[r].l, xl ? LOCK_GREY : 0xC8C8C8);
     setColor(A.rowBand[r].l, rc);
     setColor(A.rowFreq[r].l, rc);
+    // laser row: no mini bar, the band text runs over the (empty) frequency and the bar's place
+    const bool xnb = laserNoBar(x);
+    moveSlot(A.rowBand[r], 12 + 44 + 4, xnb ? A.rowBandWide : A.rowBandW);   // x as in buildAlert
     slotText(A.rowDir[r], dirSym(x.dir), &lv_font_montserrat_24);
-    slotText(A.rowBand[r], r8::prettyBand(x.band).c_str(), &lv_font_montserrat_24);
-    slotText(A.rowFreq[r], t, &lv_font_montserrat_24);
-    for (int i = 0; i < 8; i++) setBg(A.rowSeg[r][i], i >= x.strength ? COL_UNLIT : xl ? 0x555555 : segRGB(i));
+    slotText(A.rowBand[r], r8::alertLabel(x, true).c_str(), &lv_font_montserrat_24);
+    slotText(A.rowFreq[r], xnb ? "" : t, &lv_font_montserrat_24);
+    for (int i = 0; i < 8; i++) {
+      show(A.rowSeg[r][i], !xnb);
+      setBg(A.rowSeg[r][i], i >= x.strength ? COL_UNLIT : xl ? 0x555555 : segRGB(i));
+    }
   }
   // MUTE / UNMUTE and LOCK OUT / UNLOCK
   bool isMuted = muteObserve(a, jam);      // a manual mute survives Quiet Ride (core/mute_service.h)
@@ -1126,10 +1562,13 @@ static void updateAlert(const View& v, const Snap& s) {
   strcpy(A.muteCmd, isMuted ? "BTreqMUTE:0" : "BTreqMUTE:1");
   // LOCK OUT only where the detector can actually do it (X/K; Ka and MRCD only with Mute Memory = X,K,Ka; never
   // laser or Gatso; needs GPS). UNLOCK whenever the alert is already in mute memory.
-  const bool locked = a.muteVal == 3 || a.muteVal == 4;
-  const bool lockable = !gV1Active && (locked || r8::canLockOut(d, a.band));   // a Valentine 1 has no lock-out
+  const bool locked = a.muteVal == 3 || a.muteVal == 4 || escAlertLocked(a);
+  // Escort / Cobra: never a Uniden lock-out command. A Cobra's X and K alerts get LOCK OUT, a locked-out one UNLOCK
+  // (F5 01 80 / 81, verified); other Escort-protocol detectors MUTE only. A Valentine 1 has no lock-out.
+  const bool lockable = !gV1Active && !gEscActive && (locked || r8::canLockOut(d, a.band));
   std::string code = lockable ? r8::lockoutCode(a.band, a.freqStr) : std::string();
   if (!code.empty()) snprintf(A.lockCmd, sizeof A.lockCmd, "BTreqMMEM:%d,%s", locked ? 0 : 1, code.c_str());
+  else if (escLockButton(a)) { snprintf(A.lockCmd, sizeof A.lockCmd, "ESCreqLOCK:%d", locked ? 0 : 1); code = A.lockCmd; }
   else A.lockCmd[0] = 0;
   if (jam) {
     // Jammers: DISARM while they're jamming (the whole screen disarms too), then MUTE for every later press.
@@ -1141,7 +1580,10 @@ static void updateAlert(const View& v, const Snap& s) {
     return;
   }
   layoutButtons(!code.empty());
-  setBtn(A.btnMute, A.lblMute, isMuted ? LV_SYMBOL_VOLUME_MAX " UNMUTE" : LV_SYMBOL_MUTE " MUTE", true, acc, isMuted);
+  if (gEscActive && !gEscToggle && isMuted) {      // Redline / MaxCam: no unmute command, so no UNMUTE button (a Cobra: 9E 00)
+    A.muteCmd[0] = 0;
+    setBtn(A.btnMute, A.lblMute, "Muted", false, acc, true);
+  } else setBtn(A.btnMute, A.lblMute, isMuted ? LV_SYMBOL_VOLUME_MAX " UNMUTE" : LV_SYMBOL_MUTE " MUTE", true, acc, isMuted);
   setBtn(A.btnLock, A.lblLock, locked ? "UNLOCK" : "LOCK OUT", true, acc, false);   // same style both ways
 }
 
@@ -1286,6 +1728,89 @@ static void buildForget(lv_obj_t* scr, const r8::DetSettings& d) {
   backTile(scr, b, "Cancel", acc, PG_MENU);
 }
 
+// ------------------------------------------------------------------ Cobra settings (Cobra RAD 700i or 490i linked)
+// Sensitivity, Quiet Drive, Auto Mute, Laser, Ka, Ka Super Wide, MultaRadar and Display Color (not on the RAD 490i). Every value is the
+// detector's own report (settings 8A, band block 8C), never the tap's guess: a tap sends the write (verified from Drive
+// Smarter 2026-12-13) and the value changes when the read-back arrives. Not read yet: the tap only says so.
+enum CobraTile : uint8_t { CT_SENS, CT_QUIET, CT_AUTOMUTE, CT_LASER, CT_K, CT_KASW, CT_MULTI, CT_COLOR, CT_N };
+static Tile cbT[CT_N];
+static const char* const CT_TITLE[CT_N] = {"Sensitivity", "Quiet Drive", "Auto Mute", "Laser", "K", "Ka Super Wide", "MultaRadar", "Display Color"};
+static bool cobraLinked() { bool l; { Guard gd; l = g.connected; } return l && gEscActive && gEscCobra; }
+static int cobraBand(esc::CobraBand f) {           // -1 not read, else esc::cobraBandOn
+  const int b0 = gEscBand0, b4 = gEscBand4;
+  if (b0 < 0 || b4 < 0) return -1;
+  esc::CobraBands c; c.b[0] = (uint8_t)b0; c.b[4] = (uint8_t)b4;
+  return esc::cobraBandOn(c, f);
+}
+static void cobraTap(intptr_t k) {
+  if (!cobraLinked()) { toast("Cobra not linked"); return; }
+  char t[40]; snprintf(t, sizeof t, "%s not read yet", CT_TITLE[k]);
+  auto onOff = [&](int cur, uint8_t n) {
+    if (cur < 0) { toast(t); return; }
+    dlog("[ui] Cobra %s %s -> %s", CT_TITLE[k], cur ? "on" : "off", cur ? "off" : "on");
+    gEscSetReq = (n << 8) | (cur ? 0 : 1);
+  };
+  auto band = [&](esc::CobraBand f) {
+    const int cur = cobraBand(f);
+    if (cur < 0) { toast(t); return; }
+    const bool on = cur != 1;                       // MultaRadar in an odd state (2): a tap turns it on
+    dlog("[ui] Cobra %s -> %s", CT_TITLE[k], on ? "on" : "off");
+    gEscBandReq = ((int)f << 1) | (on ? 1 : 0);
+  };
+  switch (k) {
+    case CT_SENS: { const int cur = gEscSens;
+      if (!esc::cobraSensName(cur)) { toast(t); return; }
+      const int nx = esc::cobraSensNext(cur);
+      dlog("[ui] Cobra Sensitivity %s -> %s", esc::cobraSensName(cur), esc::cobraSensName(nx));
+      gEscSensReq = nx; break; }
+    case CT_QUIET: onOff(gEscQuiet, esc::ST_COBRA_QUIET_DRIVE); break;
+    case CT_AUTOMUTE: onOff(gEscAutoMute, esc::ST_COBRA_AUTO_MUTE); break;
+    case CT_LASER: band(esc::CB_LASER); break;
+    case CT_K: band(esc::CB_K); break;
+    case CT_KASW: band(esc::CB_KA_SW); break;
+    case CT_MULTI: band(esc::CB_MULTI); break;
+    case CT_COLOR: { const int cur = gEscColor;
+      if (!gEscColorOk) return;                     // RAD 490i: no display color (the tile is hidden)
+      if (!esc::cobraColorName(cur)) { toast(t); return; }
+      const int nx = esc::cobraColorNext(cur);
+      dlog("[ui] Cobra Display Color %s -> %s", esc::cobraColorName(cur), esc::cobraColorName(nx));
+      gEscSetReq = (esc::ST_COBRA_COLOR << 8) | nx; break; }
+  }
+}
+static void buildCobra(lv_obj_t* scr, const r8::DetSettings& d) {
+  const int W = t4::width();
+  const bool por = t4::portrait();
+  const uint32_t acc = accentRGB(d);
+  pageTitle(scr, "COBRA SETTINGS", acc, W - 32);
+  // landscape 3 x 3 (Back last), portrait 2 x 5 (Back spans the last row)
+  const int y0 = 64, cols = por ? 2 : 3, rows = por ? 5 : 3;
+  Tile* ts[CT_N];
+  for (int k = 0; k < CT_N; k++) {
+    const Cell c = cell(k % cols, k / cols, cols, rows, y0);
+    cbT[k] = tile(scr, c.x, c.y, c.w, c.h, CT_TITLE[k], acc);
+    onTap(cbT[k].btn, CT_TITLE[k], cobraTap, k);
+    ts[k] = &cbT[k];
+  }
+  uniformTitles(ts, CT_N);
+  if (por) backTile(scr, cell(0, rows - 1, cols, rows, y0, cols), "Back", acc, PG_FINDDET);
+  else backTile(scr, cell(2, rows - 1, cols, rows, y0), "Back", acc, PG_FINDDET);
+}
+static void updateCobra() {
+  const bool lnk = cobraLinked();
+  auto onOff = [&](int v) { return !lnk ? "not linked" : v == 1 ? "ON" : v == 0 ? "OFF" : v == 2 ? "Mixed" : "not read yet"; };
+  const char* sn = esc::cobraSensName(gEscSens);
+  tileValue(cbT[CT_SENS], !lnk ? "not linked" : sn ? sn : "not read yet");
+  tileValue(cbT[CT_QUIET], onOff(gEscQuiet));
+  tileValue(cbT[CT_AUTOMUTE], onOff(gEscAutoMute));
+  tileValue(cbT[CT_LASER], onOff(cobraBand(esc::CB_LASER)));
+  tileValue(cbT[CT_K], onOff(cobraBand(esc::CB_K)));
+  tileValue(cbT[CT_KASW], onOff(cobraBand(esc::CB_KA_SW)));
+  tileValue(cbT[CT_MULTI], onOff(cobraBand(esc::CB_MULTI)));
+  const char* cn = esc::cobraColorName(gEscColor);
+  tileValue(cbT[CT_COLOR], !lnk ? "not linked" : cn ? cn : "not read yet");
+  show(cbT[CT_COLOR].btn, !lnk || gEscColorOk);    // RAD 490i: no display color setting
+}
+
 // ------------------------------------------------------------------ detector picker (no restart)
 // Lists every Uniden the display can see. Tap one to switch to it. A detector paired with the display before links
 // straight away; a new one must be in BT pairing mode. The list and status update live.
@@ -1293,6 +1818,8 @@ static int pLayN = -1;   // tile count the picker is laid out for
 static const int PT_MAX = 6;   // picker tiles: up to 6 detectors (2 x 3 portrait, 3 x 2 landscape)
 static Tile pT[PT_MAX]; static char pAddr[PT_MAX][18]; static char pName[PT_MAX][20]; static uint8_t pType[PT_MAX]; static lv_obj_t* pStatus = nullptr;
 static uint32_t pOpenMs = 0;
+// Cobra linked: a Cobra Settings tile beside Back, which then takes one column (the page: buildCobra).
+static Tile pBack, pCobra; static bool pCobraOn = false;
 static void pickSlot(intptr_t k) {
 #if DEMO_MODE
   toast("demo build: no detector"); (void)k;
@@ -1311,7 +1838,7 @@ static void pickSlot(intptr_t k) {
   if (!pa[0]) return;
   if (!strchr(pn, '@')) { std::string rn = detNameFor(pa);       // takes the lock itself, so not inside the Guard
     if (!rn.empty()) { strlcpy(pn, rn.c_str(), sizeof pn); Guard gd; strlcpy(gPickName, pn, sizeof gPickName); } }   // the BLE task copies the pick under the same lock
-  gPickState = 1; gPickGo = true;
+  if (!pickRequest()) { toast("Can't use that address"); return; }   // cancels a connect or link setup to another detector (ble_task.h)
   dlog("[ui] picked detector %s", pn);
 #endif
 }
@@ -1319,7 +1846,7 @@ static void buildFindDet(lv_obj_t* scr, const r8::DetSettings& d) {
   const int W = t4::width();
   const uint32_t acc = accentRGB(d);
   pageTitle(scr, "DETECTOR", acc, W - 32);
-  pStatus = label(scr, &lv_font_montserrat_24, COL_TEXT, "Looking for detectors...");
+  pStatus = label(scr, &lv_font_montserrat_24, COL_TEXT, "Searching for detectors");
   lv_label_set_long_mode(pStatus, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(pStatus, W - 32);
   lv_obj_set_pos(pStatus, 16, 62);
@@ -1331,11 +1858,15 @@ static void buildFindDet(lv_obj_t* scr, const r8::DetSettings& d) {
     pAddr[k][0] = 0;
     lv_obj_add_flag(pT[k].btn, LV_OBJ_FLAG_HIDDEN);
   }
-  backTile(scr, cell(0, 2, 2, 3, y0, 2), "Back", acc, PG_MENU);
+  pBack = backTile(scr, cell(0, 2, 2, 3, y0, 2), "Back", acc, PG_MENU);
+  { const Cell q = cell(1, 2, 2, 3, y0);
+    pCobra = tile(scr, q.x, q.y, q.w, q.h, "Cobra Settings", acc, &font_mont_b32, false);
+    onTap(pCobra.btn, "Cobra Settings", goPage, PG_COBRA);
+    lv_obj_add_flag(pCobra.btn, LV_OBJ_FLAG_HIDDEN); pCobraOn = false; }
   if (cur != K_FINDDET) pOpenMs = millis();      // a color rebuild of the open page keeps the tile order
   pLayN = -1;
 #if !DEMO_MODE
-  if (gPickState == 2 || gPickState == 3) gPickState = 0;
+  if (gPickState == 2 || gPickState == 3 || gPickState == 4 || gPickState == 5) gPickState = 0;
 #endif
 }
 // Tiles use the space they have: one detector fills the whole area above Back, two split it (stacked in portrait,
@@ -1366,6 +1897,15 @@ static void pickLayout(int m) {
   }
 }
 static void updateFindDet() {
+  { bool lnk; { Guard gd; lnk = g.connected; }
+    const bool q = lnk && gEscActive && gEscCobra;
+    if (q != pCobraOn) {
+      pCobraOn = q;
+      const Cell b = cell(0, 2, 2, 3, 128, q ? 1 : 2);
+      lv_obj_set_size(pBack.btn, b.w, b.h); pBack.iw = b.w - 2 * (10 + 3); tileLayout(pBack);
+      show(pCobra.btn, q);
+    }
+  }
 #if !DEMO_MODE
   PickDet l[7]; int n; bool linked;
   { Guard gd; n = gPickN; memcpy(l, gPick, sizeof gPick); linked = g.connected; }
@@ -1376,7 +1916,7 @@ static void updateFindDet() {
     if (!gSavedAddr.empty()) { { std::string rn = detNameFor(gSavedAddr.c_str());               // switched off or not linked yet: remembered name
         const char* nm = !rn.empty() ? rn.c_str() : gDetName.find('@') != std::string::npos ? gDetName.c_str()
                        : gModelTxt[0] ? gModelTxt : "";
-        // No known name: no tile. A generic "Detector" tile can't tell the user which detector it is (Ariel's rule).
+        // No known name: no tile. A generic "Detector" tile can't tell the user which detector it is.
         if (nm[0]) { strlcpy(ordName[no], nm, 20); strlcpy(ord[no++], gSavedAddr.c_str(), 18); } } } }
   // Order: the current detector first. The others are collected for the first 3 s after the page opens,
   // then placed once: detectors paired before, most recently used first, then new ones (in pairing mode first), then
@@ -1431,7 +1971,7 @@ static void updateFindDet() {
       if (n >= 7) continue;
       PickDet& c = l[n]; memset(&c, 0, sizeof c);
       strlcpy(c.addr, ord[a], sizeof c.addr); strlcpy(c.name, ordName[a], sizeof c.name);   // name when the page opened
-      c.type = gSavedType; c.seen = millis(); f = n++;
+      c.type = (uint8_t)lt::savedAddrType(ord[a], gSavedType); c.seen = millis(); f = n++;
     }
     idx[m++] = f;
   }
@@ -1439,7 +1979,7 @@ static void updateFindDet() {
   for (int k = 0; k < PT_MAX; k++) {
     if (k >= m) { pAddr[k][0] = 0; lv_obj_add_flag(pT[k].btn, LV_OBJ_FLAG_HIDDEN); continue; }
     const PickDet& e = l[idx[k]];
-    strlcpy(pAddr[k], e.addr, sizeof pAddr[k]); strlcpy(pName[k], e.name, sizeof pName[k]); pType[k] = e.type ? e.type : 1;
+    strlcpy(pAddr[k], e.addr, sizeof pAddr[k]); strlcpy(pName[k], e.name, sizeof pName[k]); pType[k] = e.type;   // as scanned: 0 is a public address (Escort), not "unknown"
     char t[24]; strlcpy(t, e.name, sizeof t);
     char* at = strchr(t, '@'); if (at) *at = 0;                     // "R8W@xx" -> "R8W"
     const bool isV1 = v1Name(e.name);
@@ -1454,19 +1994,23 @@ static void updateFindDet() {
     else if (cur) snprintf(v, sizeof v, "selected, connecting");
     else if (millis() - e.seen > 45000) snprintf(v, sizeof v, "not seen lately");
     else if (isV1) snprintf(v, sizeof v, "tap to connect");          // a Valentine 1 needs no pairing
+    else if (escName(e.name)) snprintf(v, sizeof v, known ? "paired before" : "tap to connect");   // Escort: no pairing marker known
     else if (e.pairing) snprintf(v, sizeof v, "in pairing mode");
     else if (known) snprintf(v, sizeof v, "paired before");
     else snprintf(v, sizeof v, "needs BT pairing mode");
+    if (escName(e.name) && esc::initialSupport(e.name)) strlcat(v, ", initial support", sizeof v);   // Max 4, RAD 490i
     if (strcmp(pT[k].t, t)) { strlcpy(pT[k].t, t, sizeof pT[k].t); tileLayout(pT[k]); }
     tileValue(pT[k], v);
     lv_obj_set_style_border_width(pT[k].btn, cur ? 5 : 3, 0);
     lv_obj_clear_flag(pT[k].btn, LV_OBJ_FLAG_HIDDEN);
   }
   char st[120]; char nm[20]; strlcpy(nm, gPickName, sizeof nm); char* at = strchr(nm, '@'); if (at) *at = 0;
-  if (gPickState == 1) snprintf(st, sizeof st, "Connecting to %s...", nm);
-  else if (gPickState == 3) snprintf(st, sizeof st, "%s didn't accept pairing. Turn on BT Pairing on the %s (it keeps trying).", nm, nm);
+  if (gPickState == 1) snprintf(st, sizeof st, "Connecting to %s", nm);
+  else if (gPickState == 3) snprintf(st, sizeof st, "Pairing refused. Turn on BT pairing on the %s.", nm);
+  else if (gPickState == 4) snprintf(st, sizeof st, "Display memory full. Forget a detector.");   // the bond store has no room (ble_task.h)
+  else if (gPickState == 5) snprintf(st, sizeof st, "The %s needs the Escort app login. Not supported yet.", nm);   // lk::NeedApp
   else if (gPickState == 2) snprintf(st, sizeof st, "Connected to %s.", nm);
-  else if (!m) snprintf(st, sizeof st, "Looking for detectors... (%us)", (unsigned)((millis() - pOpenMs) / 1000));
+  else if (!m) snprintf(st, sizeof st, "Searching for detectors (%u s)", (unsigned)((millis() - pOpenMs) / 1000));
   else snprintf(st, sizeof st, "Tap a detector to switch. A new one needs BT pairing mode on.");
   if (strcmp(lv_label_get_text(pStatus), st)) {
     // The text sits above the tiles (y 62 to 122): if it wraps to more lines than fit, use a smaller font instead of
@@ -1613,7 +2157,10 @@ static lv_obj_t *dInfo = nullptr, *dLog = nullptr;
 static int dLogY = 0;
 static Tile dWifi;
 static uint32_t dSeq = 0xFFFFFFFF, dMs = 0;
-static void toggleWifi(intptr_t) { if (dg::wifiOn) dg::wifiStop(); else dg::wifiStart(prefs); dSeq = 0xFFFFFFFF; }
+static void toggleWifi(intptr_t) {
+  if (dg::wifiOn) dg::wifiStop(); else dg::wifiStart(prefs);
+  dSeq = 0xFFFFFFFF;
+}
 static void buildDiag(lv_obj_t* scr, const r8::DetSettings& d) {
   const int W = t4::width(), H = t4::height();
   const bool por = t4::portrait();
@@ -2046,6 +2593,7 @@ static void build(Kind k, const Snap& s) {
     case K_WIFI:   buildWifi(scr, s.det); break;
     case K_KEYS:   buildKeys(scr, s.det); break;
     case K_UPRUN:  buildUpRun(scr); break;
+    case K_COBRA:  buildCobra(scr, s.det); break;
     default: break;
   }
   lv_scr_load(scr);
@@ -2056,7 +2604,7 @@ static void build(Kind k, const Snap& s) {
   switchedMs = millis();
   rebuild = false;
   static const char* const nm[] = {"none", "idle", "alert", "menu", "orientation", "colors", "diagnostics", "forget",
-                                   "detector", "update", "wifi", "keyboard", "updating"};
+                                   "detector", "update", "wifi", "keyboard", "updating", "cobra"};
   if (t4::touchLog) Serial.printf("[ui] screen: %s (%dx%d)\n", nm[k], t4::width(), t4::height());
 }
 
@@ -2065,6 +2613,9 @@ static void build(Kind k, const Snap& s) {
 static void runUpdate(const Snap& s) {
   gUpGo = false;
   dlog("[ui] software update: start (Wi-Fi %s)", gWifiSsid);
+#if !DEMO_MODE
+  linkStopNow("software update");                 // a pairing under way must not hold the BLE task past the update's wait
+#endif
   if (!upd::start(gWifiSsid, gWifiPass)) {
     strlcpy(gUpMsg, "Could not start the update (out of memory). Restart the display and try again.", sizeof gUpMsg);
     page = PG_UPDATE; rebuild = true; return;
@@ -2141,6 +2692,16 @@ static r8::AlertSnapshot heldAlerts;
 static uint32_t lastWarnMs = 0;
 
 static void loop(const View& vIn) {
+  {
+    static uint32_t t = 0;
+    if (millis() - t >= 1000) {                   // once a second: the Wi-Fi icon
+      t = millis();
+#ifndef T4S3_NO_NET
+      gWifiIcon = WiFi.status() == WL_CONNECTED || (dg::wifiOn && WiFi.softAPgetStationNum() > 0);
+#endif
+    }
+  }
+  screenToastTick();
   pollBoot();
   if (gUpGo) { runUpdate(snap()); return; }     // returns only if the update could not start
   if (brightSaveAt && (int32_t)(millis() - brightSaveAt) >= 0) {
@@ -2152,10 +2713,12 @@ static void loop(const View& vIn) {
   View v = vIn;
   if (v.mode == M_ALERT || v.mode == M_CAM) {
     lastWarnMs = millis(); heldView = v; heldAlerts = s.alerts;
+    gBogeyHolding = false; gBogeyHeld = gV1Bogey;
   } else if (v.connected && lastWarnMs && millis() - lastWarnMs < ALERT_HOLD_MS) {
     v = heldView; s.alerts = heldAlerts;             // hold the last alert picture
+    gBogeyHolding = true;                            // and the bogey digit that went with it
   } else {
-    lastWarnMs = 0;
+    lastWarnMs = 0; gBogeyHolding = false;
   }
   const bool warn = v.mode == M_ALERT || v.mode == M_CAM;
 #if MENU_CLOSE_ON_ALERT
@@ -2172,6 +2735,7 @@ static void loop(const View& vIn) {
     case PG_UPDATE: want = K_UPDATE; break;
     case PG_WIFI:   want = K_WIFI; break;
     case PG_KEYS:   want = K_KEYS; break;
+    case PG_COBRA:  want = K_COBRA; break;
     default:        want = warn ? K_ALERT : K_IDLE;
   }
   // Any page follows the linked detector's colors: rebuild when its frame color changes (switching from a blue DS1 to a
@@ -2211,6 +2775,7 @@ static void loop(const View& vIn) {
     case K_FINDDET: updateFindDet(); break;
     case K_UPDATE: updateUpdate(s.det); break;
     case K_WIFI:   updateWifi(); break;
+    case K_COBRA:  updateCobra(); break;
     default: break;
   }
   ::menuOpen = page != PG_MAIN;
@@ -2240,6 +2805,13 @@ static bool command(const char* c) {
     if (!gWifiSsid[0]) { Serial.println("@ERR no Wi-Fi network set up (Menu > Software Update > Wi-Fi network)"); return true; }
     gUpGo = true; Serial.printf("@OK update: joining %s\n", gWifiSsid); return true;
   }
+#if TEST_HOOKS
+  if (!strcmp(c, "longpress")) {                  // the idle screen's long press (same handler, same screen note)
+    if (cur != K_IDLE) { Serial.println("@ERR not on the idle screen"); return true; }
+    const int was = gV1Mode;
+    idleLongPress(); Serial.printf("@OK long press (V1 mode was %d)\n", was); return true;
+  }
+#endif
   if (!strcmp(c, "fit")) { Serial.printf("@OK fit misses %u\n", (unsigned)fitMisses); return true; }
   if (sscanf(c, "shotrows %d %d", &a, &b) == 2) { t4::shotRows(a, b); return true; }
   if (sscanf(c, "touchlog %d", &a) == 1) {
@@ -2259,7 +2831,8 @@ static bool command(const char* c) {
     else if (!strcmp(p, "finddet")) page = PG_FINDDET;
     else if (!strcmp(p, "update")) page = PG_UPDATE;
     else if (!strcmp(p, "wifi")) { gNeedScan = true; page = PG_WIFI; }
-    else { Serial.println("@ERR ui main|menu|orient|colors|diag|forget|finddet|update|wifi"); return true; }
+    else if (!strcmp(p, "cobra")) page = PG_COBRA;
+    else { Serial.println("@ERR ui main|menu|orient|colors|diag|forget|finddet|update|wifi|cobra"); return true; }
     Serial.printf("@OK ui %s\n", p);
     return true;
   }
