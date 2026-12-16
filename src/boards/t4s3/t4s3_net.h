@@ -20,6 +20,7 @@ struct Status { State state; int pct; char line[100]; char err[110]; uint32_t se
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static Status st = {S_IDLE, -1, "", "", 0};
 static char ssid[40], pass[72];
+static bool clockOnly=false;
 
 static void get(Status& out) { portENTER_CRITICAL(&mux); out = st; portEXIT_CRITICAL(&mux); }
 
@@ -77,7 +78,8 @@ static void body() {
   String err; bool ok = false, newer = false; net::Manifest m;
   if (!ssid[0]) err = "no Wi-Fi network set up";
   else if (!net::join(ssid, pass, say)) err = net::cancelled() ? String("cancelled") : String("could not join ") + ssid + " (check the password)";
-  else if (!net::syncClock(say)) err = "could not set the clock (no internet?)";
+  else if (!net::syncClock(say,clockOnly)) err = "could not set the clock (no internet?)";
+  else if(clockOnly){ok=true;}
   else if (net::fetchManifest(m, DEMO_MODE, say, err)) {
     if (m.build == FW_BUILD) say("Already up to date");
     else {
@@ -88,13 +90,14 @@ static void body() {
   }
   WiFi.disconnect(true); WiFi.mode(WIFI_OFF);
   Serial.printf("[update] %s\n", ok ? "installed" : (err.length() ? err.c_str() : "up to date"));
-  note(ok ? "installed OK" : err.length() ? (String("failed: ") + err).c_str() : "already up to date");
+  note(ok ? (clockOnly?"clock synced":"installed OK") : err.length() ? (String("failed: ") + err).c_str() : "already up to date");
   finish(ok ? S_OK : (!newer && !err.length()) ? S_LATEST : S_FAIL, err.c_str());
 }
 static void task(void*) { body(); vTaskDelete(nullptr); }
 
 // Starts the update in the background; get() follows it. False if the task could not be made (then nothing changed).
-static bool start(const char* s, const char* p) {
+static bool start(const char* s, const char* p,bool onlyClock=false) {
+  clockOnly=onlyClock;
   strlcpy(ssid, s, sizeof ssid); strlcpy(pass, p, sizeof pass);
   portENTER_CRITICAL(&mux); st.state = S_RUN; st.pct = -1; st.line[0] = st.err[0] = 0; st.seq++; portEXIT_CRITICAL(&mux);
   note("starting");

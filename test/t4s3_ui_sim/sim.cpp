@@ -198,7 +198,7 @@ static int scan(Net* out, int max) {
   static const Net n[] = {{"HomeWiFi", -48, false}, {"Garage-2.4G", -61, false}, {"NETGEAR47", -70, false}, {"xfinitywifi", -78, true}};
   int k = 0; for (const Net& x : n) if (k < max) out[k++] = x; return k;
 }
-static bool start(const char*, const char*) { return true; }
+static bool start(const char*, const char*,bool=false) { return true; }
 static void restart() {}
 }
 #include "t4s3_ui.h"
@@ -252,10 +252,12 @@ int main(int argc, char** argv) {
   gShot = true; gPhone = 1; g.connected = true; g.telMs = simMs; settle();
 #endif
 #if THEME_STRATA
-  ui::gStrataBrand=8;strcpy(ui::gStrataModel,"DURANGO");
+  ui::gStrataBrand=8;ui::gStrataZone=2;strcpy(ui::gStrataModel,"DURANGO");
   for(int i=0;i<strata::PANEL_COUNT;i++){ui::gStrataPanel=i;settle();char name[32];snprintf(name,sizeof name,"strata-panel-%d",i);SHOT(name);}
   ui::gStrataPanel=strata::SPEED;settle();
   ui::page=ui::PG_STRATA;settle();SHOT("strata-home-menu");
+  ui::page=ui::PG_STVEH;settle();SHOT("strata-vehicle-menu");
+  ui::page=ui::PG_STCLOCK;settle();SHOT("strata-clock-menu");
   ui::page=ui::PG_MAIN;settle();
 #endif
   g.det.displayMode = r8::DM_SCAN; g.detSeq++; settle(); SHOT("02_idle_scan");

@@ -33,6 +33,7 @@
 #endif
 #if THEME_STRATA
 #include "../strata_layout.h"
+#include "../strata_logo.h"
 #endif
 #ifndef THEME_NEXUS
 #define THEME_NEXUS 0
@@ -50,7 +51,9 @@ LV_FONT_DECLARE(font_hz130) LV_FONT_DECLARE(font_hz104) LV_FONT_DECLARE(font_hz3
 
 namespace ui {
 #if THEME_STRATA
-static int gStrataPanel=0,gStrataBrand=0;
+static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
+static bool gStrata12h=true,gStrataClockSync=false;
+static char gStrataClockMsg[90]="";
 static char gStrataModel[24]="";
 #include "../strata_data.h"
 #endif
@@ -61,8 +64,8 @@ static bool gHud = false;                  // "hud": mirror left-right for a win
 static int gColSrc = 0;                    // "colsrc": 0 = match the detector, 1 = manual (per band, "acol" + "frame")
 static int gFrameCol = 5;                  // "frame": manual frame/accent colour, index into r8::BG_PALETTE
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_COBRA, PG_STRATA };
-enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN, K_COBRA, K_STRATA };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_COBRA, PG_STRATA, PG_STVEH, PG_STCLOCK };
+enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN, K_COBRA, K_STRATA, K_STVEH, K_STCLOCK };
 static Page page = PG_MAIN;
 static Kind cur = K_NONE;
 static bool rebuild = false;
@@ -2332,6 +2335,9 @@ static Tile uInst;
 static lv_obj_t *uWifi = nullptr, *uMsg = nullptr;
 static void tapInstall(intptr_t) {
   if (!gWifiSsid[0]) { strlcpy(gUpMsg, "First pick your Wi-Fi: tap Wi-Fi network.", sizeof gUpMsg); return; }
+#if THEME_STRATA
+  gStrataClockSync=false;
+#endif
   gUpGo = true;
 }
 static void buildUpdate(lv_obj_t* scr, const r8::DetSettings& d) {
@@ -2442,11 +2448,12 @@ static void kbToggleShow(intptr_t) {
 }
 static void kbEvent(lv_event_t* e) {
   const lv_event_code_t code = lv_event_get_code(e);
-  if (code == LV_EVENT_CANCEL) { page = kbTarget == 2 ? PG_STRATA : kbTarget == 0 ? PG_WIFI : PG_UPDATE; return; }
+  if (code == LV_EVENT_CANCEL) { page = kbTarget == 3 ? PG_STCLOCK : kbTarget == 2 ? PG_STVEH : kbTarget == 0 ? PG_WIFI : PG_UPDATE; return; }
   if (code != LV_EVENT_READY || !kTa) return;
   const char* t = lv_textarea_get_text(kTa);
 #if THEME_STRATA
-  if(kbTarget==2){strlcpy(gStrataModel,t,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);page=PG_STRATA;return;}
+  if(kbTarget==3){bool ok=strata::setLocalClock(t,gStrataZone);strlcpy(gStrataClockMsg,ok?"Clock set.":"Invalid date/time (YYYYMMDDHHMM).",sizeof gStrataClockMsg);page=PG_STCLOCK;return;}
+  if(kbTarget==2){strlcpy(gStrataModel,t,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);page=PG_STVEH;return;}
 #endif
   if (kbTarget == 0) { if (t[0]) kbStart(1, t); return; }          // a typed network name: now its password
   saveWifi(kbSsid, t);
@@ -2457,15 +2464,15 @@ static void buildKeys(lv_obj_t* scr, const r8::DetSettings& d) {
   const int W = t4::width(), H = t4::height();
   const uint32_t acc = accentRGB(d);
   char t[60];
-  if(kbTarget==2)strcpy(t,"Vehicle model");else if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
+  if(kbTarget==3)strcpy(t,"Local YYYYMMDDHHMM");else if(kbTarget==2)strcpy(t,"Vehicle model");else if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
   const int sw = 130;
   Slot ttl = slot(scr, 16, 4, W - 32, 48, acc, LV_ALIGN_LEFT_MID);
   slotText(ttl, t, &font_mont_b32, &lv_font_montserrat_20);
   kTa = lv_textarea_create(scr);
   lv_textarea_set_one_line(kTa, true);
-  lv_textarea_set_max_length(kTa, kbTarget == 2 ? 23 : kbTarget == 0 ? 32 : 63);
+  lv_textarea_set_max_length(kTa, kbTarget == 3 ? 12 : kbTarget == 2 ? 23 : kbTarget == 0 ? 32 : 63);
   lv_textarea_set_password_mode(kTa, kbTarget == 1 && !kbShow);
-  lv_textarea_set_placeholder_text(kTa, kbTarget == 2 ? "type the vehicle model" : kbTarget == 0 ? "type the network name" : "type the password");
+  lv_textarea_set_placeholder_text(kTa, kbTarget == 3 ? "YYYYMMDDHHMM" : kbTarget == 2 ? "type the vehicle model" : kbTarget == 0 ? "type the network name" : "type the password");
   lv_obj_set_style_text_font(kTa, &lv_font_montserrat_28, 0);
   lv_obj_set_style_bg_color(kTa, C(COL_TILE), 0);
   lv_obj_set_style_text_color(kTa, C(COL_TEXT), 0);
@@ -2496,6 +2503,10 @@ static void buildKeys(lv_obj_t* scr, const r8::DetSettings& d) {
   lv_obj_set_style_bg_color(kb, C(dim(acc, 45)), LV_PART_ITEMS | LV_STATE_PRESSED);
   lv_obj_set_style_bg_color(kb, C(dim(acc, 35)), LV_PART_ITEMS | LV_STATE_CHECKED);
   lv_keyboard_set_textarea(kb, kTa);
+#if THEME_STRATA
+  if(kbTarget==2)lv_textarea_set_text(kTa,gStrataModel);
+  if(kbTarget==3){lv_textarea_set_accepted_chars(kTa,"0123456789");lv_keyboard_set_mode(kb,LV_KEYBOARD_MODE_NUMBER);}
+#endif
   lv_obj_add_event_cb(kb, kbEvent, LV_EVENT_READY, nullptr);
   lv_obj_add_event_cb(kb, kbEvent, LV_EVENT_CANCEL, nullptr);
 }
@@ -2505,7 +2516,11 @@ static lv_obj_t *rLine = nullptr, *rErr = nullptr, *rBar = nullptr, *rPct = null
 static void buildUpRun(lv_obj_t* scr) {
   const int W = t4::width(), H = t4::height();
   Slot ttl = slot(scr, 16, 10, W - 32, 56, 0xFFB000, LV_ALIGN_CENTER);
-  slotText(ttl, "SOFTWARE UPDATE", &font_mont_b48, &lv_font_montserrat_24);
+  slotText(ttl,
+#if THEME_STRATA
+  gStrataClockSync?"SYNC CLOCK":
+#endif
+  "SOFTWARE UPDATE", &font_mont_b48, &lv_font_montserrat_24);
   rLine = label(scr, &lv_font_montserrat_28, COL_TEXT, "Starting...");
   lv_label_set_long_mode(rLine, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(rLine, W - 48);
@@ -2538,10 +2553,18 @@ static void upRunShow(const upd::Status& us) {
     return;
   }
   show(rBar, false); setText(rPct, ""); setText(rErr, "");
-  if (us.state == upd::S_OK) { setFont(rLine, &font_mont_b48); setColor(rLine, 0x3CE65A); setText(rLine, "Updated. Restarting..."); }
+  if (us.state == upd::S_OK) { setFont(rLine, &font_mont_b48); setColor(rLine, 0x3CE65A); setText(rLine,
+#if THEME_STRATA
+    gStrataClockSync?"Clock synced. Restarting...":
+#endif
+    "Updated. Restarting..."); }
   else if (us.state == upd::S_LATEST) { setFont(rLine, &font_mont_b32); setColor(rLine, 0x3CE65A); setText(rLine, "You have the latest version"); }
   else {
-    setFont(rLine, &font_mont_b48); setColor(rLine, 0xFF3B30); setText(rLine, "Update failed");
+    setFont(rLine, &font_mont_b48); setColor(rLine, 0xFF3B30); setText(rLine,
+#if THEME_STRATA
+    gStrataClockSync?"Clock sync failed":
+#endif
+    "Update failed");
     setText(rErr, us.err);
   }
   setText(rHint, "The display restarts in a moment");
@@ -2611,6 +2634,8 @@ static void build(Kind k, const Snap& s) {
     case K_COBRA:  buildCobra(scr, s.det); break;
 #if THEME_STRATA
     case K_STRATA: stSettings(scr,s.det);break;
+    case K_STVEH: stVehicle(scr,s.det);break;
+    case K_STCLOCK: stClock(scr,s.det);break;
 #endif
     default: break;
   }
@@ -2634,9 +2659,17 @@ static void runUpdate(const Snap& s) {
 #if !DEMO_MODE
   linkStopNow("software update");                 // a pairing under way must not hold the BLE task past the update's wait
 #endif
-  if (!upd::start(gWifiSsid, gWifiPass)) {
+  if (!upd::start(gWifiSsid, gWifiPass
+#if THEME_STRATA
+       ,gStrataClockSync
+#endif
+       )) {
     strlcpy(gUpMsg, "Could not start the update (out of memory). Restart the display and try again.", sizeof gUpMsg);
-    page = PG_UPDATE; rebuild = true; return;
+    page = PG_UPDATE; rebuild = true;
+#if THEME_STRATA
+    gStrataClockSync=false;
+#endif
+    return;
   }
   page = PG_UPDATE;
   build(K_UPRUN, s);
@@ -2674,6 +2707,7 @@ static void begin() {
 #if THEME_STRATA
   gStrataPanel=strata::panel(prefs.getUChar("stpanel",0));gStrataBrand=strata::brand(prefs.getUChar("stbrand",0));
   strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
+  gStrataLogo=strata::logoStyle(prefs.getUChar("stlogo",0)); gStrataZone=strata::zone(prefs.getUChar("stzone",0)); gStrata12h=prefs.getUChar("st12h",1)!=0;
 #endif
   gFrameCol = prefs.getUChar("frame", 5) & 7;
   strlcpy(gWifiSsid, prefs.getString("ssid", "").c_str(), sizeof gWifiSsid);
@@ -2760,6 +2794,8 @@ static void loop(const View& vIn) {
     case PG_COBRA:  want = K_COBRA; break;
 #if THEME_STRATA
     case PG_STRATA: want=K_STRATA;break;
+    case PG_STVEH: want=K_STVEH;break;
+    case PG_STCLOCK: want=K_STCLOCK;break;
 #endif
     default:        want = warn ? K_ALERT : K_IDLE;
   }

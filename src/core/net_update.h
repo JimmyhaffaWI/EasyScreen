@@ -18,6 +18,7 @@
 #include <esp_ota_ops.h>
 #include <mbedtls/sha256.h>
 #include <time.h>
+#include <esp_sntp.h>
 #include "board.h"
 #include "manifest.h"
 
@@ -59,11 +60,13 @@ static bool join(const char* ssid, const char* pass, Say say) {
   return false;
 }
 
-static bool syncClock(Say say) {
+static bool syncClock(Say say, bool fresh=false) {
   say("Setting the clock...");
+  if(fresh)(void)sntp_get_sync_status();
   configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
   for (uint32_t t0 = millis(); millis() - t0 < 12000;) {
-    if (time(nullptr) > 1700000000) return true;
+    if (time(nullptr) > 1700000000 && (!fresh || sntp_get_sync_status()==SNTP_SYNC_STATUS_COMPLETED)) return true;
+    if(cancelled()) return false;
     delay(200);
   }
   return false;

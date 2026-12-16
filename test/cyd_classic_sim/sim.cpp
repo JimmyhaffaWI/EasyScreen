@@ -57,10 +57,12 @@ int main() {
   gShot = true; gPhone = 1; g.connected = true; g.telMs = simMs; settle();
 #endif
 #if CYD_STRATA
-  ui::gStrataBrand=8;strcpy(ui::gStrataModel,"DURANGO");
+  ui::gStrataBrand=8;ui::gStrataZone=2;strcpy(ui::gStrataModel,"DURANGO");
   for(int i=0;i<strata::PANEL_COUNT;i++){ui::gStrataPanel=i;settle();char name[32];snprintf(name,sizeof name,"strata-panel-%d",i);dump(name);}
   ui::gStrataPanel=strata::SPEED;settle();
   ui::page=ui::PG_INFO;ui::resetKeys();settle();dump("strata-home-menu");
+  ui::page=ui::PG_STVEH;ui::resetKeys();settle();dump("strata-vehicle-menu");
+  ui::page=ui::PG_STCLOCK;ui::resetKeys();settle();dump("strata-clock-menu");
   ui::page=ui::PG_MAIN;ui::resetKeys();settle();
   setAlerts("1,00,K,5,33,24.1500,F,1&0&0&0");settle();dump("strata-alert");
 #endif
