@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 16 2026 13:37:40",
+ "build_real": "Dec 16 2026 17:52:51",
  "file_real": "cyd_monolith-update.bin",
- "size_real": 1564048,
- "md5_real": "788145340e003d62996aa9290add55ed",
- "sha256_real": "e8ba83938a2b30e202747fb2bfb0c009ecbb07112eb74f24ad2983040a2f9e73",
- "build_demo": "Dec 16 2026 13:35:28",
+ "size_real": 1564096,
+ "md5_real": "818cf48293445dbb6a9ca4faa776f2be",
+ "sha256_real": "44fe70997f76ae6edb559a6384c218b357738f3835aca6d8c2e911edacb12161",
+ "build_demo": "Dec 16 2026 17:54:44",
  "file_demo": "cyd_monolith_demo-update.bin",
- "size_demo": 1212560,
- "md5_demo": "9e3fa1ce02dab8867cab7b0227986aeb",
- "sha256_demo": "1cca7b00d0778257f4f8abfc706b92c59d9ce79a2703612b352cf226966a1471"
+ "size_demo": 1212608,
+ "md5_demo": "a8ab9d8f36f0fe5297815f2ee0dbb151",
+ "sha256_demo": "f3cc809bdf4ffef7a2c375810f8e40c2c6c769611279278d06bf206d541d1831"
 }

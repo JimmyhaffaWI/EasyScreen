@@ -1,0 +1,12 @@
+{
+ "build_real": "Dec 16 2026 17:52:09",
+ "file_real": "t4s3_strata-update.bin",
+ "size_real": 2296608,
+ "md5_real": "244881868ad9e16686e105584b4fab27",
+ "sha256_real": "9642c9228eaa7774902da922c429994ac5214c8d3bb4245759ed3dd2fce284f2",
+ "build_demo": "Dec 16 2026 17:50:51",
+ "file_demo": "t4s3_strata_demo-update.bin",
+ "size_demo": 2001648,
+ "md5_demo": "8521f2c93443d92cba23b896e9a34dfc",
+ "sha256_demo": "d5b35b014a21829faca91f5e3fcbb80ba16ae67559a7a8ca88634d17a33058ee"
+}
