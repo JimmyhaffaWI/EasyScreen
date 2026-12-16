@@ -61,7 +61,7 @@ static void ccFrame(uint16_t col) {
 static void ccLogo(int which) {
   const uint16_t* data = nullptr; int w = 0, h = 0;
 #ifdef HAVE_BRANDS
-  if (which >= IB_N && which - IB_N < NBRANDS) { const BrandImg& b = BRANDS[which - IB_N]; data = b.data; w = b.w; h = b.h; }
+  if (which >= IB_N && which - IB_N < NBRANDS) { const BrandImg& b = BRANDS[which - IB_N]; data = brandPixels(which - IB_N); w = b.w; h = b.h; }
 #endif
 #ifdef HAVE_LOGO1
   if (which == IB_LOGO1) { data = LOGO1_DATA; w = LOGO1_W; h = LOGO1_H; }

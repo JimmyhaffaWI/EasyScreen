@@ -40,15 +40,20 @@
 #define BOARD_WIFI_AP_PASS "update123"
 
 // Pictures for the Info Box (the CYD's own: made by tools/make_logo.py and tools/make_brands.py)
-#if __has_include("custom_logo1.h")
+// The Redline, Scope and Horizon looks never show logos or car brands (no Info Box pictures), so they leave them out:
+// about 160 KB of flash back on those builds.
+#if (defined(CYD_REDLINE) && CYD_REDLINE) || (defined(CYD_SCOPE) && CYD_SCOPE) || (defined(CYD_HORIZON) && CYD_HORIZON)
+#define BOARD_NO_LOGOS 1
+#endif
+#if !defined(BOARD_NO_LOGOS) && __has_include("custom_logo1.h")
 #include "custom_logo1.h"      // LOGO1_W, LOGO1_H, LOGO1_DATA (RGB565)
 #define HAVE_LOGO1 1
 #endif
-#if __has_include("brands.h")
-#include "brands.h"            // BRANDS[] (name, w, h, RGB565 data), BRAND_COUNT
+#if !defined(BOARD_NO_LOGOS) && __has_include("brands.h")
+#include "brands.h"            // BRANDS[] (name, w, h, zlib-compressed RGB565), BRAND_COUNT
 #define HAVE_BRANDS 1
 #endif
-#if __has_include("custom_logo2.h")
+#if !defined(BOARD_NO_LOGOS) && __has_include("custom_logo2.h")
 #include "custom_logo2.h"
 #define HAVE_LOGO2 1
 #endif
