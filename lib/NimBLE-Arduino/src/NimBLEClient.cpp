@@ -16,6 +16,8 @@
 
 #include "NimBLEBoundedWait.h"
 volatile uint32_t g_nimbleWaitTimeouts = 0;
+volatile uint32_t g_nimbleWaitLost = 0;
+volatile int g_nimbleDiscReason = 0;
 #include "NimBLEClient.h"
 #include "NimBLEDevice.h"
 #include "NimBLELog.h"
@@ -219,6 +221,7 @@ bool NimBLEClient::connect(const NimBLEAddress &address, bool deleteAttributes) 
 
     TaskHandle_t cur_task = xTaskGetCurrentTaskHandle();
     ble_task_data_t taskData = {this, cur_task, 0, nullptr};
+    nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
     m_pTaskData = &taskData;
     int rc = 0;
 
@@ -284,10 +287,6 @@ bool NimBLEClient::connect(const NimBLEAddress &address, bool deleteAttributes) 
         return false;
     }
 
-#ifdef ulTaskNotifyValueClear
-    // Clear the task notification value to ensure we block
-    ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
     // Wait for the connect timeout time +1 second for the connection to complete
     if(ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(m_connectTimeout + 1000)) == pdFALSE) {
         m_pTaskData = nullptr;
@@ -347,6 +346,7 @@ bool NimBLEClient::secureConnection() {
     do {
         m_pTaskData = &taskData;
 
+        nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
         int rc = NimBLEDevice::startSecurity(m_conn_id);
         if(rc != 0 && rc != BLE_HS_EALREADY){
             m_lastErr = rc;
@@ -354,12 +354,11 @@ bool NimBLEClient::secureConnection() {
             return false;
         }
 
-#ifdef ulTaskNotifyValueClear
-        // Clear the task notification value to ensure we block
-        ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        // Local change (EasyScreen): bounded. A peer that never finishes pairing/encryption (seen on an Escort MAXcam
+        // reconnecting with a stored bond) left the BLE task here for minutes. 35 s is past the 30 s SMP timeout.
+        nimbleBoundedWait(m_conn_id, 35000);
     } while (taskData.rc == (BLE_HS_ERR_HCI_BASE + BLE_ERR_PINKEY_MISSING) && retryCount--);
+    m_pTaskData = nullptr;   // Local change (EasyScreen): never left pointing at this stack (nimbleBoundedWait)
 
     if(taskData.rc != 0){
         m_lastErr = taskData.rc;
@@ -758,6 +757,7 @@ bool NimBLEClient::retrieveServices(const NimBLEUUID *uuid_filter) {
     TaskHandle_t cur_task = xTaskGetCurrentTaskHandle();
     ble_task_data_t taskData = {this, cur_task, 0, nullptr};
 
+    nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
     if(uuid_filter == nullptr) {
         rc = ble_gattc_disc_all_svcs(m_conn_id, NimBLEClient::serviceDiscoveredCB, &taskData);
     } else {
@@ -771,10 +771,6 @@ bool NimBLEClient::retrieveServices(const NimBLEUUID *uuid_filter) {
         return false;
     }
 
-#ifdef ulTaskNotifyValueClear
-    // Clear the task notification value to ensure we block
-    ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
 
     // wait until we have all the services
     nimbleBoundedWait(m_conn_id, NIMBLE_DISC_WAIT_MS);
@@ -957,6 +953,8 @@ int NimBLEClient::handleGapEvent(struct ble_gap_event *event, void *arg) {
                     }
                     break;
             }
+
+            g_nimbleDiscReason = rc;   // Local change (EasyScreen): why the link ended, for onDisconnect's log line
 
             // Stop the disconnect timer since we are now disconnected.
             ble_npl_callout_stop(&client->m_dcTimer);

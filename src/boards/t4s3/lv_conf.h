@@ -395,7 +395,7 @@ e.g. "stm32f769xx.h" or "stm32f429xx.h"*/
 /*Optionally declare custom fonts here.
  *You can use these fonts as default font too and they will be available globally.
  *E.g. #define LV_FONT_CUSTOM_DECLARE   LV_FONT_DECLARE(my_font_1) LV_FONT_DECLARE(my_font_2)*/
-#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(font_mont_b100) LV_FONT_DECLARE(font_mont_b56) LV_FONT_DECLARE(font_mont_b48) LV_FONT_DECLARE(font_mont_b32)
+#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(font_mont_b100) LV_FONT_DECLARE(font_mont_b130) LV_FONT_DECLARE(font_mont_b116) LV_FONT_DECLARE(font_mont_b56) LV_FONT_DECLARE(font_mont_b48) LV_FONT_DECLARE(font_mont_b32)
 
 /*Always set a default font*/
 #define LV_FONT_DEFAULT &lv_font_montserrat_16

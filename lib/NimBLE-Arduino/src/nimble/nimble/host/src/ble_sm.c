@@ -50,6 +50,14 @@
 #include "ble_hs_resolv_priv.h"
 #include "../store/config/src/ble_store_config_priv.h"
 
+/* Local change (EasyScreen): a peripheral's Security Request on this connection is ignored while the display looks at
+ * a detector's services before pairing (0xFFFF = none). As central NimBLE answers one by itself: with no stored key it
+ * pairs, which would take the phone's bond on an Escort that allows only one. 0xFFFE = any connection (set before a
+ * connect, when the handle is not known yet: a peripheral often sends its request right at connect). Counted in
+ * g_nimbleSecReqHeld. */
+volatile uint16_t g_nimbleSecReqHold = 0xFFFF;
+volatile uint32_t g_nimbleSecReqHeld = 0;
+
 #if NIMBLE_BLE_CONNECT
 
 #ifndef min
@@ -1991,6 +1999,12 @@ ble_sm_sec_req_rx(uint16_t conn_handle, struct os_mbuf **om,
     }
 
     cmd = (struct ble_sm_sec_req *)(*om)->om_data;
+
+    /* Local change (EasyScreen): held, see g_nimbleSecReqHold. No pairing, no encryption, nothing sent back. */
+    if (g_nimbleSecReqHold == 0xFFFE || conn_handle == g_nimbleSecReqHold) {
+        g_nimbleSecReqHeld++;
+        return;
+    }
 
     /* XXX: Reject if:
      *     o authreq-reserved flags set?

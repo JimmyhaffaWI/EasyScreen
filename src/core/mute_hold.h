@@ -23,6 +23,8 @@ struct MuteHold {
 
   struct Sig { std::string band; bool hasF = false; float f = 0; uint32_t seen = 0, sent = 0; int tries = 0; bool used = false; };
   Sig s[4];
+  static const uint32_t UNMUTE_QUIET_MS = 4000;   // after UNMUTE, a stale "muted" frame must not re-arm the hold
+  std::string ub; bool uhasF = false; float uf = 0; uint32_t uAt = 0;
 
   static bool same(const Sig& x, const std::string& band, bool hasF, float f) {
     if (x.band != band || x.hasF != hasF) return false;
@@ -50,13 +52,18 @@ struct MuteHold {
   void userMute(const std::string& band, bool hasF, float f, uint32_t now) { add(band, hasF, f, now); }
   void userUnmute(const std::string& band, bool hasF, float f, uint32_t now) {
     Sig* x = find(band, hasF, f, now); if (x) x->used = false;
+    ub = band; uhasF = hasF; uf = f; uAt = now ? now : 1;
   }
   void clear() { for (Sig& x : s) x.used = false; }
 
   // Call on every update with the alert on screen and its mute value. Returns true when MUTE should be sent again.
   bool observe(const std::string& band, bool hasF, float f, int muteVal, uint32_t now) {
     Sig* x = find(band, hasF, f, now);
-    if (muteVal == 2) { add(band, hasF, f, now); return false; }   // muted (any source): remember it
+    if (muteVal == 2) {                                              // muted (any source): remember it
+      Sig t; t.band = ub; t.hasF = uhasF; t.f = uf;
+      if (uAt && now - uAt < UNMUTE_QUIET_MS && same(t, band, hasF, f)) return false;   // detector hasn't caught up with UNMUTE yet
+      add(band, hasF, f, now); return false;
+    }
     if (!x) return false;
     x->seen = now;
     if (muteVal != 1) return false;          // 6 Quiet Ride (muted anyway), 3/4 locked out: nothing to do

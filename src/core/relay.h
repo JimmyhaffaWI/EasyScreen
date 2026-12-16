@@ -84,6 +84,10 @@ static void detBondRemember(const std::string& addr) {   // the client linked to
   Preferences p;
   if (p.begin("r8relay", false)) { p.putString("dets", gDetBonds.c_str()); p.end(); }
 }
+// No room to pair addr: the bond store is full, addr isn't in it, and nothing in it may go (every other bond is a
+// detector's, or a phone connected right now: see storeStatusCb). A detector that pairs then fails inside the stack with no
+// reason on screen, so the BLE task asks first and says so. have = bonds stored.
+static bool bondNoRoomFor(const char* addr, int* have = nullptr);
 // Forget a detector the display paired with before (a sold unit, or one replaced): its bond and its protected entry.
 // Never the saved detector. Returns false if it isn't a known detector.
 static bool detBondForget(const std::string& addr) {
@@ -95,6 +99,7 @@ static bool detBondForget(const std::string& addr) {
   if (known) { gDetBonds.erase(i, a.size() + 1);
     Preferences p; if (p.begin("r8relay", false)) { p.putString("dets", gDetBonds.c_str()); p.end(); } }
   bool unbonded = NimBLEDevice::deleteBond(NimBLEAddress(a, BLE_ADDR_RANDOM));
+  if (NimBLEDevice::deleteBond(NimBLEAddress(a, BLE_ADDR_PUBLIC))) unbonded = true;     // an Escort has a public address
   dlog("[ble] forgot detector %s (bond %s)", a.c_str(), unbonded ? "removed" : "not found");
   return known || unbonded;
 }
@@ -134,6 +139,23 @@ static void gateRejected(uint16_t h) {
   portEXIT_CRITICAL(&gLinkMux);
   dg::C.pairFail++;
   dlog("[relay] pairing refused: display not in pairing mode");
+}
+static bool bondNoRoomFor(const char* addr, int* have) {
+  int n = 0;
+  ble_addr_t a[MAX_BONDS_LIST];
+  if (ble_store_util_bonded_peers(a, &n, MAX_BONDS_LIST) != 0) return false;
+  if (have) *have = n;
+  if (n < MAX_BONDS_LIST) return false;
+  for (int i = 0; i < n; i++) if (!strcasecmp(addrStr(a[i]).c_str(), addr)) return false;   // already stored: pairing again replaces it
+  for (int i = 0; i < n; i++) {
+    if (isDetectorAddr(a[i])) continue;
+    bool connected = false;
+    portENTER_CRITICAL(&gLinkMux);
+    for (auto& l : gLinks) if (l.used && ble_addr_cmp(&l.id, &a[i]) == 0) connected = true;
+    portEXIT_CRITICAL(&gLinkMux);
+    if (!connected) return false;                                            // a phone bond can make room
+  }
+  return true;
 }
 // Too many phones: the oldest phone bond goes (never a detector's, never the phone that just paired).
 static void enforcePhoneLimit(const ble_addr_t* keep) {
@@ -321,6 +343,7 @@ static void identLoad() {
   gDetNames = p.getString("dnames", "").c_str();
   gSavedAddr = p.getString("addr", "").c_str();
   gSavedType = p.getUChar("atype", 0);
+  if (!gSavedAddr.empty() && !lk::addrUsable(gSavedAddr.c_str())) { p.remove("addr"); p.remove("atype"); gSavedAddr.clear(); }   // a saved 00:00:00:00:00:00 (bench 2026-12-14b)
   char k[4] = "di0";
   for (int i = 0; i < 4; i++) { k[2] = (char)('0' + i); gDevInfoVal[i] = p.getString(k, "").c_str(); }
   uint8_t m[32];
@@ -625,10 +648,11 @@ static void publishSettings(const std::string& v, bool save = true) {
 // Re-reading the detector's settings: the READ runs on the BLE task (the same task that polls the detector), never on
 // the UI loop. Two tasks reading from the detector at once hung the link on an R8 (which needs polling).
 static NimBLEClient* volatile gDetCl = nullptr;   // linked detector (BLE task); the UI loop may only disconnect it
-static volatile uint32_t gBleBeat = 0;            // BLE task heartbeat while linked
+static volatile uint32_t gBleBeat = 0;            // BLE task heartbeat (every pass and wait, linked or not)
 static volatile bool gDetPolling = false;
 static volatile bool gTestStall = false;
-static volatile char gStage = 0;               // last BLE step started (watchdog log): P picker scan, S settings read, C/W write, a/A alert read, t tel read, D settings dump, L loop          // "!stall": block the BLE task 20 s (tests the watchdog)         // detector sends no notifications (R8): we read it once a second
+static volatile bool gTestStallDown = false;      // "!stall down": block the BLE task 75 s at its next pass while not linked (TEST_HOOKS)
+// gStage: declared in ble_link.h
 static volatile int gStatReq = 0;                 // 1 = Settings1 only, 2 = POI + Settings1 + Settings2
 static std::string gStatPend[RC_COUNT]; static bool gStatHave[RC_COUNT];
 static bool gSet1Fresh = false;   // Settings1 was just read at link-up (the full read right after skips it)
@@ -765,7 +789,10 @@ static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
 extern volatile uint32_t g_nimbleWaitTimeouts;   // lib/NimBLE-Arduino/src/NimBLEBoundedWait.h
 static void relayPoll() {
   { static uint32_t seen = 0; uint32_t n = g_nimbleWaitTimeouts;
-    if (n != seen) { dlog("[ble] detector didn't answer within %d s (last step %c): link ended, reconnecting (%u so far)", NIMBLE_GATT_WAIT_MS / 1000, gStage ? gStage : '?', (unsigned)n); seen = n; } }
+    if (n != seen) { dlog("[ble] no reply in %d s (step %c): link ended, reconnecting (%u)", NIMBLE_GATT_WAIT_MS / 1000, gStage ? gStage : '?', (unsigned)n);
+      gLkStats.waitEnds += n - seen; seen = n; } }
+  { static uint32_t seen = 0; uint32_t n = g_nimbleWaitLost;   // the wait ended because the link was gone (no wake-up came)
+    if (n != seen) { dlog("[ble] wait ended with the link gone, no wake-up (step %c, %u so far)", gStage ? gStage : '?', (unsigned)n); seen = n; } }
   static uint32_t last = 0;
   if (millis() - last < 200) return;
   last = millis();
@@ -777,8 +804,14 @@ static void relayPoll() {
     if (c && beat && (int32_t)(millis() - beat) > 20000 && millis() - tKick > 30000) {
       if (tKick && millis() - tKick < 40000) {             // a second stall within 40 s of the last disconnect
         // Disconnecting didn't free the BLE task (seen on R4 and R8: stuck for 10+ min). Restart; it's back in ~5 s.
-        dlog("[ble] still stuck at step %c after disconnect: restarting", gStage ? gStage : '?'); delay(300); ESP.restart(); }
-      tKick = millis(); dlog("[ble] detector stopped answering for 20 s (step %c): reconnecting", gStage ? gStage : '?'); c->disconnect(); } }
+        dlog("[ble] still stuck at step %c after disconnect: restarting", gStage ? gStage : '?');
+        gLkStats.drops++;                                  // the link it had never got counted by the stuck BLE task
+        gracefulRestart("BLE task stuck", true); }
+      tKick = millis(); dlog("[ble] detector stopped answering for 20 s (step %c): reconnecting", gStage ? gStage : '?'); detClose(c, "BLE task stuck 20 s"); }
+    // No detector linked: nothing to disconnect, so a BLE task stuck in a connect, pairing or discovery is restarted.
+    if (lk::downStuck(gLinkEnabled, c != nullptr, beat, millis())) {
+      dlog("[ble] BLE task stuck %us at step %c, no link: restarting", (unsigned)((millis() - beat) / 1000), gStage ? gStage : '?');
+      gracefulRestart("BLE task stuck (down)", true); } }
   { static bool lastPm = false; static char lastSuf[12] = "";   // pairing mode / test name changed: re-advertise
     static int lastMfr = -1;
     if (gAdv && (pairingActive() != lastPm || strcmp(lastSuf, gNameSuffix) || lastMfr != gMfrTest)) {
@@ -791,8 +824,7 @@ static void relayPoll() {
     Preferences p;
     if (p.begin("r8relay", false)) { p.remove("addr"); p.remove("atype"); p.remove("name"); p.end(); }
     dlog("[ble] saved detector cleared: restarting to find a detector");
-    delay(150);
-    ESP.restart();
+    gracefulRestart("find detector", true);
   }
   if (gForgetReq) {
     gForgetReq = false;
