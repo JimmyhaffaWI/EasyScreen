@@ -3,13 +3,13 @@
 // divider and a status strip at the bottom with the MUTE button), drawn with TFT_eSPI's own Font 2 / 4 / 6 like the original.
 // Compiled only with -DCYD_CLASSIC=1 (envs cyd_classic, cyd_classic_demo). Included by cyd_ui.h, which uses classicIdle() and
 // classicAlert() instead of idleScreen() and alertScreen(). Everything else (menus, picker, pairing, Wi-Fi update, touch
-// calibration, layouts, Info Box logos and car brands, MUTE / LOCK OUT) is the same code as the Vortex-look CYD build.
+// calibration, layouts, Info Box logos and car brands, MUTE / LOCK OUT) is the same code as the Uniden-look CYD build.
 //
 // Layout (320 x 240, landscape):   info box x 6..98   arrow x 104..158   right panel x 164..316   divider y 192
 //   right panel rows: band label y 6..58 (Font 4 x2), state y 60..76 (Font 2), frequency y 78..126 (Font 6), GHz y 128..154
 //   (Font 4), signal bar y 162..186; status strip y 196..239 with the buttons on its right.
 // Colours: the frame and "CLEAR" follow the detector's own colour (accentRGB), never a fixed one. Band and arrow colours
-// follow the detector's settings too (bandRGB / arrowRGB), like the Vortex-look screens.
+// follow the detector's settings too (bandRGB / arrowRGB), like the Uniden-look screens.
 // Every text sits in its own cleared box with a gap to the bars, the arrow, the info box frame and the buttons; the host
 // simulator (test/cyd_classic_sim) checks that on the rendered pixels.
 #pragma once
@@ -195,9 +195,10 @@ static void ccStrip(const View& v, bool alertish) {
     if (pairingActive() && !shot) { int ps = pairingSecsLeft(); snprintf(phone, sizeof phone, "PAIRING %d:%02d", ps / 60, ps % 60); }
     else if (gPhone > 0 || shot) strcpy(phone, "+PHONE");
   }
-  const char* pcs[] = {base, volt, head, more, phone};
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);                         // "+PI": the Pi box is linked too
+  const char* pcs[] = {base, volt, head, more, phone, pm};
   char l1[64], l2[64];
-  ccLines(pcs, 5, ccStripW(), l1, l2, sizeof l1);
+  ccLines(pcs, 6, ccStripW(), l1, l2, sizeof l1);
   char key[160]; snprintf(key, sizeof key, "%s|%s|%d|%d", l1, l2, (int)amber, ccBtnLayout);
   if (!chg(0, key)) return;
   tft.fillRect(0, 194, ccBtnLayout == 2 ? 110 : ccBtnLayout == 1 ? 208 : 320, 46, K_BLACK);
@@ -354,6 +355,8 @@ static void classicAlert(const View& v, const Snap& s) {
     else strcpy(st, "DISARMED");
     if (muted) strlcat(st, " - MUTED", sizeof st);
   } else strlcpy(st, muteName(a.muteVal), sizeof st);
+  const bool piLine = !st[0] && gPv.on;                                // a Pi box alert too: on the status line, in its colour
+  if (piLine) snprintf(st, sizeof st, "+ %s  %s", piKindWord(gPv.kind), gPv.tag);
   char f[24] = "", unit[8] = "";
   if (a.hasFreq) { snprintf(f, sizeof f, "%.3f", a.freqGhz); strcpy(unit, "GHz"); }
   static const char* const guns[20] = {"Generic laser", "LTI 20/20", "Stalker", "RIEGL", "Laser Ally", "Kustom", "Atlanta",
@@ -361,7 +364,7 @@ static void classicAlert(const View& v, const Snap& s) {
       "DragonEye", "PoliScan", "Traffistar S350", "Vitronic PoliScan"};
   const bool gun = bg == r8::BG_LASER && d.laserGunId && a.laserId >= 0 && a.laserId < 20;
   if (gun) { strlcpy(f, guns[a.laserId], sizeof f); unit[0] = 0; }
-  const uint16_t sc = jamming ? K_RED : lockedOut ? CC_LOCKTXT : CC_AMBER;
+  const uint16_t sc = piLine ? piLight(gPv.kind) : jamming ? K_RED : lockedOut ? CC_LOCKTXT : CC_AMBER;
   const uint16_t fc = lockedOut ? K_LOCK : muted ? CC_DIMFREQ : CC_AMBER;
 
   ccInfoBox(v, s, true, acc);

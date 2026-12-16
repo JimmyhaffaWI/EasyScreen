@@ -70,6 +70,7 @@ static void v1Panel(const View& v, const Snap& s, const r8::Alert* a, bool muted
     const std::string bn = r8::prettyBand(a->band);
     if (a->hasFreq) snprintf(fq, sizeof fq, "%s  %.3f GHz", bn.c_str(), a->freqGhz); else snprintf(fq, sizeof fq, "%s", bn.c_str());
   } else if (v.connected) strcpy(fq, "Scanning");
+  if (alert && gPv.on) { if (char* g = strstr(fq, " GHz")) *g = 0; strlcat(fq, "  + ", sizeof fq); strlcat(fq, piKindWord(gPv.kind), sizeof fq); }
   const bool phone = gPhone > 0 || ::gShot;
   const uint32_t LBL_OFF = 0x4A3464;
   uint32_t cD = GX_PAL[gV1Col[0] & 7], cL = GX_PAL[gV1Col[1] & 7], cB = GX_PAL[gV1Col[2] & 7], cA = GX_PAL[gV1Col[3] & 7];
@@ -96,7 +97,8 @@ static void v1Panel(const View& v, const Snap& s, const r8::Alert* a, bool muted
     gxTriangle(VX(236), VY(134), VX(308), VY(134), VX(272), VY(180), aR);
   }
   // icon column: menu button, phone (while one is connected), Bluetooth (while a detector is linked)
-  snprintf(key, sizeof key, "i%d|%d|%d", (int)v.connected, (int)phone, gV1Col[4]);
+  const uint32_t PH = !phone ? BLUE : gPv.link == 1 ? 0xB066FF : gPv.link == 2 ? 0xFF3B30 : BLUE;   // purple: the Pi box is linked too
+  snprintf(key, sizeof key, "i%d|%d|%d|%06x", (int)v.connected, (int)phone, gV1Col[4], (unsigned)PH);
   if (gxChg(19, key)) {
     const float cx = 216;
     const int lw = VK(2) < 2 ? 2 : VK(2);
@@ -104,9 +106,9 @@ static void v1Panel(const View& v, const Snap& s, const r8::Alert* a, bool muted
     gxRoundFrame(VX(cx - 11), VY(39), VK(22), VK(26), VK(4), lw, BLUE, 0x000000);
     for (int i = 0; i < 3; i++) gxFillRect(VX(cx - 6), VY(46 + i * 6), VK(12), lw, BLUE);
     if (phone) {
-      gxRoundFrame(VX(cx - 8), VY(85), VK(16), VK(26), VK(3), lw, BLUE, 0x000000);
-      gxFillRect(VX(cx - 3), VY(90), VK(6), lw, BLUE);
-      gxCircle(VX(cx), VY(105), VK(2), BLUE);
+      gxRoundFrame(VX(cx - 8), VY(85), VK(16), VK(26), VK(3), lw, PH, 0x000000);
+      gxFillRect(VX(cx - 3), VY(90), VK(6), lw, PH);
+      gxCircle(VX(cx), VY(105), VK(2), PH);
     }
     if (v.connected) {
       gxLine(VX(cx), VY(131), VX(cx), VY(157), BLUE, lw); gxLine(VX(cx), VY(131), VX(cx + 7), VY(138), BLUE, lw);
