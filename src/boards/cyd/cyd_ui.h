@@ -10,6 +10,12 @@
 #include "net_update.h"
 #include "FreeSansBold32pt7b.h"     // big band label (tools/make_gfxfont.py)
 
+#ifndef CYD_STRATA
+#define CYD_STRATA 0
+#endif
+#if CYD_STRATA
+#include "../strata_layout.h"
+#endif
 #ifndef CYD_NEXUS
 #define CYD_NEXUS 0
 #endif
@@ -24,6 +30,11 @@
 #endif
 
 namespace ui {
+#if CYD_STRATA
+static int gStrataPanel=0,gStrataBrand=0;
+static char gStrataModel[24]="";
+#include "../strata_data.h"
+#endif
 
 // ------------------------------------------------------------------ settings (Preferences namespace "r8cyd")
 static int gColSrc = 0;              // "colsrc": 0 = colours follow the detector, 1 = the display's own (per band, "acol" + "frame")
@@ -218,6 +229,9 @@ static int abOf(r8::BandGrp b) {
 }
 static uint32_t segRGB(int i) { return i == 0 ? 0x3CE65A : i <= 4 ? 0xFFD700 : i == 5 ? 0xFF8C00 : 0xFF1E14; }
 static uint32_t accentRGB(const r8::DetSettings& d) {
+#if CYD_STRATA
+  if (!gColSrc) return strata::lime;
+#endif
 #if CYD_NEXUS
   if (!gColSrc) return 0xA855F7;
 #endif
@@ -268,7 +282,7 @@ static Hit hits[48];
 static int nHits = 0;
 static void hitClear() { nHits = 0; }
 static void hitAdd(int x, int y, int w, int h, uint8_t id, int arg = 0) { if (nHits < 48) hits[nHits++] = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, id, (int16_t)arg}; }
-enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, A_ITEM, A_OPT, A_PGUP, A_PGDN, A_PICK, A_WIFI, A_FORGET, A_KEY, A_UPDGO, A_NETS, A_RESCAN, A_OTHER };
+enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, A_ITEM, A_OPT, A_PGUP, A_PGDN, A_PICK, A_WIFI, A_FORGET, A_KEY, A_UPDGO, A_NETS, A_RESCAN, A_OTHER, A_STRATA };
 static const Hit* hitAt(int x, int y) {
   for (int i = nHits - 1; i >= 0; i--) {
     const Hit& h = hits[i];
@@ -830,6 +844,9 @@ static void alertScreen(const View& v, const Snap& s) {
 #if CYD_REDLINE
 #include "cyd_redline.h"       // the Redline idle and alert screens (redlineIdle / redlineAlert), used by loop() below
 #endif
+#if CYD_STRATA
+#include "cyd_strata.h"
+#endif
 #if CYD_NEXUS
 #include "cyd_nexus.h"
 #endif
@@ -1019,6 +1036,9 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
   snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : CYD_SCOPE ? SC_PH_NAMES[gScPh & 3] : CYD_HORIZON ? HZ_SCENE_NAMES[gHzScene & 3] : gColSrc ? "Display only" : "Match detector");
   snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : (CYD_REDLINE && gInfo >= IB_LOGO1) ? IB_NAME[IB_SPEED] : infoName(gInfo));
+#if CYD_STRATA
+  snprintf(val[I_INFO],28,"%s",strata::panels[gStrataPanel]);
+#endif
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
   if (pairingActive()) { int s = pairingSecsLeft(); snprintf(val[I_PAIR], 28, "ON %d:%02d", s / 60, s % 60); } else strcpy(val[I_PAIR], "2 minutes");
@@ -1067,7 +1087,22 @@ static void layoutScreen(const r8::DetSettings& d) {
 }
 static void layoutPick(int i) { gLayout = i; prefs.putUChar("layout", (uint8_t)gLayout); drawn = (Page)255; needRepaint = true; }
 
+static void kbStart(int target,const char* ssid);
 static void infoScreen(const r8::DetSettings& d) {
+#if CYD_STRATA
+  { const uint16_t acc=u565(accentRGB(d));
+  char key[64];snprintf(key,sizeof key,"st|%d|%d|%u",gStrataPanel,gStrataBrand,(unsigned)acc);
+  if(!chg(0,key))return;
+  tft.fillScreen(K_BLACK);pageTitle("HOME PANEL",acc);hitClear();
+  for(int i=0;i<strata::PANEL_COUNT;i++){
+    int x=4+(i%2)*158,y=32+(i/2)*39;
+    drawTile(x,y,154,35,strata::panels[i],"",acc,i==gStrataPanel);hitAdd(x,y,154,35,A_OPT,i);
+  }
+  drawTile(162,149,154,35,"Vehicle brand",strata::brands[gStrataBrand],acc);hitAdd(162,149,154,35,A_OPT,7);
+  drawTile(4,193,154,40,"BACK","",acc);hitAdd(4,193,154,40,A_BACK);
+  drawTile(162,193,154,40,"Model name",gStrataModel,acc);hitAdd(162,193,154,40,A_OPT,8);
+  return; }
+#endif
   const uint16_t acc = u565(accentRGB(d));
   static const char* nm[6]; int n = 0, cur = -1;
   nm[n++] = "Match detector"; nm[n++] = "Speed"; nm[n++] = "Voltage"; nm[n++] = "Compass";
@@ -1080,6 +1115,12 @@ static void infoScreen(const r8::DetSettings& d) {
   optionScreen("INFO BOX", nm, n, cur, acc, "");
 }
 static void infoPick(int i) {
+#if CYD_STRATA
+  if(i==8){kbStart(2,"");return;}
+  if(i==7){brandPage=0;openPage(PG_BRAND);}
+  else if(i>=0&&i<strata::PANEL_COUNT){gStrataPanel=i;prefs.putUChar("stpanel",i);page=PG_MAIN;}
+  needRepaint=true;resetKeys();return;
+#endif
   if (i == 0) { gInfoMatch = true; savePrefs(); }
   else if (i <= 3) { gInfoMatch = false; gInfo = i == 1 ? IB_SPEED : i == 2 ? IB_VOLT : IB_COMPASS; prefs.putUChar("ibox", (uint8_t)gInfo); savePrefs(); }
 #if !CYD_REDLINE
@@ -1088,6 +1129,17 @@ static void infoPick(int i) {
   needRepaint = true; resetKeys();
 }
 static void brandScreen(const r8::DetSettings& d) {
+#if CYD_STRATA
+  { const uint16_t a=u565(accentRGB(d));char k[48];snprintf(k,sizeof k,"stbrand|%d|%d",brandPage,gStrataBrand);
+  if(!chg(0,k))return;tft.fillScreen(K_BLACK);pageTitle("VEHICLE BRAND",a);hitClear();
+  int first=brandPage*8;
+  for(int i=0;i<8&&first+i<strata::MAKE_COUNT;i++){int x=4+(i%2)*158,y=32+(i/2)*40;
+    drawTile(x,y,154,34,strata::brands[first+i],"",a,first+i==gStrataBrand);hitAdd(x,y,154,34,A_PICK,first+i);}
+  drawTile(4,196,100,38,"PREV","",a,false,brandPage>0);if(brandPage>0)hitAdd(4,196,100,38,A_PGUP);
+  drawTile(110,196,100,38,"BACK","",a);hitAdd(110,196,100,38,A_BACK);
+  bool more=first+8<strata::MAKE_COUNT;drawTile(216,196,100,38,"NEXT","",a,false,more);if(more)hitAdd(216,196,100,38,A_PGDN);
+  return; }
+#endif
   const uint16_t acc = u565(accentRGB(d));
   char key[60]; snprintf(key, sizeof key, "brand|%d|%d|%u", brandPage, gInfo, (unsigned)acc);
   if (!chg(0, key)) return;
@@ -1105,6 +1157,9 @@ static void brandScreen(const r8::DetSettings& d) {
   drawTile(216, y, 100, 38, "NEXT", "", acc, false, more); if (more) hitAdd(216, y, 100, 38, A_PGDN);
 }
 static void brandPick(int idx) {
+#if CYD_STRATA
+  if(idx>=0&&idx<strata::MAKE_COUNT){gStrataBrand=idx;prefs.putUChar("stbrand",idx);page=PG_INFO;needRepaint=true;}return;
+#endif
   if (idx < 0 || idx >= NPICK) return;
   gInfo = pickList[idx]; gInfoMatch = false; prefs.putUChar("ibox", (uint8_t)gInfo); savePrefs();
   page = PG_MAIN; needRepaint = true;
@@ -1573,7 +1628,7 @@ static void keysScreen(const r8::DetSettings& d) {
   const bool layout = chg(0, key);
   if (layout) {
     tft.fillScreen(K_BLACK); hitClear();
-    char t[60]; if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
+    char t[60]; if (kbTarget == 2) strcpy(t,"Vehicle model"); else if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
     char tt[60]; strlcpy(tt, t, sizeof tt); cut(tt, F2, 262); drawT(tt, 6, 12, ML_DATUM, acc, F2);
     kbKey(278, 2, 40, 22, "X", KS_CANCEL, acc);
     const int KH = 38;
@@ -1597,20 +1652,23 @@ static void keysScreen(const r8::DetSettings& d) {
   if (chg(1, fk)) {
     tft.fillRect(0, 28, 320, 32, K_BLACK); tft.drawRoundRect(2, 28, 316, 30, 5, acc);
     char vis[72]; int n = kbLen;
-    if (kbShow || kbTarget == 0) strlcpy(vis, kbBuf, sizeof vis); else { for (int i = 0; i < n; i++) vis[i] = i == n - 1 ? kbBuf[i] : '*'; vis[n] = 0; }
+    if (kbShow || kbTarget != 1) strlcpy(vis, kbBuf, sizeof vis); else { for (int i = 0; i < n; i++) vis[i] = i == n - 1 ? kbBuf[i] : '*'; vis[n] = 0; }
     if (n && !kbShow && kbTarget == 1 && (millis() / 500 & 1)) vis[n - 1] = '*';
     const char* p = vis; while (tw(p, FB12) > 296 && *p) p++;         // keep the end of a long entry in view
     drawT(p, 8, 43, ML_DATUM, K_WHITE, FB12);
   }
 }
 static void kbPress(int code) {
-  const int maxLen = kbTarget == 0 ? 32 : 63;
+  const int maxLen = kbTarget == 2 ? 23 : kbTarget == 0 ? 32 : 63;
   if (code == KS_SHIFT) { kbMode = kbMode == 0 ? 1 : kbMode == 1 ? 0 : kbMode == 2 ? 3 : 2; ck[0][0] = 0; }
   else if (code == KS_MODE) { kbMode = kbMode >= 2 ? 0 : 2; ck[0][0] = 0; }
   else if (code == KS_SHOW) { kbShow = !kbShow; ck[0][0] = 0; }
   else if (code == KS_BKSP) { if (kbLen) kbBuf[--kbLen] = 0; }
-  else if (code == KS_CANCEL) { page = PG_UPDATE; resetKeys(); }
+  else if (code == KS_CANCEL) { page = kbTarget==2?PG_INFO:PG_UPDATE; resetKeys(); }
   else if (code == KS_OK) {
+#if CYD_STRATA
+    if(kbTarget==2){strlcpy(gStrataModel,kbBuf,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);page=PG_INFO;resetKeys();return;}
+#endif
     if (kbTarget == 0) { if (kbLen) kbStart(1, kbBuf); }                 // typed network name: now its password
     else {
       strlcpy(wifiSsid, kbSsid, sizeof wifiSsid); strlcpy(wifiPass, kbBuf, sizeof wifiPass);
@@ -1682,6 +1740,9 @@ static void calibrateAndRepaint() { calibrate(); drawn = (Page)255; needRepaint 
 // ------------------------------------------------------------------ touch handling
 static void act(const Hit& h) {
   switch (h.id) {
+#if CYD_STRATA
+    case A_STRATA: gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);break;
+#endif
     case A_MENU: page = PG_MENU; break;
     case A_BACK: goBack(); break;
     case A_EXIT: page = PG_MAIN; break;
@@ -1751,6 +1812,10 @@ static void begin() {
   gColSrc = prefs.getUChar("colsrc", 0) ? 1 : 0;
   { int f = prefs.getUChar("frame", 5); gFrameCol = (f >= 0 && f < 8) ? f : 5; }
   gInfoMatch = prefs.getBool("ibmatch", true);
+#if CYD_STRATA
+  gStrataPanel=strata::panel(prefs.getUChar("stpanel",0));gStrataBrand=strata::brand(prefs.getUChar("stbrand",0));
+  strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
+#endif
   { uint8_t t[6]; if (prefs.getBytes("v1col", t, 6) == 6) for (int i = 0; i < 6; i++) gV1Col[i] = t[i] & 7; }
   { uint8_t t[6]; if (prefs.getBytes("rlcol", t, 6) == 6) for (int i = 0; i < 6; i++) gRlCol[i] = t[i] & 7; }
   gScPh = prefs.getUChar("scph", 0) & 3; gScMph = prefs.getBool("scmph", true); gScCmp = prefs.getBool("sccmp", true);
@@ -1874,6 +1939,9 @@ static void loop(const View& v) {
 #elif CYD_REDLINE
       if (v.mode == M_ALERT || v.mode == M_CAM) redlineAlert(v, s);
       else redlineIdle(v, s);
+#elif CYD_STRATA
+      if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v,s);
+      else strataIdle(v,s);
 #elif CYD_NEXUS
       if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
       else nexusIdle(v,s);                                             // a logo or car brand goes inside the Nexus gauge

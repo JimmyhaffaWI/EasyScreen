@@ -200,6 +200,47 @@
      "Settings menu (host render)"
     ]
    ]
+  },
+  {
+   "name": "Strata",
+   "by": "Jimmyhaffa",
+   "desc": "Horizontal status rails, selectable speedometer, compass, clock and vehicle brand panels. Host-rendered examples; fonts may differ slightly on device.",
+   "real": "cyd_strata/dist/cyd_strata-full-0x0.bin",
+   "demo": "cyd_strata/dist/cyd_strata_demo-full-0x0.bin",
+   "shots": [
+    [
+     "docs/images/strata-theme/idle.png",
+     "Arc speedometer (shared layout host render)"
+    ],
+    [
+     "docs/images/strata-theme/compass.png",
+     "Compass (shared layout host render)"
+    ],
+    [
+     "docs/images/strata-theme/clock.png",
+     "Clock (shared layout host render)"
+    ],
+    [
+     "docs/images/strata-theme/brand-compass.png",
+     "Brand and compass (shared layout host render)"
+    ],
+    [
+     "docs/images/strata-theme/brand-heading.png",
+     "Brand and heading (shared layout host render)"
+    ],
+    [
+     "docs/images/strata-theme/brand-links.png",
+     "Brand and connections (shared layout host render)"
+    ],
+    [
+     "docs/images/strata-theme/brand-only.png",
+     "Brand only (shared layout host render)"
+    ],
+    [
+     "docs/images/strata-theme/connecting.png",
+     "Disconnected (shared layout host render)"
+    ]
+   ]
   }
  ]
 }
