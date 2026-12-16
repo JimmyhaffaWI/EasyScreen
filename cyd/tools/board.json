@@ -181,7 +181,25 @@
    "by": "Jimmyhaffa",
    "desc": "Brand-free violet cockpit layout, circular speed readout, independent Bluetooth and phone status, and geometric detector-reported direction indicators.",
    "real": "cyd_nexus/dist/cyd_nexus-full-0x0.bin",
-   "demo": "cyd_nexus/dist/cyd_nexus_demo-full-0x0.bin"
+   "demo": "cyd_nexus/dist/cyd_nexus_demo-full-0x0.bin",
+   "shots": [
+    [
+     "docs/images/cyd-nexus-theme/idle.png",
+     "Dashboard (host render)"
+    ],
+    [
+     "docs/images/cyd-nexus-theme/connecting.png",
+     "Connecting (host render)"
+    ],
+    [
+     "docs/images/cyd-nexus-theme/alert.png",
+     "Radar alert (synthetic host render)"
+    ],
+    [
+     "docs/images/cyd-nexus-theme/menu.png",
+     "Settings menu (host render)"
+    ]
+   ]
   }
  ]
 }
