@@ -31,6 +31,7 @@ struct Data {
   bool speedValid=false, kmh=false, fresh=false, radar=false, phone=false, bt=false, gps=false, voltageValid=false;
   float voltage=0;
   char model[24]="";
+  char pi[12]=""; unsigned piColor=0x8FB6FF;
   char clock[20]="--:--", date[32]="CLOCK NOT SET";
 };
 inline void clockText(Data& d,time_t now,int z=0,bool twelve=false){
@@ -142,11 +143,12 @@ template<class D> void draw(D& g,const Data& d,unsigned acc) {
     g.rect(5,31,310,1,white);
   }
   snprintf(v,sizeof v,d.voltageValid?"%.1f V":"-- V",d.voltage);
-  snprintf(key,sizeof key,"%s|%d|%d",v,d.heading,d.gps);
+  snprintf(key,sizeof key,"%s|%d|%d|%s|%u",v,d.heading,d.gps,d.pi,d.piColor);
   if(g.changed(2,key)) {
     g.rect(0,206,320,34,bg);g.rect(5,206,310,1,white);
     g.text(5,213,70,20,cardinal(d.heading),white,0);
-    g.text(80,213,160,20,v,white,0);
+    g.text(80,213,d.pi[0]?84:160,20,v,white,0);
+    if(d.pi[0])g.text(166,213,76,20,d.pi,d.piColor,0);
     g.dot(298,222,4,d.gps?lime:grey);
     g.text(249,213,39,20,"GPS",white,0);
   }

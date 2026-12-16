@@ -1,4 +1,4 @@
-// cyd_ui.h - reduced LVGL 8.4 UI for the CYD, "Vortex" theme (320x240 landscape, resistive touch, no PSRAM).
+// cyd_ui.h - reduced LVGL 8.4 UI for the CYD, "Uniden" theme (320x240 landscape, resistive touch, no PSRAM).
 // Included by board_ui.h, which core/app.cpp includes after the shared core state, so it uses g / Guard / View / buildView / prefs.
 //
 // It follows t4s3_ui.h (same theme, colors that follow the detector, the same alert layout ideas and the same
@@ -25,9 +25,10 @@ static int gColSrc = 0;                    // "colsrc": 0 = match the detector, 
 static int gFrameCol = 5;                  // "frame": manual frame/accent colour, index into r8::BG_PALETTE
 
 enum Page : uint8_t { PG_MAIN, PG_MENU, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET };
-enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_COLORS, K_DIAG, K_FORGET, K_FINDDET };
+enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_PI };
 static Page page = PG_MAIN;
 static Kind cur = K_NONE;
+static PiView gPv;
 static bool rebuild = false;
 static uint32_t builtDetSeq = 0xFFFFFFFF;
 static uint32_t switchedMs = 0;
@@ -394,6 +395,11 @@ static void statusUpdate(Status& st, const View& v) {
   if (pair) { int s = pairingSecsLeft(); snprintf(pt, sizeof pt, "Pairing %d:%02d", s / 60, s % 60); pc = COL_PAIR; }
   else if (ph) { strcpy(pt, "Phone"); pc = COL_PHONE; }
   else { strcpy(pt, "No phone"); pc = COL_NOPHONE; }
+  char pm[12]; piMarkText(gPv, pm, sizeof pm, cur == K_ALERT);
+  if (!pair && pm[0]) {
+    strlcat(pt, " ", sizeof pt); strlcat(pt, pm, sizeof pt);
+    pc = gPv.link == 2 ? 0xFF3B30 : gPv.down ? 0xFFB000 : 0x8FB6FF;
+  }
   setColor(st.phone.l, pc);
   slotText(st.phone, pt, &lv_font_montserrat_16);
   fitText(st.txt.l, t, st.txt.w, st.txt.h, &lv_font_montserrat_16);
@@ -1303,6 +1309,12 @@ static void updateDiag(const View& v) {
     snprintf(it, sizeof it, "open 192.168.4.1 %s", dg::staIp);
     packItem(b, sizeof b, ls, it, w);
   }
+  { SpotState sp; spotSnapshot(sp);
+    if (sp.lastMs) {
+      snprintf(it, sizeof it, "%s %s%s", spotIsPi(sp) ? "Pi" : "Spotter", sp.ip[0] ? sp.ip : sp.fw, sp.down ? " (input down)" : "");
+      packItem(b, sizeof b, ls, it, w);
+    }
+  }
   setText(dInfo, b);
   tileValue(dWifi, dg::wifiOn ? "ON" : "OFF");
   int infoLines = 1;
@@ -1311,20 +1323,24 @@ static void updateDiag(const View& v) {
   const int by = H - 48 - 6;
   if (lv_obj_get_y(dLog) != ly) { lv_obj_set_pos(dLog, 6, ly); lv_obj_set_height(dLog, by - ly - 2); }
   const int maxShow = (by - ly - 2) / lv_font_montserrat_14.line_height;
-  // newest entries last, each cut to the width
-  static char lg[1400];
-  static char lines[8][104];
+  // Newest entries last, each cut to the width. Backfill one bounded buffer
+  // instead of reserving a second array: the no-PSRAM CYD needs the static DRAM.
+  static char lg[8 * 100 + 1];
+  char* start = lg + sizeof lg - 1;
+  *start = '\0';
   int nd = 0;
   for (int i = dg::lineCount() - 1; i >= 0 && nd < maxShow && nd < 8; i--) {
     char l[100];
     if (!dg::line(i, l, sizeof l, true)) continue;
     for (int k2 = (int)strlen(l); k2 > 0 && textW(l, &lv_font_montserrat_14) > w; ) l[--k2] = 0;
-    strlcpy(lines[nd++], l, sizeof lines[0]);
+    const size_t n = strlen(l);
+    if (n + 1 > (size_t)(start - lg)) break;
+    *--start = '\n';
+    start -= n;
+    memcpy(start, l, n);
+    ++nd;
   }
-  int k = 0;
-  for (int i = nd - 1; i >= 0 && k < (int)sizeof lg - 110; i--) k += snprintf(lg + k, sizeof lg - k, "%s\n", lines[i]);
-  lg[k] = 0;
-  setText(dLog, lg);
+  setText(dLog, start);
 }
 
 // ------------------------------------------------------------------ touch calibration (Menu > Calibrate touch)
@@ -1460,14 +1476,44 @@ static void runCalibration() {
   rebuild = true;
 }
 
+// Optional Pi alert screen. Radar alerts continue to use the normal alert renderer.
+static struct PiPanel { Status status; Slot word, tag, approach; lv_obj_t* seg[8]; } gPiPanel;
+static void piPressMute(intptr_t) { piMute(gPv); }
+static void piPressLock(intptr_t) { piLockOut(gPv); }
+static void buildPi(lv_obj_t* scr, const r8::DetSettings& d) {
+  gPiPanel = PiPanel();
+  gPiPanel.status = statusMake(scr, W);
+  gPiPanel.word = slot(scr, 8, 30, W-16, 51, COL_TEXT);
+  gPiPanel.tag = slot(scr, 8, 83, W-16, 37, 0xFFB000);
+  gPiPanel.approach = slot(scr, 8, 122, W-16, 22, COL_GREY);
+  const int gap = 5, sw = (W-16-7*gap)/8;
+  for (int i=0; i<8; i++) gPiPanel.seg[i] = box(scr, 8+i*(sw+gap), 150, sw, 22, COL_UNLIT, 3);
+  const uint32_t acc = accentRGB(d);
+  Tile m = tile(scr, 8, 184, 148, 48, "MUTE", acc, &cyd_b24, false);
+  Tile n = tile(scr, 164, 184, 148, 48, "NOT POLICE", acc, &cyd_b24, false);
+  onTap(m.btn, "Mute Pi", piPressMute);
+  onTap(n.btn, "Mark Pi alert", piPressLock);
+  onTap(scr, "Mute Pi screen", piPressMute);
+}
+static void updatePi(const View& v) {
+  statusUpdate(gPiPanel.status, v);
+  const uint32_t c = gPv.kind == 'C' ? 0xB066FF : 0x2F7BFF;
+  setColor(gPiPanel.word.l, c);
+  slotText(gPiPanel.word, piKindWord(gPv.kind), &cyd_b28);
+  slotText(gPiPanel.tag, gPv.tag, &cyd_b28);
+  slotText(gPiPanel.approach, gPv.appr ? "APPROACHING" : "", &lv_font_montserrat_16);
+  for (int i=0; i<8; i++) setBg(gPiPanel.seg[i], i < gPv.str ? c : COL_UNLIT);
+}
+
 // ------------------------------------------------------------------ screen switching
 static void build(Kind k, const Snap& s) {
-  cy::setRotation((k == K_IDLE || k == K_ALERT) ? layoutRotation() : menuRotation());   // the menu is never mirrored
+  cy::setRotation((k == K_IDLE || k == K_ALERT || k == K_PI) ? layoutRotation() : menuRotation());   // the menu is never mirrored
   lv_obj_t* old = lv_scr_act();
   lv_obj_t* scr = newScreen();
   switch (k) {
     case K_IDLE:   buildIdle(scr, s.det); break;
     case K_ALERT:  buildAlert(scr, s.det); break;
+    case K_PI:     buildPi(scr, s.det); break;
     case K_MENU:   buildMenu(scr, s.det); break;
     case K_COLORS: buildColors(scr, s.det); break;
     case K_DIAG:   buildDiag(scr, s.det); break;
@@ -1482,7 +1528,7 @@ static void build(Kind k, const Snap& s) {
   builtDetSeq = s.detSeq;
   switchedMs = millis();
   rebuild = false;
-  static const char* const nm[] = {"none", "idle", "alert", "menu", "colors", "diagnostics", "forget", "detector"};
+  static const char* const nm[] = {"none", "idle", "alert", "menu", "colors", "diagnostics", "forget", "detector", "pi alert"};
   if (cy::touchLog) Serial.printf("[ui] screen: %s (%dx%d)\n", nm[k], W, H);
 }
 
@@ -1536,6 +1582,12 @@ static void loop(const View& vIn) {
     lastWarnMs = 0;
   }
   const bool warn = v.mode == M_ALERT || v.mode == M_CAM;
+  static uint32_t lastPi = 0;
+  if (millis() - lastPi >= 250) { lastPi = millis(); gPv = piView(); }
+  const bool piAlert = gPv.on && !warn;
+  static char lastPiId[18] = "";
+  if (piAlert && strcmp(lastPiId, gPv.id)) { strlcpy(lastPiId, gPv.id, sizeof lastPiId); page = PG_MAIN; }
+  if (!gPv.on) lastPiId[0] = 0;
 #if MENU_CLOSE_ON_ALERT
   if (page != PG_MAIN && warn) { page = PG_MAIN; dlog("[ui] menu closed: alert"); }   // never hide a warning
 #endif
@@ -1546,12 +1598,13 @@ static void loop(const View& vIn) {
     case PG_DIAG:   want = K_DIAG; break;
     case PG_FORGET: want = K_FORGET; break;
     case PG_FINDDET: want = K_FINDDET; break;
-    default:        want = warn ? K_ALERT : K_IDLE;
+    default:        want = warn ? K_ALERT : piAlert ? K_PI : K_IDLE;
   }
   if (want != cur || rebuild || (s.detSeq != builtDetSeq && (want == K_IDLE || want == K_COLORS))) build(want, s);
   switch (cur) {
     case K_IDLE:   updateIdle(v, s); break;
     case K_ALERT:  updateAlert(v, s); break;
+    case K_PI:     updatePi(v); break;
     case K_MENU:   updateMenu(v); break;
     case K_COLORS: updateColors(s.det); break;
     case K_DIAG:   updateDiag(v); break;

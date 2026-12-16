@@ -10,6 +10,9 @@ template<class S> static strata::Data strataData(const View& v,const S& s) {
     d.heading=s.tel.hasHeading?strata::heading(s.tel.heading.c_str()):-1;
     d.gps=s.tel.gpsLocked;d.voltageValid=s.tel.hasVoltage;d.voltage=s.tel.voltage;
   }
+  const PiView pv=piView();
+  piMarkText(pv,d.pi,sizeof d.pi);
+  d.piColor=pv.link==2?0xFF3B30:pv.down?0xFFB000:0x8FB6FF;
   strata::clockText(d,time(nullptr),gStrataZone,gStrata12h);
   return d;
 }

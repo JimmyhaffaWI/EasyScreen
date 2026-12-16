@@ -48,5 +48,6 @@ static void nxUpdateIdle(const View& v,const Snap& s) {
   char b[48];snprintf(b,sizeof b,"%s%s%s",volt,heading[0]?" / ":"",heading);
   slotText(NX.voltage,b,&font_mont_b32);
   slotText(NX.bt,bt,&lv_font_montserrat_20);setColor(NX.bt.l,v.connected?green:amber);
-  slotText(NX.phone,nexus::phone(pairing,phone),&lv_font_montserrat_20);setColor(NX.phone.l,pairing?amber:phone?green:grey);
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);
+  slotText(NX.phone,!pairing && pm[0] ? pm : nexus::phone(pairing,phone),&lv_font_montserrat_20);setColor(NX.phone.l,!pairing && pm[0] ? (gPv.link == 2 ? 0xFF3B30 : gPv.down ? 0xFFB000 : 0x8FB6FF) : pairing?amber:phone?green:grey);
 }

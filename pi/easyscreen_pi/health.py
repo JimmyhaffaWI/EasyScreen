@@ -1,0 +1,50 @@
+"""Is every input of the Pi box working? A quiet Pi looks just like "no police around", so a broken or unplugged part
+must say so: on the phone page (Status), and on the display ("+PI ?" after Phone, from the W line).
+
+Each input is "ok", "down" (expected but not working) or "off" (not set up / optional and not there). Only "down"
+counts on the display. A GPS puck without a fix yet is "wait" (normal indoors, and for a minute after a cold start)."""
+import time
+
+SDR_STALE_S = 30          # rtl_power sweeps every few seconds: none for this long = not listening
+SPOTTER_STALE_S = 75      # the Spotter sends status every 30 s
+GPS_FIX_S = 10
+
+
+def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
+    """[{name, state, why}] for the display link, the Spotter, each SDR dongle, the GPS puck and the USB drive."""
+    now = time.time() if now is None else now
+    out = []
+
+    def add(name, state, why=""):
+        out.append({"name": name, "state": state, "why": why})
+
+    add("Display", "ok" if link and link.up else "down", "" if link and link.up else "not linked (Menu > Pair phone on the display)")
+    if cfg.spotter_port == "off":
+        add("Spotter", "off", "turned off in the settings")
+    elif reader is not None and reader.path and now - hub.sp_last < SPOTTER_STALE_S:
+        add("Spotter", "ok")
+    elif reader is not None and reader.path:
+        add("Spotter", "down", "on %s but quiet for %d s" % (reader.path, int(now - hub.sp_last)))
+    else:
+        add("Spotter", "down", "not found on USB")
+    if cfg.sdr_enabled == "off":
+        add("SDR", "off", "turned off in the settings")
+    else:
+        for name, st in sorted((sdrs.health(now) if hasattr(sdrs, "health") else {}).items()):
+            add(name, st["state"], st["why"])
+    if gps is None or cfg.gps_port == "off":
+        add("GPS", "off", "turned off in the settings")
+    elif not getattr(gps, "port", None):
+        add("GPS", "off" if cfg.gps_port in ("", "auto") else "down", "no puck plugged in" if cfg.gps_port in ("", "auto") else
+            "not found on %s" % cfg.gps_port)
+    elif gps.lat is not None and now - gps.t < GPS_FIX_S:
+        add("GPS", "ok")
+    else:
+        add("GPS", "wait", "puck on %s, no fix yet" % gps.port)
+    usb = bool(storage and storage.usb())
+    add("USB drive", "ok" if usb else "down", "" if usb else "not plugged in: nothing is logged (map, marks, learning)")
+    return out
+
+
+def down(items):
+    return [i["name"] for i in items if i["state"] == "down"]

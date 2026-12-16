@@ -13,6 +13,14 @@ Works with: Uniden R4, R4W, R8, R8W, R9, and R9W, and the Radenso DS1 (LilyGO T4
 
 Boards: **CYD 2.8"** (ESP32-2432S028R), and the **LilyGO T4-S3** (version 1.3.0, tested by one person so far).
 
+## Optional hardware add-ons
+
+EasyScreen remains a standalone radar display; neither add-on is required for detector alerts, themes, settings, or updates.
+
+- [Raspberry Pi add-on](pi/README.md): optional sensor hub, web configuration and display link.
+- [ESP32 Spotter](docs/SPOTTER.md): optional separate sensor board.
+- [Merge-test candidate notes](docs/MERGE_TEST.md): integrated source and validation steps, including experimental CrowPanel support.
+
 ## Theme preview
 
 ![LilyGO T4-S3 screens: idle, laser, K band, Ka multi-alert, locked-out X band, speed camera](docs/images/vortex-theme/contact-sheet.png)

@@ -1,10 +1,10 @@
-// board.h - EasyScreen on the ESP32-2432S028R "Cheap Yellow Display" (CYD), Vortex theme: the same hardware as src/boards/cyd
-// (2.8" ILI9341 320x240, XPT2046 touch) with the LVGL "Vortex" screens instead of the Classic TFT_eSPI ones.
+// board.h - EasyScreen on the ESP32-2432S028R "Cheap Yellow Display" (CYD), Uniden theme: the same hardware as src/boards/cyd
+// (2.8" ILI9341 320x240, XPT2046 touch) with the LVGL "Uniden" screens instead of the Classic TFT_eSPI ones.
 // Per-board constants and capabilities. The core reads these; see docs/BOARDS.md for what each one means.
 #pragma once
 #define BOARD_NAME "cyd_vortex"                 // env prefix and release file prefix: cyd_vortex-full-0x0.bin, cyd_vortex-update.bin.
                                                 // Also the Wi-Fi update folder (cyd_vortex/dist/), so a Vortex build never pulls the Classic image
-#define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Vortex theme"
+#define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Uniden theme"
 #define BOARD_SCREEN_W 320                      // landscape
 #define BOARD_SCREEN_H 240
 #define BOARD_PSRAM 0                           // no PSRAM: LVGL draws 28-line strips through a small partial buffer

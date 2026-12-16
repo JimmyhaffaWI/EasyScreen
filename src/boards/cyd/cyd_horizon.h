@@ -156,6 +156,7 @@ static void hzStatusCells(const View& v, const Snap& s, HzCell* c) {
   strlcpy(c[0].v, (v.connected || shot) ? (v.mode == M_NODATA ? "NO DATA" : "LINKED") : (v.linkOn ? "SEARCHING" : "LINK OFF"), sizeof c[0].v);
   if (!(v.connected || shot) || v.mode == M_NODATA) c[0].vc = warn;
   c[1] = hzCell("PHONE", "", A_NONE, 1, ok);
+  { char pm[12]; if (piMarkText(gPv, pm, sizeof pm)[0]) snprintf(c[1].t, sizeof c[1].t, "PHONE %s", pm); }   // "+PI": Pi box linked too
   if (pair) { int ps = pairingSecsLeft(); snprintf(c[1].v, sizeof c[1].v, "PAIR %d:%02d", ps / 60, ps % 60); }
   else if (gPhone > 0 || shot) strcpy(c[1].v, "LINKED"); else { strcpy(c[1].v, "NONE"); c[1].vc = off; }
   c[2] = hzCell("GPS", "", A_NONE, 1, ok);
@@ -206,6 +207,7 @@ static void horizonIdle(const View& v, const Snap& s) {
   if (pair) { int ps = pairingSecsLeft(); strcpy(ptop, "Pairing"); snprintf(pst, sizeof pst, "%d:%02d left", ps / 60, ps % 60); }
   else if (ph) { strcpy(ptop, "Linked"); strcpy(pst, "Relay"); }
   else { strcpy(ptop, "None"); strcpy(pst, "Off"); }
+  { char pm[12]; if (!pair && piMarkText(gPv, pm, sizeof pm)[0]) strlcpy(pst, pm, sizeof pst); }   // "+PI": the Pi box is linked too
   cut(pst, {nullptr, 1, 1}, HX(462) - HX(387) - 7);                 // stay inside the card (a full-screen compose doesn't clip)
   snprintf(key, sizeof key, "%s|%s", ptop, pst);
   if (chg(4, key)) hzRegion(HX(374), HY(86), HX(462) - HX(374), HY(171) - HY(86), [&] {
@@ -288,6 +290,7 @@ static void horizonAlert(const View& v, const Snap& s) {
     else if (lockedOut) strcpy(head, "LOCKED OUT");
     else if (muted) strlcpy(head, muteName(a.muteVal), sizeof head);
     if (n > 1) { char t[12]; snprintf(t, sizeof t, "   1/%d", n); strlcat(head, t, sizeof head); }
+    if (gPv.on) { char pm[16]; piMarkText(gPv, pm, sizeof pm, true); strlcat(head, "  ", sizeof head); strlcat(head, pm, sizeof head); }   // "+POLICE"
     bool isMuted = muteObserve(a, jam);
     if (gMutePend >= 0) { if ((gMutePend == 1) == isMuted || millis() - gMutePendMs > 8000) gMutePend = -1; else isMuted = gMutePend == 1; }
     strcpy(muteCmd, isMuted ? "BTreqMUTE:0" : "BTreqMUTE:1");

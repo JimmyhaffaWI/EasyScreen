@@ -24,8 +24,15 @@
 
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");   // Mozilla root certificates (in the framework)
 
+#ifndef UPDATE_BRANCH
+#ifdef EASYSCREEN_MERGE_TEST
+#define UPDATE_BRANCH "merge-test"
+#else
+#define UPDATE_BRANCH "main"
+#endif
+#endif
 #ifndef UPDATE_BASE
-#define UPDATE_BASE "https://raw.githubusercontent.com/JimmyhaffaWI/EasyScreen/main/" BOARD_NAME "/dist/"
+#define UPDATE_BASE "https://raw.githubusercontent.com/JimmyhaffaWI/EasyScreen/" UPDATE_BRANCH "/" BOARD_NAME "/dist/"
 #endif
 #ifndef UPDATE_MANIFEST
 #define UPDATE_MANIFEST "latest.json"
