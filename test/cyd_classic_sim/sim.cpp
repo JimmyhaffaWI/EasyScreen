@@ -53,7 +53,7 @@ int main() {
   setDet(r8::LD_SPEED_COMPASS);
   setTel("12.1&0&NE,62,193,C&0&12&D&D");
   settle(); dump("idle");
-#if CYD_MONOLITH || CYD_NEXUS
+#if CYD_NEXUS
   gShot = false; gPhone = 0; g.connected = false; settle(); dump("connecting");
   gShot = true; gPhone = 1; g.connected = true; g.telMs = simMs; settle();
 #endif
@@ -79,7 +79,7 @@ int main() {
   ui::page = ui::PG_INFO; ui::resetKeys(); settle(); dump("info-menu"); ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
   gInfo = IB_SPEED; ui::gInfoMatch = true; ui::resetKeys();
 #endif
-#if !CYD_REDLINE && !CYD_SCOPE && !CYD_HORIZON && !CYD_MONOLITH
+#if !CYD_REDLINE && !CYD_SCOPE && !CYD_HORIZON
   // car-brand logos in the Info Box (stored compressed in brands.h, unpacked when shown)
   g.alerts = r8::AlertSnapshot(); ui::gInfoMatch = false;
   gInfo = IB_N + 2; ui::resetKeys(); settle(); dump("brand-2");
