@@ -52,7 +52,7 @@ int main() {
   setDet(r8::LD_SPEED_COMPASS);
   setTel("12.1&0&NE,62,193,C&0&12&D&D");
   settle(); dump("idle");
-#if CYD_MONOLITH
+#if CYD_MONOLITH || CYD_NEXUS
   gShot = false; gPhone = 0; g.connected = false; settle(); dump("connecting");
   gShot = true; gPhone = 1; g.connected = true; g.telMs = simMs; settle();
 #endif

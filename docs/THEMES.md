@@ -212,3 +212,25 @@ own update manifest (`cyd_monolith/dist/latest.json` or
 the PlatformIO libraries: `test/cyd_classic_sim/build.sh monolith` and
 `test/t4s3_ui_sim/build.sh /tmp/monolith monolith land` (or `port`).
 CrowPanel is not yet supported on main; this does not change board drivers.
+
+## Nexus (CYD and T4-S3)
+
+Nexus is a brand-free violet cockpit dashboard with a circular metric,
+voltage card, and independent Bluetooth and phone connection indicators.
+The radar data state is distinct from Bluetooth connectivity. Existing
+detector display preferences, menu pages, alert controls and diagnostics
+remain available. The four directional indicators only display the
+direction reported by the connected device. No additional sensing or
+classification is introduced. Standalone Pi Box and separate external laser
+hardware panels are not enabled on these main-branch boards.
+
+| Board | Production and demo envs | Theme source |
+|---|---|---|
+| CYD (320 x 240) | `cyd_nexus`, `cyd_nexus_demo` | `src/boards/cyd/cyd_nexus.h` |
+| T4-S3 (600 x 450 / 450 x 600) | `t4s3_nexus`, `t4s3_nexus_demo` | `src/boards/t4s3/t4s3_nexus.h` |
+
+Nexus has its own firmware/update manifest:
+`cyd_nexus/dist/latest.json` and `t4s3/dist/latest-nexus.json`.
+The gallery is rendered by the existing host simulators using the native UI:
+`test/cyd_classic_sim/build.sh nexus` and
+`test/t4s3_ui_sim/build.sh /tmp/nexus nexus land` (or `port`).

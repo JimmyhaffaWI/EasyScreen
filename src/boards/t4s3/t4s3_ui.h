@@ -28,6 +28,12 @@
 #ifndef THEME_HORIZON
 #define THEME_HORIZON 0      // 1 = the Horizon look (ambient dashboard: sky, hills, road): t4s3_horizon.h
 #endif
+#ifndef THEME_NEXUS
+#define THEME_NEXUS 0
+#endif
+#if THEME_NEXUS
+#include "../nexus_layout.h"
+#endif
 #ifndef THEME_MONOLITH
 #define THEME_MONOLITH 0
 #endif
@@ -74,7 +80,7 @@ static lv_color_t C(uint32_t rgb) { return lv_color_hex(rgb); }
 static uint32_t dim(uint32_t c, int pct) {
   return (((c >> 16 & 255) * pct / 100) << 16) | (((c >> 8 & 255) * pct / 100) << 8) | ((c & 255) * pct / 100);
 }
-static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE = THEME_MONOLITH ? 0x141414 : 0x1C1C1C, COL_TEXT = THEME_MONOLITH ? 0xF4EFE3 : 0xFFFFFF;
+static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE = THEME_NEXUS ? 0x15151C : THEME_MONOLITH ? 0x141414 : 0x1C1C1C, COL_TEXT = (THEME_MONOLITH || THEME_NEXUS) ? 0xF4EFE3 : 0xFFFFFF;
 
 static uint32_t segRGB(int i) {           // signal bar segment i (0..7), like the detector: green, yellow, orange, red
   if (!gColSrc && gV1Active) return 0xFF2A1E;      // a Valentine 1's bar graph is red
@@ -100,7 +106,9 @@ static void thLoad();                     // the look's own settings from prefer
 #endif
 static uint32_t accentRGB(const r8::DetSettings& d) {
   const uint32_t c = v1Look() ? V1_RED : r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7];
-#if THEME_MONOLITH
+#if THEME_NEXUS
+  return gColSrc ? c : 0xA855F7;
+#elif THEME_MONOLITH
   return gColSrc ? c : 0xFFAC19;
 #elif THEME_GFX
   return thAccent(c);
@@ -348,7 +356,7 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
   lv_obj_set_style_bg_color(t.btn, C(dim(accent, 45)), LV_STATE_PRESSED);
   lv_obj_set_style_border_color(t.btn, C(dim(accent, 70)), 0);
   lv_obj_set_style_border_width(t.btn, border, 0);
-  lv_obj_set_style_radius(t.btn, THEME_MONOLITH ? 8 : 16, 0);
+  lv_obj_set_style_radius(t.btn, (THEME_MONOLITH || THEME_NEXUS) ? 8 : 16, 0);
   lv_obj_set_style_shadow_width(t.btn, 0, 0);
   lv_obj_set_style_pad_all(t.btn, pad, 0);
   lv_obj_set_style_pad_row(t.btn, TILE_GAP, 0);
@@ -671,6 +679,18 @@ static void drawArrow(char dir, uint32_t col) {
   if (!A.canvas || (dir == A.lastArrow && col == A.lastArrowCol)) return;
   A.lastArrow = dir; A.lastArrowCol = col;
   lv_canvas_fill_bg(A.canvas, lv_color_black(), LV_OPA_COVER);
+#if THEME_NEXUS
+  {
+  lv_draw_rect_dsc_t r; lv_draw_rect_dsc_init(&r); r.bg_opa=LV_OPA_COVER;
+  for(int i=0;i<4;i++){
+    const auto a=nexus::arrow({0,0,A.aw,A.ah},i);r.bg_color=C(nexus::active(dir,i)?col:0x4A4A4E);
+    lv_point_t p[3]={{(lv_coord_t)a.a.x,(lv_coord_t)a.a.y},{(lv_coord_t)a.b.x,(lv_coord_t)a.b.y},{(lv_coord_t)a.c.x,(lv_coord_t)a.c.y}};
+    lv_canvas_draw_polygon(A.canvas,p,3,&r);lv_canvas_draw_rect(A.canvas,a.tail.x,a.tail.y,a.tail.w,a.tail.h,&r);
+  }
+  r.bg_color=C(0xF4EFE3);r.radius=LV_RADIUS_CIRCLE;lv_canvas_draw_rect(A.canvas,A.aw/2-4,A.ah/2-4,8,8,&r);
+  return;
+  }
+#endif
   if (dir != 'F' && dir != 'R' && dir != 'S') return;
   lv_draw_rect_dsc_t r;
   lv_draw_rect_dsc_init(&r);
@@ -864,7 +884,7 @@ static void buildAlert(lv_obj_t* scr, const r8::DetSettings& d) {
     A.freq = slot(scr, 12, 0, W - 24, 80, 0xFFB000);
     barX = 12; barW = W - 24; barH = 40;
   } else {
-    A.aw = 160; A.ah = 170;
+    A.aw = THEME_NEXUS ? 180 : 160; A.ah = THEME_NEXUS ? 180 : 170;
     const int cx = A.ax + A.aw + 14, cw = W - cx - 12;
     A.colX = cx; A.colW = cw;
     A.band = slot(scr, cx, 0, cw, 60, COL_TEXT);
@@ -1720,6 +1740,8 @@ static const char* const LOOK_NAME = "Scope";
 static const char* const LOOK_NAME = "Redline";
 #elif THEME_VALENTINE
 static const char* const LOOK_NAME = "Valentine One";
+#elif THEME_NEXUS
+static const char* const LOOK_NAME = "Nexus";
 #elif THEME_MONOLITH
 static const char* const LOOK_NAME = "Monolith";
 #elif THEME_HORIZON
@@ -1980,6 +2002,9 @@ static void upRunShow(const upd::Status& us) {
 #endif
 #endif
 
+#if THEME_NEXUS
+#include "t4s3_nexus.h"
+#endif
 #if THEME_MONOLITH
 #include "t4s3_monolith.h"
 #endif
@@ -1997,7 +2022,9 @@ static void build(Kind k, const Snap& s) {
     case K_ALERT:  thBuildAlert(scr, s.det); break;
 #else
     case K_IDLE:
-#if THEME_MONOLITH
+#if THEME_NEXUS
+      nxBuildIdle(scr, s.det);
+#elif THEME_MONOLITH
       mnBuildIdle(scr, s.det);
 #else
       buildIdle(scr, s.det);
@@ -2163,7 +2190,9 @@ static void loop(const View& vIn) {
     case K_ALERT:  thUpdateAlert(v, s); break;
 #else
     case K_IDLE:
-#if THEME_MONOLITH
+#if THEME_NEXUS
+      nxUpdateIdle(v, s);
+#elif THEME_MONOLITH
       mnUpdateIdle(v, s);
 #else
       updateIdle(v, s);

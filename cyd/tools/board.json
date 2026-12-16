@@ -175,6 +175,13 @@
      "Settings menu (host render)"
     ]
    ]
+  },
+  {
+   "name": "Nexus",
+   "by": "Jimmyhaffa",
+   "desc": "Brand-free violet cockpit layout, circular speed readout, independent Bluetooth and phone status, and geometric detector-reported direction indicators.",
+   "real": "cyd_nexus/dist/cyd_nexus-full-0x0.bin",
+   "demo": "cyd_nexus/dist/cyd_nexus_demo-full-0x0.bin"
   }
  ]
 }
