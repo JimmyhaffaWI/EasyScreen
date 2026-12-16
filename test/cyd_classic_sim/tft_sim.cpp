@@ -149,7 +149,9 @@ void TFT_eSPI::fillRoundRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t
   fillCircleHelper(x + r, y + r, r, 2, w - r - r - 1, c);
 }
 void TFT_eSPI::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* d) {
-  for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) { uint16_t v = d[j * w + i]; if (swap) v = (uint16_t)((v >> 8) | (v << 8)); drawPixel(x + i, y + j, v); }
+  for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) { uint16_t v = d[j * w + i]; if (!swap) v = (uint16_t)((v >> 8) | (v << 8)); drawPixel(x + i, y + j, v); }
+  // On the panel, setSwapBytes(true) is what makes a plain uint16_t RGB565 array show its own colours (the SPI bus sends the
+  // high byte first), so here "swap" means "the values are already right"; without it the bytes arrive swapped.
 }
 
 // ---- text
