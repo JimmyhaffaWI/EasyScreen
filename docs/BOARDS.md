@@ -15,7 +15,7 @@ test/host_test.cpp              host-side tests of the core
 tools/release_images.py         post-build step: <env>-full-0x0.bin (merged) and <env>-update.bin (app only)
 ```
 
-A board can have more than one theme. The CYD does: `src/boards/cyd/` holds the Vortex-look TFT screens (`cyd_ui.h`, envs `cyd`)
+A board can have more than one theme. The CYD does: `src/boards/cyd/` holds the Uniden-look TFT screens (`cyd_ui.h`, envs `cyd`)
 and the Classic screens (`cyd_classic.h`, built with `-DCYD_CLASSIC=1`, envs `cyd_classic`); `src/boards/cyd_vortex/` is the same Vortex
 look in LVGL (envs `cyd_vortex`, not in the installer). They share `src/core/` and the display and touch pins in `[board_cyd]`; see
 [THEMES.md](THEMES.md#cyd-themes).

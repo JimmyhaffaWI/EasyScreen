@@ -1,0 +1,220 @@
+"""easyscreen-pi [run|pair|sdr|spotter|freqs|forget-rides] [--config /etc/easyscreen-pi.conf]
+
+  run           the service: Spotter + SDR -> display (what systemd starts)
+  pair          pair with the display once (display: Menu > Pair phone)
+  sdr           show the SDR bands live, to check the antenna and tune threshold_db
+  spotter       show the Spotter's own lines live
+  freqs         show the local public-safety channels for the [area] settings
+  freqs download [ST ...]   build channel files from the FCC's database here (needs internet: at home)
+  forget-rides  forget the devices learned as riding along in your car
+  web-password  set the phone page's password
+  Stop the service first for pair, sdr and spotter (sudo systemctl stop easyscreen-pi): only one program can use the
+  Spotter's port, the SDR or pairing at a time.
+"""
+import argparse, asyncio, json, logging, os, sys, time
+
+from . import VERSION, freqs as fq, health, netinfo, sdr as sdrmod, web
+from .persist import Persist
+from .config import Config
+from .hub import Hub
+from .radio import Area, SdrManager, plan
+from .spotter import SpotterReader, find_port
+
+
+def ride_path(cfg):
+    d = cfg.data_dir()
+    return os.path.join(d, "rides.json") if d else None
+
+
+async def cmd_run(cfg, conf_path):
+    from .control import App
+    from .display import DisplayLink
+    from .gps import Gps
+    loop = asyncio.get_running_loop()
+    persist = Persist()
+    cfg.persist = persist
+    hub = Hub(cfg.label, ride_path=ride_path(cfg))
+    hub.persist = persist
+    hub.load_community(cfg.community_path)
+    link = DisplayLink(cfg, hub.snapshot, on_notify=hub.display_notify)
+    hub.send = link.send
+    # The Spotter is read in its own thread; its lines are handled on this loop, like everything else.
+    reader = SpotterReader(cfg.spotter_port, cfg.heartbeat_s,
+                           on_line=lambda l: loop.call_soon_threadsafe(hub.spotter_line, l),
+                           on_state=lambda up: None if up else loop.call_soon_threadsafe(hub.spotter_gone))
+    reader.start()
+    area, sdrs = Area(cfg), SdrManager(cfg, hub.sdr_event)
+    sdrs.apply(area.manual())
+
+    def on_fix(lat, lon, mps):                     # on the event loop
+        hub.speed(mps, "gps")
+        if area.at(lat, lon):
+            sdrs.apply(area.chans)
+    gps = Gps(lambda lat, lon, mps: loop.call_soon_threadsafe(on_fix, lat, lon, mps), cfg.gps_port, lambda: reader.path)
+    gps.start()
+    hub.position = lambda: (gps.lat, gps.lon) if gps.lat is not None and time.time() - gps.t < 10 else None
+
+    # The USB flash drive: the drive log (map + learning), the offline map and the places live there.
+    from .eventlog import EventLog
+    from .storage import Storage
+    storage = Storage()
+
+    def open_storage():
+        d = storage.find()
+        if storage.usb() and hub.events is None:
+            try:
+                hub.events = EventLog(os.path.join(d, "drives.db"))
+                logging.info("drive log on the USB drive (%s)", d)
+            except Exception as e:
+                logging.warning("drive log not opened: %s", e)
+        if storage.usb() and not hub.places and cfg.area_state:
+            try:
+                with open(os.path.join(d, "places-%s.json" % cfg.area_state)) as f:
+                    hub.places = json.load(f)["places"]
+            except (OSError, ValueError, KeyError):
+                pass
+        if not storage.usb() and hub.events is not None:          # pulled out
+            try:
+                hub.events.close()
+            except Exception:
+                pass
+            hub.events = None
+    await loop.run_in_executor(None, open_storage)
+
+    async def ticker():
+        n = 0
+        while True:
+            await asyncio.sleep(5)
+            hub.tick()
+            n += 1
+            if n % 3 == 1:                         # every 15 s: the Pi's network, for the display (its page address)
+                net = await loop.run_in_executor(None, netinfo.current)
+                hub.set_net(net["ip"], net["ssid"])
+            if n >= 6 and n % 3 == 0:              # every 15 s after the first 30: is every input working? ("+PI ?")
+                try:
+                    hub.set_health(health.down(health.check(hub, None, reader, sdrs, gps, storage, cfg)[1:]))
+                except Exception as e:
+                    logging.debug("health: %s", e)
+            if n % 6 == 0:                         # every 30 s: a USB drive plugged in or pulled out
+                await loop.run_in_executor(None, open_storage)
+            if n == 12:                            # a minute up: this version works (guard.sh stops watching)
+                try:
+                    os.remove("/run/easyscreen-pi.starts")
+                except OSError:
+                    pass
+                if os.path.exists("/opt/easyscreen-pi/.updated"):
+                    await loop.run_in_executor(None, persist.remove, "/opt/easyscreen-pi/.updated")
+
+    if cfg.web_port:
+        try:
+            web.serve(App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, storage=storage), cfg.web_port)
+        except OSError as e:
+            logging.warning("phone page not started (port %d: %s)", cfg.web_port, e)
+    logging.info("EasyScreen Pi box %s: %s", VERSION, ", ".join("%s: %d bands" % (p[0], len(p[5])) for p in plan(cfg, area.chans)) or "no SDR bands")
+    await asyncio.gather(link.run(), ticker())
+
+
+async def cmd_sdr(cfg):
+    area = Area(cfg)
+    chans = area.manual()
+    lines = {}
+
+    def on_event(d, ev):
+        pass
+    mgr = SdrManager(cfg, on_event)
+
+    def show():
+        parts = []
+        for d in mgr.detectors():
+            if d.n <= d.WARMUP:
+                parts.append("%s: learning %d/%d" % (d.b.name, d.n, d.WARMUP))
+                continue
+            l = d.last
+            parts.append("%s: %+5.1f dB%s (neighbour %+.1f, floor %+.1f)" % (d.b.name, l["peak"], " ACTIVE" if d.active else "",
+                                                                             l["neigh"], l["floor_rise"]))
+        print(time.strftime("%H:%M:%S"), " | ".join(parts), flush=True)
+    print("Watching (levels are dB above each band's usual level; ~15 s to learn it). Ctrl-C to stop.")
+    for p in plan(cfg, chans):
+        print("  %s: %s" % (p[0], ", ".join(b.name for b in p[5])))
+    mgr.apply(chans)
+    while True:
+        await asyncio.sleep(1)
+        show()
+
+
+def cmd_freqs(cfg, args):
+    if args and args[0] == "download":
+        import tempfile, urllib.request
+        url = "https://data.fcc.gov/download/pub/uls/complete/l_LMpriv.zip"
+        states = set(a.upper() for a in args[1:]) or ({cfg.area_state} if cfg.area_state else None)
+        tmp = os.path.join(tempfile.gettempdir(), "l_LMpriv.zip")
+        print("Downloading the FCC's land-mobile license file (several hundred MB)...")
+        urllib.request.urlretrieve(url, tmp)
+        fq.build(tmp, cfg.freqs_dir, states)
+        os.remove(tmp)
+        return
+    area = Area(cfg)
+    chans = area.manual()
+    if not cfg.area_state:
+        print("No [area] state set in %s." % "/etc/easyscreen-pi.conf")
+    print("Local channels: %s" % fq.summary(chans))
+    for p in plan(cfg, chans):
+        print("  %s %.3f-%.3f MHz: %s" % (p[0], p[2] / 1e6, p[3] / 1e6, ", ".join("%s (%d ch)" % (b.name, len(b.channels)) if b.channels else b.name for b in p[5])))
+
+
+def cmd_spotter(cfg):
+    print("Spotter port:", find_port(cfg.spotter_port) or "none found")
+    SpotterReader(cfg.spotter_port, 0, on_line=lambda l: print(l, flush=True)).start()   # no heartbeat: watch only
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="easyscreen-pi", description="EasyScreen Pi box " + VERSION)
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "pair", "sdr", "spotter", "freqs", "forget-rides", "web-password"])
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--config", default="/etc/easyscreen-pi.conf")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(levelname)s %(name)s: %(message)s",
+                        stream=sys.stdout)
+    logging.getLogger("bleak").setLevel(logging.WARNING)
+    cfg = Config(a.config)
+    try:
+        if a.command == "run":
+            asyncio.run(cmd_run(cfg, a.config))
+        elif a.command == "pair":
+            from .display import pair
+            ok = asyncio.run(pair(cfg, Hub(cfg.label).hello_line()))
+            sys.exit(0 if ok else 1)
+        elif a.command == "sdr":
+            asyncio.run(cmd_sdr(cfg))
+        elif a.command == "freqs":
+            cmd_freqs(cfg, a.args)
+        elif a.command == "web-password":
+            import getpass
+            p1 = getpass.getpass("New phone page password: ")
+            if len(p1) < 6 or p1 != getpass.getpass("Again: "):
+                sys.exit("Not set: 6 or more characters, the same twice.")
+            try:
+                text = open(a.config).read()
+            except OSError:
+                text = ""
+            Persist().write(a.config, web.ini_set(text, "web", "password", web.hash_password(p1)))
+            print("Set. Restart the service to use it: sudo systemctl restart easyscreen-pi")
+        elif a.command == "forget-rides":
+            h = Hub(ride_path=ride_path(cfg))
+            h.persist = Persist()
+            h.ride_clear()
+            print("Forgot the devices learned as riding along.")
+        else:
+            cmd_spotter(cfg)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

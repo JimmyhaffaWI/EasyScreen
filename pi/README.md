@@ -1,0 +1,243 @@
+# EasyScreen Spotter + Pi box (test)
+
+An optional add-on kit for EasyScreen. It listens for police cars' own electronics and radios and shows what it hears
+on your display.
+
+```
+Spotter (ESP32) ── USB ──> Raspberry Pi + RTL-SDR (+ GPS puck) ── Bluetooth ──> EasyScreen display <── Bluetooth ── Detector
+```
+
+- **The Spotter** (an ESP32, `src/spotter/`, [docs/SPOTTER.md](../docs/SPOTTER.md)) listens to Bluetooth and Wi-Fi
+  for police and fleet gear. It only talks to the Pi, over USB.
+- **The Pi** does the thinking. It listens with the RTL-SDR, decides what matters, and sends the display what to
+  show. The display only shows it.
+- **The display stays in charge.** If the Pi is off, still starting up or broken, the detector and your phone keep
+  working.
+
+## What the Pi decides
+
+| On the display | Means | Alert? |
+|---|---|---|
+| **Police** "Likely police vehicle" (the name lists the parts, e.g. `Ka/laser+router`) | Different kinds of evidence first heard together, within 60 s: a fleet router, police Bluetooth / Wi-Fi gear (body cams, in-car video, gear you approved), a Band 14 burst, a radio keying up, **your detector's own alert** (Ka or laser count like police gear; K is weaker; photo radar doesn't count) | yes: 75 with police gear, a police radio or a Ka / laser alert among two kinds; 85 with three or more; +5 and "approaching" while it's getting stronger fast |
+| **Police** "Possible police vehicle" | Two kinds, neither of them police gear or a police radio (a fleet router + a Band 14 burst, say: an ambulance looks like that too) | no (60) |
+| Spotter hits (Police, Road cam, Fleet, Camera) | From the Spotter's signatures (SignalSweep) | its rules: one identifying signal (best ≥ 70) |
+| **Police** "Local police radio TX" | A radio keyed up on a channel licensed to a police / sheriff name near you | no (60) |
+| **Pub safety** "Local public-safety radio TX" | The same for county / state / fire / EMS licences (shared systems like DaneCom or WISCOM are licensed this way). Not shown on its own (45); counts towards combinations | no |
+| **Band 14** | An LTE device on FirstNet's band is transmitting nearby. Ordinary AT&T phones use it too | no (50) |
+
+**Rides along.** Your phone, a passenger's phone, the car's Wi-Fi, or your own AT&T phone on Band 14 can match a
+rule and stay with you all drive.
+- **What counts:** a hit heard without a break (no gap over 30 s) for about 3 km (1.9 mi) of driving, with an in-car
+  signal: -62 dBm or stronger, or +25 dB on the SDR.
+- **What happens:** it's hidden and remembered (up to 16 addresses) for the next drive too.
+- **Distance** comes from the detector's speed, which the display sends the Pi every second, or from the GPS puck
+  when it has a fix.
+- **Alerts never ride.** A squad car following you stays visible.
+- `sudo easyscreen-pi forget-rides` clears the list.
+
+## The map, your marks, and learning
+
+Everything the Pi decides goes into a drive log on the **USB flash drive** (FAT32, exFAT or ext4; any size, plug it
+into the Pi). The log records:
+- your detector's alerts (passed on by the display)
+- the Pi's hits and combinations
+- your marks
+- strong devices no rule knows
+
+With a GPS puck, each entry has its place; without one, its time. **Without the USB drive nothing is logged:** the
+Pi still decides and alerts, but the Map, Learn tab and marks need the drive.
+
+**Map tab (phone page).** One drive at a time, or all of them:
+- **Blue:** detector alerts. **Orange:** Pi alerts. **Yellow:** Pi hints. **Green / grey:** your "police" / "not
+  police" marks.
+- **Police stations and mapped plate readers** from OpenStreetMap.
+- **Filled marker:** your detector and the Pi agreed, within 30 s and 500 m. **Hollow:** only one of them saw it.
+- **The stats line** gives the same counts: detector alerts the Pi also saw, Pi alerts your detector also saw.
+- **Downloads:** CSV (spreadsheet) and GPX (Google Earth and other map apps).
+
+**Offline map.** Update tab › "Build the offline map", once, at home on Wi-Fi. It cuts your state out of Protomaps'
+OpenStreetMap world map (vector tiles, to zoom 14, a few hundred MB onto the USB drive), and saves the state's police
+stations and plate readers from OpenStreetMap. The phone draws it with Leaflet + protomaps-leaflet, served by the Pi, so
+the map works with no signal. Until it's built, the Map tab uses OpenStreetMap's online map through the phone.
+
+**Your marks.** On the Status tab, tap **Police here** or **Not police** right after passing something. The Pi counts
+every feature of what was around in the two minutes before (makers, Bluetooth company + name pattern, Wi-Fi name
+pattern, each device itself):
+- **Learn tab, "Looks like police gear":** features seen at 2+ police marks and no "not police" ones. Approve one
+  and the Pi reports devices with it (score 65), and they count as police gear in combinations.
+- **Learn tab, "Looks like not police":** the reverse (the same city bus twice, say). A single device marked "not
+  police" twice is ignored by itself; patterns wait for your OK.
+
+**Police stations** (needs a GPS fix and the places file): a hit first heard within 200 m of one still shows, but
+never alerts and doesn't count in combinations (squads parked at the station).
+
+**Behaviour:** a hit whose signal rose 6 dB+ in the last 20 s is approaching (+5 to a combination). One whose signal
+peaked and has dropped 8 dB+ while you drove 250 m+ is marked "passed it" on the Status tab (often a parked car).
+
+## Is it working, and how right has it been?
+
+**Status tab, "Is everything working?"** Each input in one line: the display link, the Spotter, each SDR dongle,
+the GPS puck and the USB drive. *Working*, *not working* (with why: unplugged, no sweeps for 30 s, quiet), *waiting*
+(starting, no GPS fix yet) or *not used*. A quiet Pi looks just like "no police around", so anything not working is
+also sent to the display: `+PI ?` in amber after Phone, and the names in Menu › Diagnostics.
+
+**Accuracy tab.** Worked out from your Police here / Not police marks (all drives, or one):
+- **Your police marks:** how many the Pi alerted on, how many your detector alerted on, how many only the Pi caught,
+  and how many neither did.
+- **By rule and combination:** alerts and hints, how many were marked police / not police / not at all, and
+  **Right**: of the marked ones, the share that were police. A hit counts for the mark that covers it (the 2 minutes
+  before it, the nearest if two do). Unmarked hits count neither way, so mark generously.
+- **By program version:** the same per Pi version (logged since 0.3.3), to see whether an update helped.
+
+## Share what it learned (helps everyone)
+
+Learn tab › **Share what it learned** › *Show what would be shared*: a list of the patterns your marks taught the Pi
+(makers, Bluetooth company + name patterns, Wi-Fi name patterns, service UUIDs) with their police / not-police counts,
+plus the Accuracy numbers. Untick anything you'd rather keep, then **Email it** (to the address in Settings › Share
+email) or **Download the file** and send it yourself.
+
+**Never in the file:** device addresses (single devices), places, times (only the month), your Wi-Fi, the box name,
+or anyone's own device name ("Jim's iPhone"). A name pattern goes only when it was seen at two marks or more. A random
+name for the box (made once) lets the person collecting the files count each box once.
+
+**The community list.** Whoever collects the files runs `python3 tools/merge_learned.py <folder>` (saved emails or
+files). A pattern goes on the list only when at least 3 different boxes called it police gear and few called it not
+police. The list (`pi/community/learned.json`) comes to every Pi with its **Radio channels** update; it counts like
+gear you approved yourself (shown as "Community"), and anything you ignore on your own Learn tab stays ignored.
+
+## Your phone: settings and updates
+
+The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it from your phone:
+
+1. **Turn on the hotspot and start the car.** The Pi joins within about a minute of booting.
+2. **Open http://easyscreen-pi.local** on the phone. If it doesn't open, the display's Menu › Diagnostics shows the
+   address under "Pi page".
+3. **Log in with the Pi password** from the installer page. `sudo easyscreen-pi web-password` sets a new one.
+
+| Tab | What's there |
+|---|---|
+| Status | Display link, Spotter, SDR(s), area, GPS, speed source, network, SD card protection, and the hits the display is showing |
+| Settings | Box name, state and counties, GPS, dongles, SDR gain and threshold, and test or stable updates. Saved through the read-only card, then the service restarts |
+| Update | **Check for updates** compares with GitHub; **Install** updates only when you tap it |
+| Wi-Fi | Saved networks; add another (kept through the read-only card) |
+| Tools | Restart, forget devices riding in your car, pair with the display again, protect or unprotect the SD card, restart the Pi, the log (copy it to send) |
+
+**What an update does:**
+- **Pi program:** every file is downloaded and checked against its GitHub hash.
+- **Safety:** the new version must load before it replaces the running one, and the old one is kept. If the new one
+  fails to start 4 times in a row, or an update stopped halfway, `guard.sh` puts the old one back.
+- **Radio channels:** your state's file.
+- **Spotter firmware:** flashed over its USB cable with esptool, which erases it first, like the installer page.
+- **The read-only card:** stays protected. Each save unlocks its read-only lower layer (`/media/root-ro`) only for the
+  moment of the write (`persist.py`).
+
+## Local radio channels (any US area)
+
+**Where they come from.** The Pi watches the frequencies police and public-safety radios *transmit* on near you, from
+the FCC's license database (ULS, public domain). A GitHub Action (`.github/workflows/pi-freqs.yml`) rebuilds one file
+per state each month into `pi/freqs/` (`easyscreen_pi/freqs.py`):
+- active public-safety licences
+- mobile frequencies
+- 800 MHz repeaters minus 45 MHz
+- 700 MHz repeaters plus 30 MHz
+
+**Picking your area.** Set `state` and `counties` in `[area]` (the installer page does this). With a USB GPS puck
+plugged in (`gps = auto`), the Pi instead uses the channels within 40 km of where you are, and re-picks every 10 km.
+
+**Which dongle listens to what:**
+- **700/800 MHz:** the first RTL-SDR, together with Band 14.
+- **VHF/UHF** (most county and sheriff systems, like Dane County's DaneCom): needs a second RTL-SDR
+  (`[sdr] dongles = 2`). It watches whichever of VHF or UHF has more police channels in your area.
+
+**Commands:**
+- `sudo easyscreen-pi freqs` shows what your settings pick.
+- `sudo easyscreen-pi freqs download WI` builds a state's file on the Pi itself, at home on Wi-Fi. The first start does
+  this by itself when the file isn't there yet.
+
+**Limits.** The Pi only hears a radio while someone is talking on it. Shared systems carry fire, EMS and public works
+too. That's why a radio alone is a hint and a radio plus police gear is an alert.
+
+## Set it up from the installer page (easiest)
+
+On the EasyScreen installer page, open the **Spotter + Pi box** tab:
+
+1. **Flash the Spotter**, on the tab.
+2. **Write Raspberry Pi OS Lite (64-bit) with Raspberry Pi Imager.** Say **No** to customising it. A web page can't
+   write an operating system image to a card, so this is the only step outside the page.
+3. **Fill in the form** and click **Write setup to the SD card**. The form asks for your home Wi-Fi, your phone's
+   hotspot, a Pi password (also the phone page's), your state and counties, the GPS and second-dongle choices, and
+   whether to protect the card. The page writes
+   `user-data` and `network-config` (cloud-init) to the card's `bootfs` drive, or you can download them and copy them
+   there yourself.
+4. **First start, at home:** plug in the Spotter, the SDR(s) and the GPS puck if you have one. The Pi joins your Wi-Fi
+   and installs everything (15–25 min).
+5. **In the car:** open Menu › Pair phone on the display. The Pi pairs by itself. With "Protect the SD card" ticked, it
+   then turns on the read-only mode and restarts once.
+
+The install log is `/var/log/easyscreen-install.log`. To log in, use `ssh <user>@easyscreen-pi.local` with the user
+and password from the form.
+
+## Set it up by hand
+
+1. Write Raspberry Pi OS Lite (64-bit) with Imager. Customise it with a user, your Wi-Fi and SSH on, then
+   `ssh <user>@<pi-name>.local`.
+2. Install:
+   ```
+   sudo apt install -y git
+   git clone https://github.com/JimmyhaffaWI/EasyScreen.git
+   # For the integration candidate, add -b merge-test to the clone command.
+   sudo EasyScreen/pi/install.sh
+   ```
+3. Set `[area] state` and `counties` (and `[sdr] dongles = 2` if you have two) in `/etc/easyscreen-pi.conf`. Then run
+   `sudo easyscreen-pi freqs download <ST>` if `sudo easyscreen-pi freqs` finds no file.
+4. Pair. The service pairs by itself with a display in pairing mode (Menu › Pair phone). Or do it now:
+   `sudo systemctl stop easyscreen-pi && sudo easyscreen-pi pair && sudo systemctl start easyscreen-pi`
+5. Check: `journalctl -u easyscreen-pi -f`. On the display, Menu › Diagnostics shows "Pi box (roof): N hits".
+6. Protect the SD card, last: `sudo raspi-config nonint do_overlayfs 0 && sudo reboot`. Changes are forgotten at every
+   restart after that. Turn it off with `do_overlayfs 1` to change settings or update
+   (`cd EasyScreen && git pull && sudo pi/install.sh`).
+
+## Tuning
+
+- **`sudo easyscreen-pi sdr`** shows every band once a second (stop the service first).
+  - "floor" jumping around a lot: lower `gain`.
+  - Never above +5 dB, even next to a busy road: raise it, or check the antenna.
+- **`threshold_db`** (10) and each band's `min_width_khz` / `confirm` trade false alarms against misses.
+- **`sudo easyscreen-pi spotter`** shows the Spotter's raw lines.
+
+## Troubleshooting
+
+- **"not paired yet: waiting for a display in pairing mode"**: open Menu › Pair phone on the display. It only
+  advertises while it's linked to the detector.
+- **Pairing fails again and again:** pair by hand.
+  1. Run `bluetoothctl`, then `agent NoInputNoOutput`, `default-agent`, `scan on`.
+  2. Wait for "…Display", then `pair <address>` and `quit`.
+  3. Run `sudo easyscreen-pi pair` once to save the address.
+- **"rtl_power not found" / "no RTL-SDR plugged in"**: run `sudo apt install rtl-sdr`, check the dongle, restart. The
+  installer blocks the TV driver that grabs it.
+- **Two dongles swap places after a restart:** give them serials (`rtl_eeprom -d 1 -s 00000002`) and set `device0` /
+  `device1`.
+- **No GPS:** the puck must show up as `/dev/ttyACM*` or under `/dev/serial/by-id` with u-blox / GPS in its name
+  (`[area] gps_port` can name it).
+- **The Spotter shows on the display by itself, not as "Pi box":** it's older than 0.2.0. Flash it from the tab.
+
+## Files
+
+- `easyscreen_pi/` is the program:
+  - `web.py`, `control.py`: the phone page
+  - `eventlog.py`: drive log and learning
+  - `maps.py`: offline map and places
+  - `storage.py`: the USB drive
+  - `updater.py`: updates
+  - `persist.py`: saving through the read-only card
+  - `hub.py`: decisions
+  - `spotter.py`: USB
+  - `sdr.py`: rtl_power and the burst detector
+  - `radio.py`: area and dongles
+  - `freqs.py`: FCC channels
+  - `gps.py`
+  - `display.py`: Bluetooth
+- `install.sh`, `easyscreen-pi.service`, `guard.sh` (rollback), `easyscreen-pi.conf` (every setting, with notes)
+- `freqs/`: per-state channel files, from the monthly Action
+- Tests: `test/pi/run.sh`. No Pi needed: they use a fake Spotter, a fake rtl_power, a fake FCC file and a fake
+  Bluetooth stack.

@@ -61,5 +61,7 @@ class Preferences {
   size_t putBytes(const char* k, const void* b, size_t n) { m[k] = std::string((const char*)b, n); return n; }
   String getString(const char* k, const char* d = "") { auto i = m.find(k); return String(i == m.end() ? d : i->second.c_str()); }
   size_t putString(const char* k, const char* v) { m[k] = v; return strlen(v); }
+  bool begin(const char*, bool = false) { return true; } void end() {}
+  size_t getString(const char* k, char* b, size_t n) { auto i = m.find(k); if (!n) return 0; if (i == m.end()) { b[0] = 0; return 0; } size_t c = std::min(n - 1, i->second.size()); memcpy(b, i->second.data(), c); b[c] = 0; return c; }
 };
 #endif
