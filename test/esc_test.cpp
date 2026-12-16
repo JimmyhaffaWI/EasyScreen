@@ -240,7 +240,9 @@ int main() {
               char s[37]; const uint8_t* x = &b[u];                    // little-endian on air
               snprintf(s, sizeof s, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", x[15], x[14], x[13], x[12], x[11], x[10],
                        x[9], x[8], x[7], x[6], x[5], x[4], x[3], x[2], x[1], x[0]);
-              if (!strcmp(s, UUID_SERVICE)) a.esc = true; if (!strcmp(s, UUID_COBRA_SERVICE)) a.cobra = true; if (!strcmp(s, UUID_MAXCAM_SERVICE)) a.cam = true; } } }
+              if (!strcmp(s, UUID_SERVICE)) a.esc = true;
+              if (!strcmp(s, UUID_COBRA_SERVICE)) a.cobra = true;
+              if (!strcmp(s, UUID_MAXCAM_SERVICE)) a.cam = true; } } }
         return a; };
       Adv m2 = adv({"0201061106a030a969be3e688568440229a48f662a051224003c00", "03084d32110660dd0deab6d091a9a846bb8d8b556bc4"});
       CHECK(m2.name == "M2" && m2.cobra && m2.cam && !m2.esc);
