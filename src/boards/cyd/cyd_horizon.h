@@ -158,6 +158,7 @@ static void hzStatusCells(const View& v, const Snap& s, HzCell* c) {
   strlcpy(c[0].v, (v.connected || shot) ? (v.mode == M_NODATA ? "NO DATA" : "LINKED") : (v.linkOn ? "SEARCHING" : "LINK OFF"), sizeof c[0].v);
   if (!(v.connected || shot) || v.mode == M_NODATA) c[0].vc = warn;
   c[1] = hzCell("PHONE", "", A_NONE, 1, ok);
+  { char pm[12]; if (piMarkText(gPv, pm, sizeof pm)[0]) snprintf(c[1].t, sizeof c[1].t, "PHONE %s", pm); }   // "+PI": Pi box linked too
   if (pair) { int ps = pairingSecsLeft(); snprintf(c[1].v, sizeof c[1].v, "PAIR %d:%02d", ps / 60, ps % 60); }
   else if (gPhone > 0 || shot) strcpy(c[1].v, "LINKED"); else { strcpy(c[1].v, "NONE"); c[1].vc = off; }
   c[2] = hzCell("GPS", "", A_NONE, 1, ok);
@@ -191,7 +192,8 @@ static void horizonIdle(const View& v, const Snap& s) {
     hzSpaced(d.kmh ? "KM/H" : "MPH", HX(240), HY(193), BC_DATUM, u565(hzEnv(3)), F2, 4);
   });
   // left card: the detector
-  const char* stTxt = (v.connected || shot) ? (v.mode == M_NODATA ? "No data" : "Linked") : (v.linkOn ? "Searching" : "Link off");
+  char stTxt[12]; strlcpy(stTxt, (v.connected || shot) ? (v.mode == M_NODATA ? "No data" : "Linked") : (v.linkOn ? "Search" : "Off"), sizeof stTxt);
+  cut(stTxt, {nullptr, 1, 1}, HX(106) - HX(31) - 7);
   const bool good = (v.connected || shot) && v.mode != M_NODATA;
   snprintf(key, sizeof key, "%s|%s", gModelTxt, stTxt);
   if (chg(3, key)) hzRegion(HX(18), HY(86), HX(106) - HX(18), HY(171) - HY(86), [&] {
@@ -205,8 +207,10 @@ static void horizonIdle(const View& v, const Snap& s) {
   const bool pair = pairingActive() && !shot, ph = gPhone > 0 || shot;
   char ptop[16], pst[16];
   if (pair) { int ps = pairingSecsLeft(); strcpy(ptop, "Pairing"); snprintf(pst, sizeof pst, "%d:%02d left", ps / 60, ps % 60); }
-  else if (ph) { strcpy(ptop, "Linked"); strcpy(pst, "Relay on"); }
-  else { strcpy(ptop, "None"); strcpy(pst, "Not linked"); }
+  else if (ph) { strcpy(ptop, "Linked"); strcpy(pst, "Relay"); }
+  else { strcpy(ptop, "None"); strcpy(pst, "Off"); }
+  { char pm[12]; if (!pair && piMarkText(gPv, pm, sizeof pm)[0]) strlcpy(pst, pm, sizeof pst); }   // "+PI": the Pi box is linked too
+  cut(pst, {nullptr, 1, 1}, HX(462) - HX(387) - 7);                 // stay inside the card (a full-screen compose doesn't clip)
   snprintf(key, sizeof key, "%s|%s", ptop, pst);
   if (chg(4, key)) hzRegion(HX(374), HY(86), HX(462) - HX(374), HY(171) - HY(86), [&] {
     drawT("Phone", HX(384), HY(101), ML_DATUM, u565(hzEnv(3)), {nullptr, 1, 1});
@@ -288,6 +292,7 @@ static void horizonAlert(const View& v, const Snap& s) {
     else if (lockedOut) strcpy(head, "LOCKED OUT");
     else if (muted) strlcpy(head, muteName(a.muteVal), sizeof head);
     if (n > 1) { char t[12]; snprintf(t, sizeof t, "   1/%d", n); strlcat(head, t, sizeof head); }
+    if (gPv.on) { char pm[16]; piMarkText(gPv, pm, sizeof pm, true); strlcat(head, "  ", sizeof head); strlcat(head, pm, sizeof head); }   // "+POLICE"
     bool isMuted = muteObserve(a, jam);
     if (gMutePend >= 0) { if ((gMutePend == 1) == isMuted || millis() - gMutePendMs > 8000) gMutePend = -1; else isMuted = gMutePend == 1; }
     strcpy(muteCmd, isMuted ? "BTreqMUTE:0" : "BTreqMUTE:1");
@@ -318,7 +323,7 @@ static void horizonAlert(const View& v, const Snap& s) {
   if (v.hasSpeed) snprintf(spd, sizeof spd, "%d", d.kmh ? (int)lroundf(v.speed * 1.609344f) : v.speed);
   snprintf(key, sizeof key, "%s|%s|%06x", head, spd, (unsigned)acc);
   if (chg(2, key)) {
-    tft.fillRect(HX(24), HY(56), HX(456) - HX(24), HY(102) - HY(56), PNL);
+    tft.fillRect(HX(24), HY(51), HX(456) - HX(24), HY(102) - HY(51), PNL);   // from just inside the frame: the head text reaches above HY(56)
     char h[32]; strlcpy(h, head, sizeof h); cut(h, F2, HX(380) - HX(30));
     hzSpaced(h, HX(30), HY(72), BL_DATUM, A, F2, 1);
     if (spd[0]) { drawT(spd, HX(445), HY(76), MR_DATUM, RGB(245, 247, 250), FB12); drawT(d.kmh ? "KM/H" : "MPH", HX(445), HY(97), MR_DATUM, RGB(168, 176, 183), {nullptr, 1, 1}); }
