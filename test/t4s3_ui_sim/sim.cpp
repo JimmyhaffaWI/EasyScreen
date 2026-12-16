@@ -166,7 +166,7 @@ static void setTel(const char* raw) { r8::Telemetry t; r8::parseTelemetry(raw, t
 int main(int argc, char** argv) {
   const char* dir = argc > 1 ? argv[1] : ".";
   const bool por = argc > 2 && !strcmp(argv[2], "port");
-  const char* th = THEME_CLASSIC ? "classic" : THEME_SCOPE ? "scope" : THEME_REDLINE ? "redline" : THEME_VALENTINE ? "valentine" : THEME_HORIZON ? "horizon" : "vortex";
+  const char* th = THEME_CLASSIC ? "classic" : THEME_SCOPE ? "scope" : THEME_REDLINE ? "redline" : THEME_VALENTINE ? "valentine" : THEME_HORIZON ? "horizon" : THEME_MONOLITH ? "monolith" : "vortex";
   char nm[96];
   #define SHOT(n) do { snprintf(nm, sizeof nm, "%s-%s-%s", th, por ? "portrait" : "landscape", n); dump(dir, nm); } while (0)
   gShot = true;                                       // like the device screenshots: model + phone shown, steady speed
@@ -175,6 +175,10 @@ int main(int argc, char** argv) {
   setDet();
   setTel("62.0&0&NW,62,193,C&0&12&D&D"); g.tel.hasSpeed = true; g.tel.speed = 62; g.tel.hasHeading = true; g.tel.heading = "NW"; g.tel.hasVoltage = true; g.tel.voltage = 12.1f;
   settle(); SHOT("01_idle");
+#if THEME_MONOLITH
+  gShot = false; gPhone = 0; g.connected = false; settle(); SHOT("03_connecting");
+  gShot = true; gPhone = 1; g.connected = true; g.telMs = simMs; settle();
+#endif
   g.det.displayMode = r8::DM_SCAN; g.detSeq++; settle(); SHOT("02_idle_scan");
   g.det.displayMode = r8::DM_MODE; g.detSeq++;
   setAlerts("1,00,KA,5,33,34.7000,S,1&1,01,K,4,33,24.1500,F,1&1,02,X,2,33,10.5250,R,1&0&0"); settle(); SHOT("10_ka_multi");

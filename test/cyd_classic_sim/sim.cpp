@@ -52,6 +52,10 @@ int main() {
   setDet(r8::LD_SPEED_COMPASS);
   setTel("12.1&0&NE,62,193,C&0&12&D&D");
   settle(); dump("idle");
+#if CYD_MONOLITH
+  gShot = false; gPhone = 0; g.connected = false; settle(); dump("connecting");
+  gShot = true; gPhone = 1; g.connected = true; g.telMs = simMs; settle();
+#endif
   setAlerts("1,00,KA,6,33,34.7000,F,1&1,01,K,3,33,24.1500,R,1&1,02,X,2,33,10.5250,S,1&0&0"); settle(); dump("ka-multi-alert");
   setAlerts("1,00,LASER,8,0,15,0,1&0&0&0"); settle(); dump("laser");
   setAlerts("1,00,X,8,33,10.5250,F,4&0&0&0"); settle(); dump("locked-out");
