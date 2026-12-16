@@ -18,7 +18,8 @@ one() {
   [ "$theme" = valentine ] && def="$def -DCYD_VALENTINE=1"
   [ "$theme" = redline ] && def="$def -DCYD_REDLINE=1"
   [ "$theme" = scope ] && def="$def -DCYD_SCOPE=1"
-  [ -n "$dest" ] || case "$theme" in classic) dest="$ROOT/docs/images/classic-theme";; valentine) dest="$ROOT/docs/images/cyd-valentine-theme";; redline) dest="$ROOT/docs/images/cyd-redline-theme";; scope) dest="$ROOT/docs/images/cyd-scope-theme";; *) dest="$ROOT/docs/images/cyd-vortex-theme";; esac
+  [ "$theme" = horizon ] && def="$def -DCYD_HORIZON=1"
+  [ -n "$dest" ] || case "$theme" in classic) dest="$ROOT/docs/images/classic-theme";; valentine) dest="$ROOT/docs/images/cyd-valentine-theme";; redline) dest="$ROOT/docs/images/cyd-redline-theme";; scope) dest="$ROOT/docs/images/cyd-scope-theme";; horizon) dest="$ROOT/docs/images/cyd-horizon-theme";; *) dest="$ROOT/docs/images/cyd-vortex-theme";; esac
   mkdir -p "$out"
   # the real core headers, except diag.h (Wi-Fi log page) and net_update.h (Wi-Fi updater), which are replaced by host stand-ins
   rm -rf "$out/core"; mkdir -p "$out/core"; cp "$ROOT"/src/core/*.h "$out/core/"
@@ -39,6 +40,7 @@ case "${1:-both}" in
   valentine) one valentine "$2" ;;
   redline) one redline "$2" ;;
   scope)   one scope "$2" ;;
+  horizon) one horizon "$2" ;;
   both)    one classic; one vortex ;;
-  *) echo "usage: build.sh [classic|vortex|valentine|redline|scope] [dest]"; exit 1 ;;
+  *) echo "usage: build.sh [classic|vortex|valentine|redline|scope|horizon] [dest]"; exit 1 ;;
 esac
