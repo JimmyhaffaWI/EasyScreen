@@ -1473,17 +1473,17 @@ static void runCalibration() {
 }
 
 // Optional Pi alert screen. Radar alerts continue to use the normal alert renderer.
-static struct PiPanel { Status status; Slot word, tag, approach; lv_obj_t* seg[8]; } PI;
+static struct PiPanel { Status status; Slot word, tag, approach; lv_obj_t* seg[8]; } gPiPanel;
 static void piPressMute(intptr_t) { piMute(gPv); }
 static void piPressLock(intptr_t) { piLockOut(gPv); }
 static void buildPi(lv_obj_t* scr, const r8::DetSettings& d) {
-  PI = PiPanel();
-  PI.status = statusMake(scr, W);
-  PI.word = slot(scr, 8, 30, W-16, 51, COL_TEXT);
-  PI.tag = slot(scr, 8, 83, W-16, 37, 0xFFB000);
-  PI.approach = slot(scr, 8, 122, W-16, 22, COL_GREY);
+  gPiPanel = PiPanel();
+  gPiPanel.status = statusMake(scr, W);
+  gPiPanel.word = slot(scr, 8, 30, W-16, 51, COL_TEXT);
+  gPiPanel.tag = slot(scr, 8, 83, W-16, 37, 0xFFB000);
+  gPiPanel.approach = slot(scr, 8, 122, W-16, 22, COL_GREY);
   const int gap = 5, sw = (W-16-7*gap)/8;
-  for (int i=0; i<8; i++) PI.seg[i] = box(scr, 8+i*(sw+gap), 150, sw, 22, COL_UNLIT, 3);
+  for (int i=0; i<8; i++) gPiPanel.seg[i] = box(scr, 8+i*(sw+gap), 150, sw, 22, COL_UNLIT, 3);
   const uint32_t acc = accentRGB(d);
   Tile m = tile(scr, 8, 184, 148, 48, "MUTE", acc, &cyd_b24, false);
   Tile n = tile(scr, 164, 184, 148, 48, "NOT POLICE", acc, &cyd_b24, false);
@@ -1492,13 +1492,13 @@ static void buildPi(lv_obj_t* scr, const r8::DetSettings& d) {
   onTap(scr, "Mute Pi screen", piPressMute);
 }
 static void updatePi(const View& v) {
-  statusUpdate(PI.status, v);
+  statusUpdate(gPiPanel.status, v);
   const uint32_t c = gPv.kind == 'C' ? 0xB066FF : 0x2F7BFF;
-  setColor(PI.word.l, c);
-  slotText(PI.word, piKindWord(gPv.kind), &cyd_b28);
-  slotText(PI.tag, gPv.tag, &cyd_b28);
-  slotText(PI.approach, gPv.appr ? "APPROACHING" : "", &lv_font_montserrat_16);
-  for (int i=0; i<8; i++) setBg(PI.seg[i], i < gPv.str ? c : COL_UNLIT);
+  setColor(gPiPanel.word.l, c);
+  slotText(gPiPanel.word, piKindWord(gPv.kind), &cyd_b28);
+  slotText(gPiPanel.tag, gPv.tag, &cyd_b28);
+  slotText(gPiPanel.approach, gPv.appr ? "APPROACHING" : "", &lv_font_montserrat_16);
+  for (int i=0; i<8; i++) setBg(gPiPanel.seg[i], i < gPv.str ? c : COL_UNLIT);
 }
 
 // ------------------------------------------------------------------ screen switching
