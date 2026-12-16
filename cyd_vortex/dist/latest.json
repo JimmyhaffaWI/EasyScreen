@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 15 2026 11:47:20",
+ "build_real": "Dec 16 2026 02:51:12",
  "file_real": "cyd_vortex-update.bin",
  "size_real": 1397264,
- "md5_real": "13c4223845acfde4317cf98eb1794155",
- "sha256_real": "7738b23b4af5c1a6f7100f05d6b752b971f43b8b40da21606c1aa604d553460e",
- "build_demo": "Dec 15 2026 11:48:46",
+ "md5_real": "61e5b7463fc0ded73d1599e6705b5911",
+ "sha256_real": "e1d4a6ed89a9ad96aa9f085eb0333a908914f9159abc4ccc2abb27654042e905",
+ "build_demo": "Dec 16 2026 02:50:57",
  "file_demo": "cyd_vortex_demo-update.bin",
  "size_demo": 1095552,
- "md5_demo": "1bb27f3b30ec7ca5a915a79cb4c07dd1",
- "sha256_demo": "e04c20f0f33cc6bc837543fef4593e7d1f719691d929584ded047f2fbaf2ac4a"
+ "md5_demo": "72cf07a0aa9e9ddffddcfb1e38653726",
+ "sha256_demo": "eef22b21e58c691248fbcaa6926f821f35bad0c9e9f7928b331f98c0820baff1"
 }
