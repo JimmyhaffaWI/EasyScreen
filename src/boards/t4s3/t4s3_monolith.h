@@ -38,8 +38,9 @@ static void mnUpdateIdle(const View& v, const Snap& s) {
   slotText(MI.detail,monolith::detail(state),&lv_font_montserrat_20);
   slotText(MI.display,"DISPLAY OK",&lv_font_montserrat_20);
   slotText(MI.data,state==monolith::READY?"DATA OK":"NO DATA",&lv_font_montserrat_20);
-  slotText(MI.phone,monolith::phone(pairing,phone),&lv_font_montserrat_20);
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);
+  slotText(MI.phone,!pairing && pm[0] ? pm : monolith::phone(pairing,phone),&lv_font_montserrat_20);
   setColor(MI.data.l,state==monolith::READY?acc:grey);
-  setColor(MI.phone.l,(pairing||phone)?acc:grey);
+  setColor(MI.phone.l,!pairing && pm[0] ? (gPv.link == 2 ? 0xFF3B30 : gPv.down ? 0xFFB000 : 0x8FB6FF) : (pairing||phone)?acc:grey);
   for(int i=0;i<3;i++) setBg(MI.bars[i],i<monolith::completed(state)?acc:line);
 }

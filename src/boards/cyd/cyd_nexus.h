@@ -65,13 +65,14 @@ static void nexusIdle(const View& v,const Snap& s) {
     char b[48];snprintf(b,sizeof b,"%s%s%s",volt,heading[0]?" / ":"",heading);
     txt(half(l.side2,1),b,grey,L_SM,3);
   }
-  snprintf(k,sizeof k,"%d|%d|%d",(int)state,(int)pairing,(int)phone);
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);
+  snprintf(k,sizeof k,"%d|%d|%d|%s|%u",(int)state,(int)pairing,(int)phone,pm,(unsigned)piMarkCol());
   if(chg(5,k)){
     const char* bt=nexus::bluetooth(state);
 #if DEMO_MODE
     if(!::gShot)bt="BT DEMO";
 #endif
     txt(l.bt,bt,(v.connected?green:amber),L_TINY,3);
-    txt(l.phone,nexus::phone(pairing,phone),pairing?amber:phone?green:grey,L_TINY,3);
+    txt(l.phone,!pairing && pm[0] ? pm : nexus::phone(pairing,phone),!pairing && pm[0] ? piMarkCol() : pairing?amber:phone?green:grey,L_TINY,3);
   }
 }

@@ -108,6 +108,12 @@ static const uint16_t K_BLACK = 0x0000, K_WHITE = 0xFFFF, K_GREY = RGB(140, 140,
                       K_TILE = RGB(28, 28, 28), K_LOCK = RGB(110, 110, 110), K_PHONE = RGB(79, 168, 255),
                       K_NOPHONE = RGB(110, 110, 110), K_AMBER = RGB(255, 176, 0), K_DIMAMBER = RGB(140, 106, 0),
                       K_RED = RGB(255, 59, 48);
+// Pi box alerts (spotter_link.h piView): POLICE in police blue, CAMERA in purple, each with a lighter shade for small text
+static const uint16_t K_POL = RGB(47, 123, 255), K_POLL = RGB(143, 182, 255), K_CAMP = RGB(176, 102, 255), K_CAMPL = RGB(201, 163, 255);
+static PiView gPv;                                       // refreshed by loop(); what the screens show of the Pi box
+static uint16_t piCol(char k) { return k == 'C' ? K_CAMP : K_POL; }
+static uint16_t piLight(char k) { return k == 'C' ? K_CAMPL : K_POLL; }
+static uint16_t piMarkCol() { return gPv.link == 2 ? K_RED : gPv.down ? K_AMBER : K_POLL; }   // amber: an input is down
 
 struct Fnt { const GFXfont* gf; uint8_t font; uint8_t sz; };       // gf: a FreeSans bold face; else a built-in TFT_eSPI font
 static const Fnt FB32 = {&FreeSansBold32pt7b, 0, 1}, FB24 = {&FreeSansBold24pt7b, 0, 1}, FB24x2 = {&FreeSansBold24pt7b, 0, 2}, FB18 = {&FreeSansBold18pt7b, 0, 1}, FB12 = {&FreeSansBold12pt7b, 0, 1},
@@ -268,7 +274,14 @@ static Hit hits[48];
 static int nHits = 0;
 static void hitClear() { nHits = 0; }
 static void hitAdd(int x, int y, int w, int h, uint8_t id, int arg = 0) { if (nHits < 48) hits[nHits++] = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, id, (int16_t)arg}; }
-enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, A_ITEM, A_OPT, A_PGUP, A_PGDN, A_PICK, A_WIFI, A_FORGET, A_KEY, A_UPDGO, A_NETS, A_RESCAN, A_OTHER };
+enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, A_ITEM, A_OPT, A_PGUP, A_PGDN, A_PICK, A_WIFI, A_FORGET, A_KEY, A_UPDGO, A_NETS, A_RESCAN, A_OTHER, A_PIMUTE, A_PILOCK };
+// A look's own alert buttons, reused for a Pi box alert: their taps go to the Pi alert (spotter_link.h), not the detector
+static void piHitsRemap() {
+  for (int i = 0; i < nHits; i++) {
+    if (hits[i].id == A_MUTE || hits[i].id == A_MUTEANY) hits[i].id = A_PIMUTE;
+    else if (hits[i].id == A_LOCK) hits[i].id = A_PILOCK;
+  }
+}
 static const Hit* hitAt(int x, int y) {
   for (int i = nHits - 1; i >= 0; i--) {
     const Hit& h = hits[i];
@@ -371,13 +384,16 @@ static void statusBar(const View& v, int maxX, uint16_t accent) {
   else if (ph) { strcpy(pt, "Phone"); pc = K_PHONE; }
   else { strcpy(pt, "No phone"); pc = K_NOPHONE; }
   char key[96];
-  snprintf(key, sizeof key, "%s|%s|%d|%d|%d|%u", t, pt, (int)(v.connected || shot), (int)v.linkOn, pairBlink, (unsigned)accent);
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);                          // "+PI" after Phone: the Pi box is linked too
+  snprintf(key, sizeof key, "%s|%s|%d|%d|%d|%u|%s|%u", t, pt, (int)(v.connected || shot), (int)v.linkOn, pairBlink, (unsigned)accent, pm, (unsigned)piMarkCol());
   if (!chg(0, key)) return;
   tft.fillRect(0, 0, maxX, TOP_H, K_BLACK);
   const uint16_t dot = (v.connected || shot) ? RGB(60, 230, 90) : (v.linkOn ? K_AMBER : RGB(90, 90, 90));
   tft.fillCircle(11, TOP_H / 2, 5, dot);
+  const int pmW = pm[0] ? tw(pm, F2) + 4 : 0;
+  if (pm[0]) drawT(pm, maxX - 4 - pmW + 4, TOP_H / 2, ML_DATUM, piMarkCol(), F2);
   const int phW = tw(pt, FB9);
-  const int phX = maxX - 4 - phW;                                       // phone text, right-aligned
+  const int phX = maxX - 4 - pmW - phW;                                 // phone text, right-aligned (before the +PI mark)
   drawT(pt, phX, TOP_H / 2, ML_DATUM, pc, FB9);
   if (!pair || pairBlink) phoneIcon(phX - 14, TOP_H / 2, pc);
   char tt[24]; strlcpy(tt, t, sizeof tt);
@@ -744,8 +760,10 @@ static void alertScreen(const View& v, const Snap& s) {
   // other alerts (the main one is never repeated below)
   const int n = (int)s.alerts.alerts.size();
   int others[4]; int nr = 0;
-  const int maxRows = gAlertBtns ? 2 : 3;
+  const bool piRow = gPv.on;                                           // a Pi box alert too: the last row (your detector keeps the main block)
+  const int maxRows = (gAlertBtns ? 2 : 3) - (piRow ? 1 : 0);
   for (int k = 0; k < n && nr < maxRows; k++) if (k != p) others[nr++] = k;
+  const int rowsN = nr + (piRow ? 1 : 0);
 
   // main block
   const int colX = arrow ? (CYD_NEXUS ? 116 : 86) : 8, colW = 312-colX;
@@ -753,7 +771,7 @@ static void alertScreen(const View& v, const Snap& s) {
   // No status line (a plain alert): the band label gets that space too.
   struct { int bottom, arrowY, arrowH, bandY, bandH, stY, stH, freqY, freqH, barY, barH; } ML;
   const bool hasSt = st[0] != 0;
-  if (nr > 0) {
+  if (rowsN > 0) {
     if (hasSt) ML = {134, 40, 84, 30, 34, 67, 14, 85, 33, 122, 12};
     else       ML = {134, 40, 84, 30, 50, 0, 0, 83, 35, 122, 12};
   } else {
@@ -763,7 +781,7 @@ static void alertScreen(const View& v, const Snap& s) {
   char key[200];
   // The block is cleared only when its layout changes. Arrow, band label, status and frequency each repaint on their own
   // (text is drawn off-screen and pushed in one go), so a new strength colour or frequency no longer wipes the whole block.
-  snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%d", (int)arrow, nr > 0 ? 1 : 0, (int)hasSt, ML.bottom, ML.bandY, ML.freqY);
+  snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%d", (int)arrow, rowsN > 0 ? 1 : 0, (int)hasSt, ML.bottom, ML.bandY, ML.freqY);
   const bool mainRepainted = chg(15, key);
   if (mainRepainted) { tft.fillRect(0, TOP_H, 320, ML.bottom - TOP_H, K_BLACK); for (int i = 16; i < 20; i++) ck[i][0] = 0; }
   snprintf(key, sizeof key, "%c|%u|%d|%d", a.dir, (unsigned)arrow565, ML.arrowY, ML.arrowH);
@@ -787,8 +805,18 @@ static void alertScreen(const View& v, const Snap& s) {
     const r8::Alert& x = s.alerts.alerts[others[r]];
     rl += snprintf(rk + rl, sizeof rk - rl, "%c%s%.3f%d%d;", x.dir, x.band.c_str(), x.hasFreq ? x.freqGhz : 0.f, x.strength, x.muteVal);
   }
-  if (chg(11, rk) && nr > 0) {                       // nr == 0: the main block owns that space (cleared above)
+  if (piRow) rl += snprintf(rk + rl, sizeof rk - rl, "pi%c%s%d", gPv.kind, gPv.tag, gPv.str);
+  if (chg(11, rk) && rowsN > 0) {                    // no rows: the main block owns that space (cleared above)
     tft.fillRect(0, 138, 320, BTN_Y - 140, K_BLACK);
+    if (piRow) {                                     // the Pi box's alert: a framed row, POLICE / CAMERA and its tag
+      const int ry = 140 + nr * 28, cy = ry + 12, c = piCol(gPv.kind);
+      tft.drawRoundRect(4, ry - 1, 312, 26, 6, c);
+      tft.fillTriangle(18, cy - 6, 24, cy, 18, cy + 6, c); tft.fillTriangle(18, cy - 6, 12, cy, 18, cy + 6, c);
+      drawT(piKindWord(gPv.kind), 32, cy, ML_DATUM, piLight(gPv.kind), FB12);
+      char t[16]; strlcpy(t, gPv.tag, sizeof t); cut(t, FB9, 124);
+      drawT(t, 130, cy, ML_DATUM, K_AMBER, FB9);
+      for (int i = 0; i < 8; i++) tft.fillRect(260 + i * 7, cy - 5, 5, 10, i < gPv.str ? c : K_UNLIT);
+    }
     for (int r = 0; r < nr; r++) {
       const r8::Alert& x = s.alerts.alerts[others[r]];
       const bool xl = x.muteVal == 3 || x.muteVal == 4;
@@ -860,9 +888,9 @@ static void v1Hex(int x1, int y1, int x2, int y2, int t, uint16_t c) {   // one 
   }
 }
 static void v1Digit(int x0, int y0, int w, int h, int t, int n, uint16_t on, uint16_t off) {
-  static const uint8_t PAT[10] = {0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B};   // bits a..g = 6..0
+  static const uint8_t PAT[11] = {0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B, 0x67};   // bits a..g = 6..0; 10 = "P"
   const int g = 3, xl = x0 + t / 2, xr = x0 + w - t / 2, yt = y0 + t / 2, ym = y0 + h / 2, yb = y0 + h - t / 2;
-  const uint8_t bits = (n >= 0 && n <= 9) ? PAT[n] : 0;
+  const uint8_t bits = (n >= 0 && n <= 10) ? PAT[n] : 0;
   const uint16_t c[7] = {(bits & 0x40) ? on : off, (bits & 0x20) ? on : off, (bits & 0x10) ? on : off, (bits & 0x08) ? on : off,
                          (bits & 0x04) ? on : off, (bits & 0x02) ? on : off, (bits & 0x01) ? on : off};
   v1Hex(xl + g, yt, xr - g, yt, t, c[0]);              // a  top
@@ -881,12 +909,17 @@ static void v1Panel(const View& v, const Snap& s) {
     if (a.band == "LASER") bandOn[0] = true; else if (a.band == "KA" || a.band == "KA POP") bandOn[1] = true;
     else if (a.band == "K" || a.band == "K POP") bandOn[2] = true; else if (a.band == "X") bandOn[3] = true;
   }
-  const int str = alert ? v.strength : 0;
+  // A Pi box alert while the detector is quiet: a "P" on the digit, its strength on the bars (police blue), and
+  // "POLICE  Body cam" on the bottom line; under a radar alert it only adds "+ POLICE" to that line.
+  const bool pi = !alert && gPv.on;
+  const int str = alert ? v.strength : pi ? gPv.str : 0;
   const char dir = alert ? v.dir : 'N';
   const bool muted = alert && v.muted;
-  char fq[32] = "";
-  if (alert) { if (v.hasFreq) snprintf(fq, sizeof fq, "%s  %.3f GHz", v.band.c_str(), v.freq); else snprintf(fq, sizeof fq, "%s", v.band.c_str()); }
+  char fq[40] = "";
+  if (alert) { if (v.hasFreq) snprintf(fq, sizeof fq, "%s  %.3f%s", v.band.c_str(), v.freq, gPv.on ? "" : " GHz"); else snprintf(fq, sizeof fq, "%s", v.band.c_str()); }
+  else if (pi) snprintf(fq, sizeof fq, "%s  %s", piKindWord(gPv.kind), gPv.tag);
   else if (v.connected) strcpy(fq, "Scanning");
+  if (alert && gPv.on) { strlcat(fq, "  + ", sizeof fq); strlcat(fq, piKindWord(gPv.kind), sizeof fq); }
   const int cxI = 216;
   const bool phone = gPhone > 0 || ::gShot;                               // a phone is connected to the display (the relay)
   // Each part has its own change key and repaints on its own, over itself (no clear-then-draw), so a strength change
@@ -896,16 +929,18 @@ static void v1Panel(const View& v, const Snap& s) {
   uint16_t cD = u565(V1_PAL[gV1Col[0] & 7]), cL = u565(V1_PAL[gV1Col[1] & 7]), cB = u565(V1_PAL[gV1Col[2] & 7]), cA = u565(V1_PAL[gV1Col[3] & 7]);
   const uint16_t BLUE = u565(V1_PAL[gV1Col[4] & 7]), cF = u565(V1_PAL[gV1Col[5] & 7]);
   if (muted) { cD = dim565(cD, 45); cL = dim565(cL, 45); cB = dim565(cB, 45); cA = dim565(cA, 45); }
+  if (pi) { cD = piCol(gPv.kind); cB = cD; }
   const uint16_t gD = dim565(cD, 17), gB = dim565(cB, 17), gA = dim565(cA, 17);   // unlit parts: a faint version of the same colour
   char key[80];
   if (first) tft.fillRect(0, 0, 320, 198, K_BLACK);
-  snprintf(key, sizeof key, "d%d|%d|%d", n > 9 ? 9 : (alert ? n : -1), (int)muted, gV1Col[0]);
-  if (chg(20, key) || first) v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), cD, gD);
+  const int dg = pi ? 10 : n > 9 ? 9 : (alert ? n : -1);
+  snprintf(key, sizeof key, "d%d|%d|%d|%u", dg, (int)muted, gV1Col[0], (unsigned)cD);
+  if (chg(20, key) || first) v1Digit(12, 20, 76, 136, 16, dg, cD, gD);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
   static const Fnt* const L_LBL[] = {&FB18};
   snprintf(key, sizeof key, "l%d%d%d%d|%d|%d", bandOn[0], bandOn[1], bandOn[2], bandOn[3], (int)muted, gV1Col[1]);
   if (chg(21, key) || first) for (int i = 0; i < 4; i++) textBox(94, 38 + i * 40 - 20, 48, 40, LBL[i], bandOn[i] ? cL : LBL_OFF, L_LBL, 1, MC_DATUM);
-  snprintf(key, sizeof key, "b%d|%d|%d", str, (int)muted, gV1Col[2]);
+  snprintf(key, sizeof key, "b%d|%d|%d|%u", str, (int)muted, gV1Col[2], (unsigned)cB);
   if (chg(22, key) || first) for (int i = 0; i < 8; i++) tft.fillRect(150, 156 - i * 20, 42, 14, i < str ? cB : gB);   // bar 0 is the bottom one
   snprintf(key, sizeof key, "a%c|%d|%d", dir, (int)muted, gV1Col[3]);
   if (chg(23, key) || first) {
@@ -916,15 +951,17 @@ static void v1Panel(const View& v, const Snap& s) {
   }
   // Icon column, evenly spaced: menu button, phone (only while one is connected), Bluetooth (only while a detector is linked).
   // They change rarely, so this is the one part that is cleared and redrawn.
-  snprintf(key, sizeof key, "i%d|%d|%d", (int)v.connected, (int)phone, gV1Col[4]);
+  // The phone turns purple while the Pi box is linked too (red when the Pi box went quiet)
+  const uint16_t PH = !phone ? BLUE : gPv.link == 1 ? K_CAMP : gPv.link == 2 ? K_RED : BLUE;
+  snprintf(key, sizeof key, "i%d|%d|%d|%u", (int)v.connected, (int)phone, gV1Col[4], (unsigned)PH);
   if (chg(19, key) || first) {
     tft.fillRect(cxI - 14, 36, 28, 126, K_BLACK);
     const int cx = cxI;
     tft.drawRoundRect(cx - 11, 39, 22, 26, 3, BLUE); tft.drawRoundRect(cx - 10, 40, 20, 24, 2, BLUE);         // menu button: three lines in a frame
     for (int i = 0; i < 3; i++) tft.fillRect(cx - 6, 46 + i * 6, 12, 2, BLUE);
     if (phone) {
-      tft.drawRoundRect(cx - 8, 85, 16, 26, 3, BLUE); tft.drawRoundRect(cx - 7, 86, 14, 24, 2, BLUE);
-      tft.drawFastHLine(cx - 3, 90, 6, BLUE); tft.fillCircle(cx, 105, 2, BLUE);
+      tft.drawRoundRect(cx - 8, 85, 16, 26, 3, PH); tft.drawRoundRect(cx - 7, 86, 14, 24, 2, PH);
+      tft.drawFastHLine(cx - 3, 90, 6, PH); tft.fillCircle(cx, 105, 2, PH);
     }
     if (v.connected) {
       tft.drawLine(cx, 131, cx, 157, BLUE); tft.drawLine(cx, 131, cx + 7, 138, BLUE); tft.drawLine(cx + 7, 138, cx - 7, 150, BLUE);
@@ -939,6 +976,12 @@ static void v1Screen(const View& v, const Snap& s) {
   const uint16_t acc = u565(accentRGB(s.det));
   const bool alert = v.mode == M_ALERT;
   const int HX = 194, HY = 30, HW = 44, HH = 44;                           // touch area around the menu button in the icon column
+  if (!alert && gPv.on) {                                                  // a Pi box alert: MUTE / NOT POLICE (for the Pi, not the detector)
+    v1Panel(v, s);
+    char key[48]; snprintf(key, sizeof key, "v1pi|%u|%d", (unsigned)acc, (int)gAlertBtns);
+    if (chg(7, key)) { paintButtons(true, "MUTE", "NOT POLICE", acc, false, acc); piHitsRemap(); hitAdd(HX, HY, HW, HH, A_MENU); }
+    return;
+  }
   if (!alert) {
     if (chg(1, "menubtn")) hitAdd(HX, HY, HW, HH, A_MENU);
     v1Panel(v, s);
@@ -953,6 +996,7 @@ static void v1Screen(const View& v, const Snap& s) {
   if (chg(7, key)) { paintButtons(false, isMuted ? "UNMUTE" : "MUTE", "", acc, isMuted, acc); hitAdd(HX, HY, HW, HH, A_MENU); }   // added last = tested first
 }
 #endif  // CYD_VALENTINE
+#include "cyd_pi.h"            // a Pi box alert, full screen in each look (piScreen), used by loop() below
 struct Tile { const char* title; char value[28]; };
 static const int TILE_W = 102, TILE_H = 44, TILE_GX = 4, TILE_GY = 8, TILE_Y0 = 32;
 static void tileAt(int i, int cols, int& x, int& y) { x = 4 + (i % cols) * (TILE_W + TILE_GX); y = TILE_Y0 + (i / cols) * (TILE_H + TILE_GY); }
@@ -1303,6 +1347,32 @@ static void diagScreen(const View& v, const r8::DetSettings& d) {
   drawT(b, 6, y, TL_DATUM, K_WHITE, F2); y += 16;
   snprintf(b, sizeof b, "Boot #%u  up %lus  heap %uk (min %uk)", dg::rBoot, (unsigned long)(millis() / 1000), (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
   drawT(b, 6, y, TL_DATUM, K_WHITE, F2); y += 16;
+  {                                                        // the Spotter (src/spotter/), when one is paired and talking
+    SpotState sp; spotSnapshot(sp);
+    if (sp.lastMs && millis() - sp.lastMs < 75000) {
+      const bool named = sp.label[0] && strcmp(sp.label, "Spotter");
+      snprintf(b, sizeof b, "%s%s%s (%s): %d hit%s  BLE %u/s  Wi-Fi %u/s", spotIsPi(sp) ? "Pi box" : "Spotter", named ? " " : "", named ? sp.label : "", sp.pos[0] ? sp.pos : "?",
+               sp.n, sp.n == 1 ? "" : "s", (unsigned)sp.bleRate, (unsigned)sp.wifiRate);
+      cut(b, F2, 308);
+      drawT(b, 6, y, TL_DATUM, K_PHONE, F2); y += 16;
+      if (sp.ip[0]) {                                        // the Pi box's phone page
+        snprintf(b, sizeof b, "Pi page: http://%s  (%s)", sp.ip, sp.ssid[0] ? sp.ssid : "Wi-Fi");
+        cut(b, F1, 308);
+        drawT(b, 6, y, TL_DATUM, RGB(180, 180, 180), F1); y += 11;
+      }
+      if (spotIsPi(sp) && sp.down) {                         // the Pi's inputs that aren't working
+        snprintf(b, sizeof b, "Not working: %s", sp.downNames);
+        cut(b, F1, 308);
+        drawT(b, 6, y, TL_DATUM, K_AMBER, F1); y += 11;
+      }
+      for (int i = 0; i < sp.n && i < 3; i++) {
+        const SpotHit& h = sp.hits[i];
+        snprintf(b, sizeof b, "%s%s %d %s %s", h.best >= 70 ? "! " : "  ", spotCatName(h.cat), (int)h.rssi, h.rule, h.name);
+        cut(b, F1, 308);
+        drawT(b, 6, y, TL_DATUM, h.best >= 70 ? K_WHITE : RGB(180, 180, 180), F1); y += 11;
+      }
+    }
+  }
   if (dg::wifiOn) { snprintf(b, sizeof b, "Wi-Fi R8CYD-LOG pw update123  http://192.168.4.1 (update: /update) %s", dg::staIp); drawT(b, 6, y, TL_DATUM, K_PHONE, F1); y += 12; }
   y += 2;
   const int maxLines = (238 - y) / 9;
@@ -1687,6 +1757,8 @@ static void act(const Hit& h) {
     case A_EXIT: page = PG_MAIN; break;
     case A_MUTE: sendCmd(0); break;
     case A_LOCK: sendCmd(1); break;
+    case A_PIMUTE: piMute(gPv); needRepaint = true; break;               // quiet until the Pi stops sending it
+    case A_PILOCK: piLockOut(gPv); needRepaint = true; break;            // NOT POLICE: quiet, and the Pi learns from it
     case A_MUTEANY: if (!strcmp(muteCmd, "BTreqMUTE:4") || !strcmp(muteCmd, "BTreqMUTE:1")) sendCmd(0); break;   // taps only ever mute
     case A_ITEM: menuItemTap(h.arg); break;
     case A_OPT:
@@ -1830,7 +1902,10 @@ static bool command(const char* c) {
 }
 
 static void loop(const View& v) {
-  static uint32_t lastTouch = 0;
+  static uint32_t lastTouch = 0, lastPi = 0;
+  if (millis() - lastPi >= 250) { lastPi = millis(); gPv = piView(); }   // the Pi box's alert and link (spotter_link.h)
+  const bool detAlert = v.mode == M_ALERT || v.mode == M_CAM;
+  const bool piAlert = gPv.on && !detAlert;                              // your detector always wins the screen
   if (millis() - lastTouch >= 20) { lastTouch = millis(); pollTouch(v); }
   pollButton();
   if (brightSaveAt && millis() > brightSaveAt) brightSaveAt = 0;
@@ -1840,6 +1915,9 @@ static void loop(const View& v) {
     const bool newer = nowN > lastN; lastN = nowN;
     // Valentine look: the menu may stay open over a steady alert (the V1 alerts for minutes in traffic); it closes when a new one arrives
     if (page != PG_MAIN && (v.mode == M_ALERT || v.mode == M_CAM) && (!v1Look() || v.mode == M_CAM || newer)) page = PG_MAIN;
+    static char lastPiId[18] = "";                                                                   // a new Pi box alert closes the menu too
+    if (piAlert && strcmp(lastPiId, gPv.id)) { strlcpy(lastPiId, gPv.id, sizeof lastPiId); page = PG_MAIN; }
+    if (!gPv.on) lastPiId[0] = 0;
   }
 #endif
   menuOpen = page != PG_MAIN;
@@ -1861,12 +1939,16 @@ static void loop(const View& v) {
     lastMode = (uint8_t)v.mode;
     const bool look = v1Look() && v.mode != M_CAM;
     if (look != lastLook) { lastLook = look; newScreen = true; }                                     // theme changed: repaint
+    static bool lastPiScr = false;
+    if (piAlert != lastPiScr) { lastPiScr = piAlert; newScreen = true; }                            // Pi box alert screen on / off
   } else lastMode = 255;
   auto draw = [&]() {
     if (page == PG_MAIN) {
       const bool look = v1Look() && v.mode != M_CAM;
 #if CYD_VALENTINE
       if (look) v1Screen(v, s); else
+#else
+      if (piAlert) piScreen(v, s); else
 #endif
 #if CYD_CLASSIC
       if (v.mode == M_ALERT || v.mode == M_CAM) classicAlert(v, s);

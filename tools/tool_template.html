@@ -63,6 +63,22 @@ button.pri{color:#1a1100}
 .shots figure{margin:0}.shots img{width:100%;border-radius:8px;border:1px solid var(--line,#ddd);background:#000}
 .shots figcaption{font-size:12px;text-align:center;opacity:.75;margin-top:2px}
 @media (max-width:640px){.shots{grid-template-columns:repeat(2,1fr)}}
+/* ---------- tabs: Display / Spotter add-on ---------- */
+.tabs{display:flex;gap:6px;margin:16px 0 0;border-bottom:1px solid var(--line)}
+.tabs button{border:1px solid var(--line);border-bottom:none;border-radius:10px 10px 0 0;padding:9px 16px;background:var(--soft);color:var(--mu);font-weight:600;margin-bottom:-1px}
+.tabs button.on{background:var(--card);color:var(--tx);border-color:var(--line)}
+.tabs button small{font-weight:400;font-size:11px;margin-left:6px;opacity:.8}
+.tabpane[hidden]{display:none}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.flow span{padding:6px 12px;border-radius:9px;background:var(--soft);border:1px solid var(--line);font-size:13px}
+.flow b{color:var(--am);font-weight:700}
+table.hits{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+table.hits th,table.hits td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}
+table.hits th{color:var(--mu);font-weight:600}
+table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.soonbox{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
+#tabSpotter code{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12px;word-break:break-all}
 </style>
 <script>
 // Pick the theme before the page draws: the saved choice, otherwise the computer's own light/dark setting.
@@ -106,6 +122,8 @@ button.pri{color:#1a1100}
 </div>
  <div class="tag"><h1 class="sr">EasyScreen</h1><b>Flash, set up and troubleshoot your display</b>Plug it in with a USB cable, then work down the steps below. Use Chrome or Edge on a computer.<br><span class="ver">VERSION __VERSION__</span></div><button id="bTheme" class="theme" type="button" title="Switch between light and dark mode"></button></div></header>
 <div class="wrap">
+<nav class="tabs" role="tablist"><button type="button" id="tabBtnDisplay" class="on" data-tab="display">Display</button><button type="button" id="tabBtnSpotter" data-tab="spotter">Spotter + Pi box<small>advanced · test</small></button></nav>
+<div class="tabpane" id="tabDisplay">
 
 <div class="card" id="detCard"><h2><i>1</i> Supported Detectors</h2>
  <div class="mu">Pick the brand, then your model. Only Bluetooth detectors are listed.</div>
@@ -175,6 +193,82 @@ button.pri{color:#1a1100}
  <textarea id="tLog" readonly placeholder="Click “Get full log” to read the event log and the last raw packets. Everything the display prints over USB also appears below."></textarea>
  <div class="row"><input id="iCmd" class="grow" placeholder="Advanced: type a command, e.g. !get  or  !set bright 3  or  l"><button id="bSend" disabled>Send</button></div>
 </div>
+</div><!-- tabDisplay -->
+
+<div class="tabpane" id="tabSpotter" hidden>
+<div class="card"><h2><i>1</i> What the Spotter + Pi box is</h2>
+ <div class="mu">Most people don't need this. It's an optional add-on kit that listens for police cars' own electronics (body cams, in-car routers, laptops) and their radios, and shows what it hears on your EasyScreen display. It's a test project: expect false alarms and misses while it gets tuned.</div>
+ <div class="flow"><span>Spotter (ESP32)</span><b>→ USB →</b><span>Raspberry Pi + RTL-SDR (+ GPS)</span><b>→ Bluetooth →</b><span>EasyScreen display</span><b>← Bluetooth ←</b><span>Detector</span></div>
+ <div class="mu">The display stays in charge: if the Pi is off or still starting up, your detector and phone keep working as usual.</div>
+ <div class="row" style="margin-top:10px"><b>You need</b></div>
+ <ul class="mu" style="margin:4px 0 0 18px;padding:0">
+  <li>An ESP32 dev board for the Spotter (classic ESP32, e.g. ESP32-WROOM-32U with an external 2.4 GHz antenna; not an S3 or C-series).</li>
+  <li>A Raspberry Pi 3 or later, a 16 GB+ microSD card, and a 2.5 A car USB supply.</li>
+  <li>An RTL-SDR (e.g. Nooelec NESDR Smart v5) with an antenna for 700–800 MHz. Optional: a second RTL-SDR for VHF/UHF, and a USB GPS puck (u-blox) so the Pi follows you and puts everything on a map.</li>
+  <li>A USB flash drive (any size; 8 GB+ for the offline map) for the drive log and the map. The SD card stays read-only.</li>
+  <li>A display already running EasyScreen 1.3.0 or later (Display tab).</li>
+ </ul>
+</div>
+
+<div class="card"><h2><i>2</i> Flash the Spotter</h2>
+ <div class="mu">Plug the Spotter's ESP32 into this computer with a USB cable. Flashing <b>wipes the whole chip</b> first (any other firmware and its settings go), then writes the Spotter firmware — built <span id="spTime"></span>.</div>
+ <label class="radio"><input type="radio" name="spfw" value="real" checked> Spotter firmware</label>
+ <label class="radio"><input type="radio" name="spfw" value="file"> A .bin file I choose: <input type="file" id="spFile" accept=".bin"></label>
+ <div class="row"><button id="spFlash" class="pri">Flash Spotter</button><span class="mu" id="spFlashMsg">Pick the ESP32's port when asked (often "CP210x" or "CH340").</span></div>
+ <div class="bar"><div id="spBar"></div></div><div class="mu" id="spTxt"></div>
+</div>
+
+<div class="card"><h2><i>3</i> Check the Spotter at the computer (optional)</h2>
+ <div class="mu">With the Spotter plugged into this computer instead of the Pi, see what it hears live: handy to test it before it goes in the car. Connecting restarts the Spotter once (that's normal).</div>
+ <div class="row"><button id="spConn" class="pri">Connect to Spotter (USB)</button><button id="spDisc" disabled>Disconnect</button><span id="spPill" class="pill bad">not connected</span><span id="spVer" class="pill" style="display:none"></span></div>
+ <div class="stats"><span class="pill" id="spBle">Bluetooth –/s</span><span class="pill" id="spWifi">Wi-Fi –/s</span><span class="pill" id="spTrk">– tracked</span><span class="pill" id="spUp">up –</span></div>
+ <table class="hits"><thead><tr><th>Kind</th><th>Matched</th><th>Name</th><th>Signal</th><th>Score</th><th>Seen</th></tr></thead><tbody id="spHits"><tr><td colspan="6" class="mu">No hits yet.</td></tr></tbody></table>
+ <div class="row" style="margin-top:10px"><b style="width:90px">Position</b><span id="spPos"></span><span class="mu">Where it's mounted (shown on the display)</span></div>
+ <div class="row"><b style="width:90px">Name</b><input id="spLabel" maxlength="15" placeholder="Spotter"><button id="spLabelSet">Set</button><button id="spStatus">Status</button></div>
+ <textarea id="spLog" readonly style="height:180px;margin-top:8px" placeholder="Everything the Spotter prints appears here."></textarea>
+ <div class="row"><button id="spCopy">Copy</button><button id="spSave">Save to file</button></div>
+</div>
+
+<div class="card"><h2><i>4</i> Set up the Pi box <span class="pill" style="margin-left:6px">test</span></h2>
+ <div class="mu">The Pi does the thinking: it reads the Spotter over USB, listens with the SDR, picks out devices riding in your own car, scores combinations of police gear turning up together, and sends the display only what matters.</div>
+
+ <div class="row" style="margin-top:12px"><b>A. Put Raspberry Pi OS on the card</b></div>
+ <div class="mu">A web page can't write a whole operating system to an SD card (browsers don't allow it), so this one step uses <a href="https://www.raspberrypi.com/software/" target="_blank" rel="noopener">Raspberry Pi Imager</a>. In Imager choose <b>Raspberry Pi 3</b> → <b>Raspberry Pi OS (other)</b> → <b>Raspberry Pi OS Lite (64-bit)</b> → your card. When it offers to customise the OS, choose <b>No</b>: this page does that next. Leave the card in the computer.</div>
+
+ <div class="row" style="margin-top:12px"><b>B. Set it up for EasyScreen</b></div>
+ <div class="mu">Everything stays on this computer and goes only onto the card.</div>
+ <div class="row"><b style="width:150px">Home Wi-Fi name</b><input id="piSsid" class="grow" autocomplete="off"></div>
+ <div class="row"><b style="width:150px">Wi-Fi password</b><input id="piPsk" class="grow" type="password" autocomplete="off"><span class="mu">for the first start only (it downloads EasyScreen)</span></div>
+ <div class="row"><b style="width:150px">Phone hotspot</b><input id="piHs" class="grow" autocomplete="off" placeholder="its name, e.g. Jimmy's iPhone"></div>
+ <div class="row"><b style="width:150px">Hotspot password</b><input id="piHsPsk" class="grow" type="password" autocomplete="off"><span class="mu">in the car, turn the hotspot on to reach the Pi's page from your phone</span></div>
+ <div class="row"><b style="width:150px">Country</b><select id="piCc"><option value="US" selected>United States</option><option value="CA">Canada</option><option value="GB">United Kingdom</option><option value="AU">Australia</option><option value="DE">Germany</option></select></div>
+ <div class="row"><b style="width:150px">Pi user name</b><input id="piUser" value="easyscreen" autocomplete="off"><b style="width:80px;margin-left:12px">Password</b><input id="piPass" type="password" autocomplete="new-password"><span class="mu">also logs you into the Pi's phone page</span></div>
+ <div class="row"><b style="width:150px">Box name</b><input id="piLabel" maxlength="15" placeholder="Pi box"><span class="mu">shown on the display (optional)</span></div>
+ <div class="row"><b style="width:150px">Your state</b><select id="piState"><option value="">(choose)</option><option>AL</option><option>AK</option><option>AZ</option><option>AR</option><option>CA</option><option>CO</option><option>CT</option><option>DE</option><option>DC</option><option>FL</option><option>GA</option><option>HI</option><option>ID</option><option>IL</option><option>IN</option><option>IA</option><option>KS</option><option>KY</option><option>LA</option><option>ME</option><option>MD</option><option>MA</option><option>MI</option><option>MN</option><option>MS</option><option>MO</option><option>MT</option><option>NE</option><option>NV</option><option>NH</option><option>NJ</option><option>NM</option><option>NY</option><option>NC</option><option>ND</option><option>OH</option><option>OK</option><option>OR</option><option>PA</option><option>RI</option><option>SC</option><option>SD</option><option>TN</option><option>TX</option><option>UT</option><option>VT</option><option>VA</option><option>WA</option><option>WV</option><option>WI</option><option>WY</option><option>PR</option></select><b style="width:80px;margin-left:12px">Counties</b><input id="piCounties" class="grow" placeholder="e.g. Dane, Rock (empty: the whole state)"></div>
+ <div class="mu" style="margin:0 0 4px 150px">Picks the local police and public-safety radio channels from the FCC's license database. Counties narrow it to where you drive.</div>
+ <label class="radio"><input type="checkbox" id="piGps" checked> With a USB GPS puck plugged in, follow my position instead (the channels within 40 km of me)</label>
+ <label class="radio"><input type="checkbox" id="piTwo"> I have a second RTL-SDR for the local VHF/UHF channels (most county and sheriff radio systems)</label>
+ <label class="radio"><input type="checkbox" id="piProtect" checked> Protect the SD card after pairing (read-only, so the car cutting power can't damage it; recommended)</label>
+ <div class="row"><button id="piWrite" class="pri">Write setup to the SD card</button><button id="piDl">Download the setup files instead</button><span class="mu" id="piMsg"></span></div>
+
+ <div class="row" style="margin-top:12px"><b>C. First start</b></div>
+ <ol class="mu" style="margin:0 0 0 18px;padding:0">
+  <li>Put the card in the Pi, plug in the Spotter, the SDR(s) and the GPS puck if you have one, and power it <b>at home, in Wi-Fi range</b>. The first start installs EasyScreen from GitHub (and, if needed, your state's radio channels from the FCC): give it 15 to 25 minutes.</li>
+  <li>In the car, with the display linked to the detector, open Menu &gt; <b>Pair phone</b> on the display. The Pi finds it and pairs by itself within about a minute.</li>
+  <li>Menu &gt; <b>Diagnostics</b> shows "Pi box (roof): N hits". With "Protect the SD card" on, the Pi restarts once right after pairing; that's normal.</li>
+  <li><b>Offline map:</b> once, at home on Wi-Fi, open the Pi's page (below) &gt; Update &gt; <b>Build the offline map</b>. Then the Map tab shows your drives: your detector's alerts next to the Pi's, and your "Police here" / "Not police" marks.</li>
+  <li><b>Settings and updates from your phone:</b> turn on your hotspot, start the car, and open <b>http://easyscreen-pi.local</b> (or the "Pi page" address on the display's Diagnostics). Log in with the Pi password. Updates only happen when you tap Install.</li>
+ </ol>
+ <details style="margin-top:10px"><summary class="mu">Setting it up by hand instead (SSH)</summary>
+ <ol class="mu" style="margin:6px 0 0 18px;padding:0">
+  <li>Customise the OS in Imager (user, Wi-Fi, SSH on), start the Pi and log in: <code>ssh &lt;user&gt;@&lt;pi-name&gt;.local</code></li>
+  <li>Install: <code>sudo apt install -y git &amp;&amp; git clone -b __PI_BRANCH__ https://github.com/JimmyhaffaWI/EasyScreen.git &amp;&amp; sudo EasyScreen/pi/install.sh</code></li>
+  <li>Pair: display in Menu &gt; Pair phone, then <code>sudo systemctl stop easyscreen-pi &amp;&amp; sudo easyscreen-pi pair &amp;&amp; sudo systemctl start easyscreen-pi</code></li>
+  <li>Protect the card: <code>sudo raspi-config nonint do_overlayfs 0 &amp;&amp; sudo reboot</code> (<code>do_overlayfs 1</code> turns it off to change settings or update). Logs: <code>journalctl -u easyscreen-pi -f</code></li>
+ </ol></details>
+ <div class="soonbox mu" style="margin-top:10px"><b>Band 14</b> hits mean an LTE device on FirstNet's band is transmitting nearby. Ordinary AT&amp;T phones use it too, so they never alert on their own. <b>Radio</b> hits mean a police or public-safety radio near you keyed up. Shared county and state systems also carry fire, EMS and public works, so a radio alone is a hint; with police gear or a fleet router turning up at the same time it becomes an alert. Settings and tuning: <code>pi/README.md</code> in the project.</div>
+</div>
+</div><!-- tabSpotter -->
 <div class="foot">Unofficial: not made or supported by Uniden, Radenso or any other detector maker. Use at your own risk. · EasyScreen __VERSION__</div>
 </div>
 <script>
@@ -207,7 +301,7 @@ const CDNS = ["https://cdn.jsdelivr.net/npm/esptool-js@0.6.0/bundle.js","https:/
               "https://cdn.jsdelivr.net/npm/esptool-js@0.5.4/bundle.js","https://unpkg.com/esptool-js@0.5.4/bundle.js"];
 const COLORS = ["#ff1e14","#286eff","#00dc3c","#ff8200","#ffe600","#ffffff","#b43cff"];
 let port = null, reader = null, writer = null, reading = false, dumpBuf = "", dumpTimer = null, capture = false, fullLog = "";
-let lists = {B:[],L:[],C:[],A:[],I:[]}, cfg = null, flashing = false;
+let lists = {B:[],L:[],C:[],A:[],I:[]}, cfg = null, flashing = false, spMode = false;
 
 if (!("serial" in navigator)) { $("noSerial").style.display = "block"; $("bConn").disabled = true; $("bFlash").disabled = true; }
 
@@ -226,6 +320,7 @@ const cmd = c => send("!" + c + "\n");
 function onLine(line) {
   line = line.replace(/\r/g, "");
   if (!line.length) return;
+  if (spMode) { spLine(line); return; }
   if (capture) { dumpBuf += line + "\n"; clearTimeout(dumpTimer); dumpTimer = setTimeout(endCapture, 700); return; }
   if (line[0] === "@") { onReply(line); return; }
   logLine(line);
@@ -289,7 +384,7 @@ async function connect() {
   } catch (e) { setConn(false, "Could not open the port: " + e.message); port = null; }
 }
 async function disconnect() { await closeConsole(); setConn(false, "Disconnected."); }
-navigator.serial && navigator.serial.addEventListener("disconnect", () => { if (!flashing) { reading = false; writer = null; setConn(false, "The USB cable was unplugged."); port = null; } });
+navigator.serial && navigator.serial.addEventListener("disconnect", () => { if (!flashing) { reading = false; writer = null; if (spMode) spSetConn(false, "unplugged"); else setConn(false, "The USB cable was unplugged."); port = null; } });
 
 // ---------- settings UI
 function seg(el, labels, getCur, onPick) {
@@ -445,8 +540,12 @@ $("bFlash").onclick = async () => {
     else { if (!board) throw new Error("choose your board first"); data = await fwBytes(fwFor(which)); }
     if (!port) port = await navigator.serial.requestPort();
   } catch (e) { $("flashMsg").textContent = "Cancelled: " + e.message; return; }
-  flashing = true; $("bFlash").disabled = true; $("bConn").disabled = true;
-  const say = t => { $("pTxt").textContent = t; };
+  await doFlash(board, which, data, {btn: $("bFlash"), msg: $("flashMsg"), bar: $("pbar"), txt: $("pTxt")});
+};
+// Flash data to the board on `port`. bd: "t4s3" / "cyd" (a display, reconnected afterwards) or "spotter" (wiped first).
+async function doFlash(bd, which, data, ui) {
+  flashing = true; ui.btn.disabled = true; $("bConn").disabled = true; $("spConn").disabled = true;
+  const say = t => { ui.txt.textContent = t; };
   let transport = null;
   for (let attempt = 0; attempt < 2; attempt++) {          // a dropped byte at the fast speed is the usual cause of "Failed": retry once, slower
   try {
@@ -459,17 +558,17 @@ $("bFlash").onclick = async () => {
     const chip = await loader.main();
     // Wrong-board guard: the T4-S3 is an ESP32-S3, the CYD a classic ESP32. Writing one board's image to the other
     // leaves a display that won't start, so stop here and say which board this is.
-    if (which !== "file" && board) {
+    if (which !== "file" && bd) {
       const got = String(chip).toUpperCase();
       const isS3 = got.includes("ESP32-S3");
       const isClassic = got.includes("ESP32") && !/ESP32-(S\d|C\d|H\d|P\d)/.test(got);
-      const ok = board === "t4s3" ? isS3 : isClassic;
+      const ok = bd === "t4s3" ? isS3 : isClassic;
       if (!ok) {
         try { await loader.after("hard_reset"); } catch (e) {}
         try { await transport.disconnect(); } catch (e) {}
         port = null;                                     // reconnect cleanly on the next try
         throw Object.assign(new Error(isS3 || isClassic
-          ? "wrong display picked. This looks like a " + (isS3 ? "LilyGO T4-S3" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display."
+          ? (bd === "spotter" ? "this is not a classic ESP32 (it looks like " + (isS3 ? "an ESP32-S3" : "a display") + "). The Spotter firmware needs a classic ESP32 board. Nothing was changed on it." : "wrong display picked. This looks like a " + (isS3 ? "LilyGO T4-S3" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display.")
           : "this display isn't one EasyScreen supports yet. Nothing was changed on it."), {wrongBoard: true});
       }
     }
@@ -477,15 +576,24 @@ $("bFlash").onclick = async () => {
     // Both boards: skip the settings area (NVS, 0x9000 to 0xE000) so an update keeps the display's settings, its pairings
     // with detectors and phones, the saved detectors and (CYD) the touch calibration. Everything else in the image is
     // written as one piece from address 0. A .bin you choose yourself is written whole.
-    const parts = ((board === "t4s3" || board === "cyd") && which !== "file" && data.length > 0xE000)
+    // The Spotter is wiped completely first (eraseAll): whatever firmware and settings the ESP32 had before go, and its
+    // image is written whole. A re-flash means pairing it with the display again.
+    const wipe = bd === "spotter" && which !== "file";
+    if (wipe) say("Erasing the whole chip first (about 15-30 s)…");
+    const parts = ((bd === "t4s3" || bd === "cyd") && which !== "file" && data.length > 0xE000)
       ? [{data: data.slice(0, 0x9000), address: 0}, {data: data.slice(0xE000), address: 0xE000}]
       : [{data, address: 0}];
     await loader.writeFlash({fileArray: parts, flashSize: "keep", flashMode: "keep", flashFreq: "keep",
-      eraseAll: false, compress: true,
-      reportProgress: (i, w, t) => { const p = w / t * 100; $("pbar").style.width = p.toFixed(1) + "%"; say("Writing… " + p.toFixed(0) + "%"); }});
-    $("pbar").style.width = "100%"; say("Done. Restarting the display…");
+      eraseAll: wipe, compress: true,
+      reportProgress: (i, w, t) => { const p = w / t * 100; ui.bar.style.width = p.toFixed(1) + "%"; say("Writing… " + p.toFixed(0) + "%"); }});
+    ui.bar.style.width = "100%"; say(bd === "spotter" ? "Done. Restarting the Spotter…" : "Done. Restarting the display…");
     try { await loader.after("hard_reset"); } catch (e) {}
     try { await transport.disconnect(); } catch (e) {}
+    if (bd === "spotter") {                           // no screen, nothing to reconnect to: opening its port again resets it
+      port = null; setConn(false);
+      say("Done. The Spotter is flashed. Unplug it and power it from the car or a USB charger, then pair it (step 3), or watch it live in step 4.");
+      break;                                             // out of the retry loop: the buttons come back below
+    }
     await new Promise(r => setTimeout(r, 1500));
     // Reconnect to the display by itself. The board restarts and, on the T4-S3 (native USB), its port disappears and comes
     // back, so look for the same USB device among the ports this page already has permission for.
@@ -507,13 +615,177 @@ $("bFlash").onclick = async () => {
   } catch (e) {
     try { if (transport) await transport.disconnect(); } catch (x) {}
     try { if (port) await port.close(); } catch (x) {}
-    if (!e.wrongBoard && attempt === 0) { say("Flashing hiccup (" + String(e.message).slice(0, 60) + "). Retrying slower…"); $("pbar").style.width = "0%"; await new Promise(r => setTimeout(r, 1500)); continue; }
+    if (!e.wrongBoard && attempt === 0) { say("Flashing hiccup (" + String(e.message).slice(0, 60) + "). Retrying slower…"); ui.bar.style.width = "0%"; await new Promise(r => setTimeout(r, 1500)); continue; }
     say("Flashing failed: " + e.message);
-    $("flashMsg").textContent = e.wrongBoard ? "Not flashed: " + e.message
-      : "Failed (" + String(e.message).slice(0, 80) + "). Check the cable and port, close other programs using the display's port, unplug and replug the display, and try again.";
+    ui.msg.textContent = e.wrongBoard ? "Not flashed: " + e.message
+      : "Failed (" + String(e.message).slice(0, 80) + "). Check the cable and port, close other programs using the port, unplug and replug the board, and try again.";
     break;
   }
   }
-  flashing = false; $("bFlash").disabled = false; if (!writer) $("bConn").disabled = false;
+  flashing = false; ui.btn.disabled = false; if (!writer) { $("bConn").disabled = false; $("spConn").disabled = false; }
+}
+
+// ---------- tabs (#spotter in the address opens the Spotter tab)
+async function showTab(t) {
+  if (t !== "spotter") t = "display";
+  const cur = $("tabSpotter").hidden ? "display" : "spotter";
+  if (t !== cur && !flashing && (writer || reader)) {          // one USB port at a time: close what the other tab opened
+    await closeConsole(); if (spMode) spSetConn(false); else setConn(false, "Disconnected (switched tabs)."); port = null;
+  }
+  $("tabDisplay").hidden = t !== "display"; $("tabSpotter").hidden = t !== "spotter";
+  $("tabBtnDisplay").classList.toggle("on", t === "display"); $("tabBtnSpotter").classList.toggle("on", t === "spotter");
+  try { history.replaceState(null, "", t === "spotter" ? "#spotter" : location.pathname + location.search); } catch (e) {}
+}
+document.querySelectorAll(".tabs button").forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+if (location.hash === "#spotter") showTab("spotter");
+
+// ---------- Spotter: flash
+if (BOARDS.spotter) $("spTime").textContent = BOARDS.spotter.realTime;
+if (!("serial" in navigator)) { $("spFlash").disabled = true; $("spConn").disabled = true; $("spFlashMsg").textContent = "This browser can't talk to USB serial ports. Open this page in Chrome or Edge on a computer."; }
+$("spFile").onchange = () => { document.querySelector("input[name=spfw][value=file]").checked = true; };
+$("spFlash").onclick = async () => {
+  const which = document.querySelector("input[name=spfw]:checked").value;
+  let data;
+  try {
+    if (which === "file") { const f = $("spFile").files[0]; if (!f) { $("spFlashMsg").textContent = "Choose a .bin file first."; return; } data = new Uint8Array(await f.arrayBuffer()); }
+    else data = await fwBytes(FW.spotter.real);
+    if (writer || reader) { await closeConsole(); spSetConn(false); port = null; }
+    if (!port) port = await navigator.serial.requestPort();
+  } catch (e) { $("spFlashMsg").textContent = "Cancelled: " + e.message; return; }
+  await doFlash("spotter", which, data, {btn: $("spFlash"), msg: $("spFlashMsg"), bar: $("spBar"), txt: $("spTxt")});
+};
+
+// ---------- Spotter: live view. Lines (docs/SPOTTER.md): I|fw|label|pos|schema  H|b/w|addr|cat|score|best|rssi|rule|name
+// G|b/w|addr (gone)  S|uptime|ble/s|wifi/s|tracked  # notes. Nothing is sent unless you press a button.
+const SP_CAT = {P: "Police", R: "Road camera", F: "Fleet router", C: "Camera"};
+let spHits = new Map(), spLogTxt = "", spCur = {pos: "", label: ""};
+function spLog(t) { spLogTxt += t + "\n"; if (spLogTxt.length > 60000) spLogTxt = spLogTxt.slice(-50000);
+  const a = $("spLog"); a.value = spLogTxt; a.scrollTop = a.scrollHeight; }
+function spSetConn(on, why) {
+  spMode = on; $("spPill").textContent = on ? "connected" : (why ? "not connected (" + why + ")" : "not connected");
+  $("spPill").className = "pill " + (on ? "ok" : "bad");
+  $("spConn").disabled = on || flashing; $("spDisc").disabled = !on;
+  for (const id of ["spLabelSet", "spStatus"]) $(id).disabled = !on;
+  [...$("spPos").children].forEach(b => b.disabled = !on);
+}
+const spSend = t => send(t + "\n");
+function spShowPos() {
+  const g = $("spPos"); g.innerHTML = "";
+  for (const p of ["front", "roof", "rear"]) { const b = document.createElement("button"); b.type = "button"; b.textContent = p[0].toUpperCase() + p.slice(1);
+    if (spCur.pos === p) b.className = "sel"; b.disabled = !spMode; b.onclick = () => spSend("pos " + p); g.appendChild(b); }
+}
+function spShowHits() {
+  const tb = $("spHits"), now = Date.now();
+  for (const [k, h] of spHits) if (now - h.t > 90000) spHits.delete(k);
+  const list = [...spHits.values()].sort((a, b) => b.best - a.best || b.rssi - a.rssi);
+  tb.innerHTML = "";
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="6" class="mu">No hits yet.</td></tr>'; return; }
+  for (const h of list) {
+    const tr = document.createElement("tr"); if (h.best >= 70) tr.className = "al";
+    const ago = Math.round((now - h.t) / 1000);
+    for (const v of [(h.best >= 70 ? "! " : "") + (SP_CAT[h.cat] || "Device") + (h.proto === "w" ? " · Wi-Fi" : " · BT"), h.rule, h.name || h.addr,
+                     h.rssi + " dBm", h.score + (h.best >= 70 ? " (alert)" : ""), ago < 3 ? "now" : ago + " s ago"]) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td); }
+    tb.appendChild(tr);
+  }
+}
+setInterval(() => { if (!$("tabSpotter").hidden && spHits.size) spShowHits(); }, 2000);
+function spLine(l) {
+  spLog(l);
+  const f = l.split("|");
+  if (f[0] === "I" && f.length >= 4) { spCur = {fw: f[1], label: f[2], pos: f[3]}; const v = $("spVer"); v.style.display = ""; v.className = "pill ok";
+    v.textContent = "Spotter " + f[1] + " · " + f[2] + " · " + f[3]; if (document.activeElement !== $("spLabel")) $("spLabel").value = f[2]; spShowPos(); }
+  else if (f[0] === "S" && f.length >= 5) { $("spBle").textContent = "Bluetooth " + f[2] + "/s"; $("spWifi").textContent = "Wi-Fi " + f[3] + "/s";
+    $("spTrk").textContent = f[4] + " tracked"; const u = +f[1]; $("spUp").textContent = "up " + (u >= 3600 ? (u / 3600).toFixed(1) + " h" : u >= 60 ? Math.round(u / 60) + " min" : u + " s"); }
+  else if (f[0] === "H" && f.length >= 8) { spHits.set(f[1] + f[2], {proto: f[1], addr: f[2], cat: f[3], score: +f[4], best: +f[5], rssi: +f[6], rule: f[7], name: f.slice(8).join("|"), t: Date.now()}); spShowHits(); }
+  else if (f[0] === "G" && f.length >= 3) { spHits.delete(f[1] + f[2]); spShowHits(); }
+}
+$("spConn").onclick = async () => {
+  try {
+    if (writer || reader) { await closeConsole(); setConn(false); }
+    if (!port) port = await navigator.serial.requestPort();
+    spMode = true; await openConsole(); spSetConn(true);
+    spLog("[tool] connected: the Spotter restarts once and prints a status line every 30 s");
+  } catch (e) { spSetConn(false); port = null; $("spPill").textContent = "could not open the port: " + e.message; }
+};
+$("spDisc").onclick = async () => { await closeConsole(); spSetConn(false); port = null; };
+$("spLabelSet").onclick = () => { const v = $("spLabel").value.trim(); if (v) spSend("label " + v); };
+$("spStatus").onclick = () => spSend("status");
+$("spCopy").onclick = async () => { try { await navigator.clipboard.writeText(spLogTxt); } catch (e) { $("spLog").select(); document.execCommand("copy"); } };
+$("spSave").onclick = () => { const b = new Blob([spLogTxt], {type: "text/plain"}), a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = "spotter-log-" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt"; a.click(); };
+spSetConn(false); spShowPos();
+
+// ---------- Pi box: first-boot setup (cloud-init files on the card's boot partition). Nothing leaves this computer.
+const PI_BRANCH = "__PI_BRANCH__";
+const yq = v => JSON.stringify(String(v));            // a YAML double-quoted string
+// The phone page's password: PBKDF2-SHA256 in the format pi/easyscreen_pi/web.py checks (the Pi never sees the text).
+async function piPwHash(pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iters = 200000;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({name: "PBKDF2", hash: "SHA-256", salt, iterations: iters}, key, 256));
+  const b64 = a => btoa(String.fromCharCode(...a));
+  return "pbkdf2_sha256$" + iters + "$" + b64(salt) + "$" + b64(bits);
+}
+async function piFiles() {
+  const ssid = $("piSsid").value, psk = $("piPsk").value, user = $("piUser").value.trim(), pass = $("piPass").value;
+  const hs = $("piHs").value, hsPsk = $("piHsPsk").value;
+  if (!ssid) throw new Error("enter your home Wi-Fi name");
+  if (psk && (psk.length < 8 || psk.length > 63)) throw new Error("a Wi-Fi password is 8 to 63 characters");
+  if (hs && hsPsk && (hsPsk.length < 8 || hsPsk.length > 63)) throw new Error("the hotspot password is 8 to 63 characters");
+  if (hs && hs === ssid) throw new Error("the hotspot and home Wi-Fi have the same name");
+  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error("the Pi user name: lower-case letters, digits, - or _");
+  if (pass.length < 6) throw new Error("choose a Pi password (6 or more characters)");
+  const label = $("piLabel").value.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 15).trim();
+  const st = $("piState").value;
+  if (!st) throw new Error("choose your state (for the local radio channels)");
+  const counties = $("piCounties").value.split(/[,;]/).map(c => c.replace(/[^A-Za-z .'-]/g, "").trim()).filter(Boolean).join(", ");
+  const conf = ["[box]", "label = " + label, "auto_protect = " + ($("piProtect").checked ? "yes" : "no"), "",
+                "[area]", "state = " + st, "counties = " + counties, "gps = " + ($("piGps").checked ? "auto" : "off"), "",
+                "[sdr]", "dongles = " + ($("piTwo").checked ? "2" : "1"), "", "[display]", "auto_pair = yes", "",
+                "[web]", "password = " + await piPwHash(pass), "", "[update]", "branch = " + PI_BRANCH, ""];
+  const install = "apt-get update && apt-get install -y git && rm -rf /opt/easyscreen-src && " +
+    "git clone --depth 1 -b " + PI_BRANCH + " https://github.com/JimmyhaffaWI/EasyScreen.git /opt/easyscreen-src && " +
+    "/opt/easyscreen-src/pi/install.sh";
+  const userData = ["#cloud-config", "# EasyScreen Pi box first start (made by the EasyScreen installer page)",
+    "hostname: easyscreen-pi", "manage_etc_hosts: true", "enable_ssh: true",
+    "users:", "  - name: " + user, "    groups: sudo", "    shell: /bin/bash", "    lock_passwd: false",
+    "    plain_text_passwd: " + yq(pass), "    sudo: " + yq("ALL=(ALL) NOPASSWD:ALL"),
+    "chpasswd:", "  expire: false",
+    "write_files:", "  - path: /etc/easyscreen-pi.conf", "    permissions: \"0644\"", "    content: |",
+    ...conf.map(l => "      " + l),
+    "runcmd:", "  - [sh, -c, " + yq(install + " > /var/log/easyscreen-install.log 2>&1") + "]", ""].join("\n");
+  const apOf = (name, pw) => ["        " + yq(name) + ":", ...(pw ? ["          password: " + yq(pw)] : [])];
+  const net = ["network:", "  version: 2", "  wifis:", "    renderer: NetworkManager", "    wlan0:", "      dhcp4: true",
+    "      regulatory-domain: " + yq($("piCc").value), "      access-points:", ...apOf(ssid, psk), ...(hs ? apOf(hs, hsPsk) : []),
+    "      optional: true", ""].join("\n");
+  return {"user-data": userData, "network-config": net};
+}
+$("piWrite").onclick = async () => {
+  let files;
+  try { files = await piFiles(); } catch (e) { $("piMsg").textContent = "Not written: " + e.message + "."; return; }
+  if (!window.showDirectoryPicker) { $("piMsg").textContent = "This browser can't write to the card directly: use Download the setup files instead."; return; }
+  try {
+    $("piMsg").textContent = "Pick the SD card's drive (named bootfs).";
+    const dir = await window.showDirectoryPicker({id: "easyscreen-bootfs", mode: "readwrite"});
+    let ok = true; try { await dir.getFileHandle("config.txt"); await dir.getFileHandle("cmdline.txt"); } catch (e) { ok = false; }
+    if (!ok) { $("piMsg").textContent = "That isn't a Raspberry Pi OS boot drive (no config.txt and cmdline.txt). Pick the drive named bootfs."; return; }
+    for (const [name, text] of Object.entries(files)) {
+      const w = await (await dir.getFileHandle(name, {create: true})).createWritable();
+      await w.write(text); await w.close();
+    }
+    $("piMsg").textContent = "Written. Eject the card safely, then go to C.";
+  } catch (e) {
+    $("piMsg").textContent = e.name === "AbortError" ? "Cancelled." :
+      "Couldn't write to that drive (" + e.message + "). Use Download the setup files instead and copy them onto the bootfs drive.";
+  }
+};
+$("piDl").onclick = async () => {
+  let files;
+  try { files = await piFiles(); } catch (e) { $("piMsg").textContent = "Not made: " + e.message + "."; return; }
+  for (const [name, text] of Object.entries(files)) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "application/octet-stream"})); a.download = name; a.click();
+  }
+  $("piMsg").textContent = "Downloaded user-data and network-config: copy both onto the card's bootfs drive (replace the ones there), then eject it.";
 };
 </script></body></html>

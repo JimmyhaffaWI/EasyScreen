@@ -3,6 +3,7 @@
 // Optional relay: also presents itself to a phone app as a copy of the detector (relay.h). The board layer draws, reads
 // the touch panel, and sets the backlight; everything else is shared. See docs/BOARDS.md.
 #include "core.h"
+#include "spotter_link.h"     // what a Spotter (src/spotter/) reports; fed by the relay
 #include "ble_link.h"
 #include "relay.h"
 #include "ble_task.h"

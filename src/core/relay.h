@@ -28,12 +28,15 @@ static RelayChar rc[RC_COUNT] = {
 static const char* kCmdSvcUuid = "1842467c-7cbc-11e9-8f9e-2a86e4085a59";
 static const uint16_t kDevInfoUuid[4] = {0x2A24, 0x2A26, 0x2A28, 0x2A29};   // model, firmware, software, manufacturer
 static NimBLECharacteristic* gDevInfo[4];
+static NimBLECharacteristic* gSpotChr = nullptr;    // the Spotter writes its lines here (spotter_link.h)
 #if DETECTOR_V1
 static NimBLECharacteristic* gV1RelN[2];   // relay copy of the Valentine One's notify characteristics (short, long)
 static NimBLECharacteristic* gV1RelW[2];   // ... and its write characteristics; phone writes go on to the V1 (queue index 100 / 101)
 #endif
 static NimBLEServer* gSrv = nullptr;
 static bool gAdv = false;
+static bool gAdvWant = false;      // the relay should be advertising (detector linked); gAdv = it actually is
+static uint16_t gPairCloseH = 0xffff; static uint32_t gPairCloseAt = 0;   // a new bond: close pairing unless it turns out to be a Spotter
 
 struct WriteMsg { uint8_t idx, len; uint8_t data[244]; };
 static QueueHandle_t gWriteQ = nullptr;
@@ -62,7 +65,7 @@ int relay_gate_install(uint16_t conn_handle);
 int relay_gate_protect_cccd(uint16_t val_handle);
 }
 static const uint32_t UNAUTH_GRACE_MS = 10000;
-struct PhoneLink { bool used, auth; uint16_t h; uint32_t since, kickAt; uint8_t sub; ble_addr_t id; };
+struct PhoneLink { bool used, auth, spot; uint16_t h; uint32_t since, kickAt; uint8_t sub; ble_addr_t id; };   // spot: a Spotter, not a phone
 static PhoneLink gLinks[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
 static portMUX_TYPE gLinkMux = portMUX_INITIALIZER_UNLOCKED;
 static const int MAX_BONDS_LIST = CONFIG_BT_NIMBLE_MAX_BONDS;
@@ -129,7 +132,7 @@ static bool linkAuthorized(uint16_t h) {
   portEXIT_CRITICAL(&gLinkMux);
   return ok;
 }
-static int countAuth() { int n = 0; for (auto& l : gLinks) if (l.used && l.auth) n++; return n; }
+static int countAuth() { int n = 0; for (auto& l : gLinks) if (l.used && l.auth && !l.spot) n++; return n; }   // phones only (not a Spotter)
 // Pairing Request gate (relay_gate.c): new bonds only in pairing mode.
 static int gateAllow(uint16_t) { return pairingActive() ? 1 : 0; }
 static void gateRejected(uint16_t h) {
@@ -210,7 +213,7 @@ class SrvCb : public NimBLEServerCallbacks {
     if (wasAuth) dg::C.phoneDrops++;
     dlog("[relay] phone link %u closed after %us (%s; detector %s)", d->conn_handle, (unsigned)((millis() - dg::phoneUpMs) / 1000),
          wasAuth ? "paired phone" : "never authorized", g.connected ? "up" : "down");
-    if (gAdv) NimBLEDevice::getAdvertising()->start();   // let it (or another phone) reconnect
+    if (gAdv) NimBLEDevice::getAdvertising()->start();   // let it (or another phone) reconnect (a failed start: relayPoll retries)
   }
   void onAuthenticationComplete(ble_gap_conn_desc* d) override {
     const bool enc = d->sec_state.encrypted, bonded = d->sec_state.bonded;
@@ -229,7 +232,9 @@ class SrvCb : public NimBLEServerCallbacks {
       if (newBond) {
         enforcePhoneLimit(&d->peer_id_addr);
         bondsRefresh();
-        pairingClose("phone paired");
+        // Close pairing in a moment, not now: a Spotter says hello right after pairing, and it must not use up the
+        // window the user opened for a phone (relayPoll).
+        gPairCloseH = d->conn_handle; gPairCloseAt = millis() + 2500;
       }
     } else {
       dlog("[relay] link %u refused (encrypted=%d bonded=%d known=%d pairing=%s)", d->conn_handle, enc, bonded, known, pairingActive() ? "open" : "closed");
@@ -240,6 +245,18 @@ class SrvCb : public NimBLEServerCallbacks {
 class WriteCb : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c, ble_gap_conn_desc* d) override {
     if (!linkAuthorized(d->conn_handle)) { dlog("[relay] write from unpaired link %u dropped", d->conn_handle); return; }
+    if (c == gSpotChr) {                        // a Spotter: mark the link (it is not a phone), then its lines
+      bool first = false;
+      portENTER_CRITICAL(&gLinkMux);
+      PhoneLink* l = linkFind(d->conn_handle);
+      if (l && !l->spot) { l->spot = true; first = true; }
+      gPhone = countAuth();
+      portEXIT_CRITICAL(&gLinkMux);
+      if (first) dlog("[relay] link %u is a Spotter", d->conn_handle);
+      std::string v = c->getValue();
+      spotFeed(d->conn_handle, (const uint8_t*)v.data(), v.size());
+      return;
+    }
 #if DETECTOR_V1
     for (int k = 0; k < 2; k++) if (gV1RelW[k] && gV1RelW[k] == c) {
       std::string v = c->getValue();
@@ -455,6 +472,7 @@ static void relayAdvStart() {
   if (gV1Active) mfr.clear();                 // a Valentine One's apps match on the service id, not manufacturer data
   if (gMfrTest >= 0) mfr = std::string(1, (char)gMfrTest);
   std::string sig = std::string(gV1Active ? "v1|" : "") + gDetName + "|" + mfr + "|" + gNameSuffix + "|" + std::to_string(gMfrTest) + (gNoScanRsp ? "|nsr" : "");
+  gAdvWant = true;
   if (gAdv && sig == gAdvSig) return;      // already advertising the same identity
   gAdvSig = sig;
   NimBLEDevice::setDeviceName(relayName());
@@ -475,7 +493,12 @@ static void relayAdvStart() {
   if (!gNoScanRsp) adv->setScanResponseData(sr);
   adv->setScanResponse(!gNoScanRsp);
   gAdv = adv->start();
-  dlog("[relay] advertising as %.24s%s: %s", relayName().c_str(), pm ? " (pairing mode)" : "", gAdv ? "ok" : "FAIL");
+  // A failed start (all connection slots in use for a moment) is retried by relayPoll; log only changes.
+  static int lastRes = -1; static bool lastPmLog = false;
+  if ((int)gAdv != lastRes || pm != lastPmLog)
+    dlog("[relay] advertising as %.24s%s: %s", relayName().c_str(), pm ? " (pairing mode)" : "", gAdv ? "ok" : "FAIL (will retry)");
+  lastRes = gAdv; lastPmLog = pm;
+  if (!gAdv) gAdvSig.clear();
 }
 
 static void relayInit() {
@@ -497,6 +520,13 @@ static void relayInit() {
     gDevInfo[i]->setValue("Uniden");
   }
   data->start(); cmd->start(); di->start();
+  {                                               // the Pi box's (Spotter) service: paired (encrypted) writes only,
+                                                  // and a notify back with the detector's speed (spotSpeedNotify)
+    NimBLEService* ss = gSrv->createService(NimBLEUUID(SPOT_SVC_UUID));
+    gSpotChr = ss->createCharacteristic(NimBLEUUID(SPOT_CHR_UUID), NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::NOTIFY);
+    gSpotChr->setCallbacks(&writeCb);
+    ss->start();
+  }
 #if DETECTOR_V1
   {                                               // Valentine One service for V1 apps (used while a V1 is the linked detector)
     NimBLEService* vs = gSrv->createService(NimBLEUUID(v1::UUID_SERVICE));
@@ -516,6 +546,7 @@ static void relayInit() {
 #if DETECTOR_V1
   for (int k = 0; k < 2; k++) if (gV1RelN[k]) prot += relay_gate_protect_cccd(gV1RelN[k]->getHandle()) == 0;
 #endif
+  if (gSpotChr) prot += relay_gate_protect_cccd(gSpotChr->getHandle()) == 0;
   relay_gate_set_callbacks(gateAllow, gateRejected);
   ble_hs_cfg.store_status_cb = storeStatusCb;      // a full bond store never evicts a detector
   identLoad();
@@ -541,7 +572,7 @@ static void relayInit() {
 }
 
 static void relayStop() {
-  gAdv = false;
+  gAdv = false; gAdvWant = false;
   NimBLEDevice::getAdvertising()->stop();
   if (gSrv) { std::vector<uint16_t> ids = gSrv->getPeerDevices(); for (uint16_t id : ids) gSrv->disconnect(id); }
 }
@@ -554,7 +585,8 @@ static void relayLinkDown() {
   if (gWriteQ) xQueueReset(gWriteQ);
   gCmdReq = false; gMuteReq = -1;
   for (int i = 0; i < RC_COUNT; i++) { rc[i].rem = nullptr; if (rc[i].srv && rc[i].props & NIMBLE_PROPERTY::READ) { rc[i].srv->setValue(""); cacheSet(i, nullptr, 0); } }
-  if (gSrv && gPhone > 0) { std::vector<uint16_t> ids = gSrv->getPeerDevices(); for (uint16_t id : ids) gSrv->disconnect(id); }
+  if (gSrv && gSrv->getConnectedCount() > 0) { std::vector<uint16_t> ids = gSrv->getPeerDevices(); for (uint16_t id : ids) gSrv->disconnect(id); }
+  gAdvWant = false;
   if (gAdv) { gAdv = false; gAdvSig.clear(); NimBLEDevice::getAdvertising()->stop(); dlog("[relay] detector gone: not advertising until it's back"); }
   relayForgetValues();   // so the next link re-fills the phone-side values even if nothing changed
 }
@@ -784,6 +816,42 @@ static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
   relayAdvStart();
 }
 
+// Once a second, to a linked Pi box: "V|<speed>|<heading>" from the detector (speed -1 / heading - when unknown). The Pi
+// uses it for distance driven ("rides along") when it has no GPS of its own. Notify only goes to a subscribed link.
+static void spotSpeedNotify() {
+  static uint32_t t = 0;
+  if (!gSpotChr || millis() - t < 1000) return;
+  t = millis();
+  bool pi = false;
+  portENTER_CRITICAL(&gLinkMux);
+  for (auto& l : gLinks) if (l.used && l.auth && l.spot) pi = true;
+  portEXIT_CRITICAL(&gLinkMux);
+  if (!pi) return;
+  // ...a lock-out of one of its alerts, "M|N|<proto>|<address>", once (piLockOut in spotter_link.h)...
+  // ...and the detector's alerts: "A|<n>|<band>,<GHz>,<strength 1-8>,<dir F/S/R/N>;..." (up to 4), "A|0" when clear.
+  // The Pi logs them on its map and counts a radar / laser alert towards its combinations.
+  char line[208];
+  {
+    Guard gd;
+    const bool sp = g.connected && g.tel.hasSpeed && g.tel.speed >= 0 && g.tel.speed < 300;
+    const bool hd = g.connected && g.tel.hasHeading && g.tel.heading.size() <= 2;
+    int n = snprintf(line, sizeof line, "V|%d|%s\n", sp ? g.tel.speed : -1, hd ? g.tel.heading.c_str() : "-");
+    const auto& al = g.alerts.alerts;
+    const int na = g.connected ? (int)(al.size() < 4 ? al.size() : 4) : 0;
+    n += snprintf(line + n, sizeof line - n, "A|%d|", na);
+    for (int i = 0; i < na && n < (int)sizeof line - 24; i++) {
+      char band[8]; strlcpy(band, al[i].band.c_str(), sizeof band);
+      for (char* c = band; *c; c++) if (*c == ' ' || *c == ',' || *c == ';' || *c == '|') *c = '_';
+      n += snprintf(line + n, sizeof line - n, "%s%s,%.3f,%d,%c", i ? ";" : "", band, al[i].hasFreq ? al[i].freqGhz : 0.0f,
+                    al[i].strength, al[i].dir);
+    }
+    if (n < (int)sizeof line - 1) { line[n++] = '\n'; line[n] = 0; }
+    if (gPiMark[0] && n + strlen(gPiMark) < sizeof line) { strlcat(line, gPiMark, sizeof line); gPiMark[0] = 0; }   // NOT POLICE (spotter_link.h)
+  }
+  gSpotChr->setValue((const uint8_t*)line, strlen(line));
+  gSpotChr->notify();
+}
+
 // Called from loop(): pairing-mode timeout, "Forget phones", and dropping links that never became authorized.
 #include "NimBLEBoundedWait.h"
 extern volatile uint32_t g_nimbleWaitTimeouts;   // lib/NimBLE-Arduino/src/NimBLEBoundedWait.h
@@ -796,7 +864,23 @@ static void relayPoll() {
   static uint32_t last = 0;
   if (millis() - last < 200) return;
   last = millis();
+  spotSpeedNotify();
   if (gPairOn && !pairingActive()) pairingClose("timed out");
+  if (gPairCloseAt && (int32_t)(millis() - gPairCloseAt) >= 0) {   // a device paired 2.5 s ago: phone or Spotter?
+    bool spot = false;
+    portENTER_CRITICAL(&gLinkMux);
+    PhoneLink* l = linkFind(gPairCloseH);
+    spot = l && l->spot;
+    portEXIT_CRITICAL(&gLinkMux);
+    gPairCloseAt = 0;
+    if (spot) dlog("[pair] a Spotter paired; pairing stays open for a phone");
+    else pairingClose("phone paired");
+  }
+  { static uint32_t tRetry = 0;   // not advertising though it should (a start failed while every slot was busy): retry
+    if (gAdvWant && gSrv && millis() - tRetry > 2000) {
+      tRetry = millis();
+      if (!NimBLEDevice::getAdvertising()->isAdvertising() && gSrv->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS - 1) {
+        gAdv = false; relayAdvStart(); } } }
   // Watchdog: if the BLE task is stuck in a read the detector never answers (seen on an R8), drop the link. Runs on the UI loop because the stuck BLE task can't check itself. Dropping
   // that ends the read and the normal reconnect follows.
   { NimBLEClient* c = gDetCl; static uint32_t tKick = 0;
@@ -814,7 +898,7 @@ static void relayPoll() {
       gracefulRestart("BLE task stuck (down)", true); } }
   { static bool lastPm = false; static char lastSuf[12] = "";   // pairing mode / test name changed: re-advertise
     static int lastMfr = -1;
-    if (gAdv && (pairingActive() != lastPm || strcmp(lastSuf, gNameSuffix) || lastMfr != gMfrTest)) {
+    if (gAdvWant && (pairingActive() != lastPm || strcmp(lastSuf, gNameSuffix) || lastMfr != gMfrTest)) {
       lastPm = pairingActive(); strlcpy(lastSuf, gNameSuffix, sizeof lastSuf); lastMfr = gMfrTest; relayAdvStart(); } }
   if (gFindDetReq) {
     // Forget which detector to use (its bond is kept, so switching back is quick) and restart: with nothing saved, the

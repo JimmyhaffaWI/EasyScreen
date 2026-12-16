@@ -41,6 +41,7 @@ static void monolithIdle(const View& v, const Snap& s) {
     txt(l.display,"DISPLAY OK",accent,L_TINY,3);
     txt(l.data,state==monolith::READY?"DATA OK":"NO DATA",state==monolith::READY?accent:grey,L_TINY,3);
   }
-  char pk[20]; snprintf(pk,sizeof pk,"%d|%d|%u",(int)pairing,(int)phone,(unsigned)accent);
-  if (chg(4,pk)) txt(l.phone,monolith::phone(pairing,phone),(pairing||phone)?accent:grey,L_TINY,3);
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);
+  char pk[48]; snprintf(pk,sizeof pk,"%d|%d|%u|%s|%u",(int)pairing,(int)phone,(unsigned)accent,pm,(unsigned)piMarkCol());
+  if (chg(4,pk)) txt(l.phone,!pairing && pm[0] ? pm : monolith::phone(pairing,phone),!pairing && pm[0] ? piMarkCol() : (pairing||phone)?accent:grey,L_TINY,3);
 }
