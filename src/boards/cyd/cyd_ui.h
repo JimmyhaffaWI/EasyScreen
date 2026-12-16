@@ -408,11 +408,43 @@ static void drawCarIcon(int cx, int cy) {
     tft.fillCircle(cx + i * 22, cy + 20, 3, body);
   }
 }
+// Car-brand logos are stored zlib-compressed (brands.h). The one on screen is unpacked into RAM (at most 96 x 90 x 2 =
+// 17 KB) and kept until another logo is picked; on the ESP32 by the inflater in its ROM (no library, no flash).
+#ifdef HAVE_BRANDS
+#ifdef ESP_PLATFORM
+#include "rom/miniz.h"
+#else
+#include <zlib.h>                                                       // host simulator
+#endif
+static const uint16_t* brandPixels(int k) {
+  static int have = -1; static uint16_t* buf = nullptr;
+  if (k == have) return buf;
+  const BrandImg& b = BRANDS[k];
+  const size_t n = (size_t)b.w * b.h * 2;
+  free(buf); buf = (uint16_t*)malloc(n); have = -1;
+  if (!buf) return nullptr;
+  bool ok;
+#ifdef ESP_PLATFORM
+  tinfl_decompressor* d = (tinfl_decompressor*)malloc(sizeof(tinfl_decompressor));   // ~11 KB: on the heap, not the stack
+  ok = d != nullptr;
+  if (ok) {
+    tinfl_init(d); size_t in = b.zlen, out = n;
+    ok = tinfl_decompress(d, b.z, &in, (mz_uint8*)buf, (mz_uint8*)buf, &out,
+                          TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) == TINFL_STATUS_DONE && out == n;
+    free(d);
+  }
+#else
+  uLongf out = n; ok = uncompress((Bytef*)buf, &out, b.z, b.zlen) == Z_OK && out == n;
+#endif
+  if (!ok) { free(buf); buf = nullptr; return nullptr; }               // shows the generic car icon instead
+  have = k; return buf;
+}
+#endif
 static void drawLogo(int which) {
   const int cx = 75, cy = 118;
   const uint16_t* data = nullptr; int w = 0, h = 0;
 #ifdef HAVE_BRANDS
-  if (which >= IB_N && which - IB_N < NBRANDS) { const BrandImg& b = BRANDS[which - IB_N]; data = b.data; w = b.w; h = b.h; }
+  if (which >= IB_N && which - IB_N < NBRANDS) { const BrandImg& b = BRANDS[which - IB_N]; data = brandPixels(which - IB_N); w = b.w; h = b.h; }
 #endif
 #ifdef HAVE_LOGO1
   if (which == IB_LOGO1) { data = LOGO1_DATA; w = LOGO1_W; h = LOGO1_H; }

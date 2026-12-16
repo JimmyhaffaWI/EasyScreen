@@ -27,7 +27,7 @@ one() {
   rm -rf "$out/core"; mkdir -p "$out/core"; cp "$ROOT"/src/core/*.h "$out/core/"
   cp "$HERE/diag.h" "$HERE/net_update.h" "$out/core/"
   c++ -std=c++17 -w -O1 $def -DTFT_ESPI_DIR="$TFT" -I"$HERE" -I"$ROOT/src/boards/cyd" -I"$out/core" -I"$TFT" \
-    "$HERE/sim.cpp" "$HERE/tft_sim.cpp" -o "$out/sim"
+    "$HERE/sim.cpp" "$HERE/tft_sim.cpp" -o "$out/sim" -lz
   rm -f "$out"/*.ppm "$out"/*.png "$out"/*.layers
   (cd "$out" && SIM_OUT="$out" ./sim)
   python3 -I "$HERE/ppm2png.py" "$out"
