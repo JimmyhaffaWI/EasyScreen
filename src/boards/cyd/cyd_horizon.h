@@ -114,8 +114,6 @@ static void hzTitle(const View& v, bool alertScr) {
   char key[40]; snprintf(key, sizeof key, "%s|%d|%d", volt, (int)gHzScene, (int)alertScr);
   if (!chg(1, key)) return;
   hzRegion(0, 0, 320, HY(47), [&] {
-    hzSpaced("EASYSCREEN", HX(16), 12, BL_DATUM, u565(hzEnv(3)), {nullptr, 1, 1}, 2);
-    hzSpaced("HORIZON", HX(16), 33, BL_DATUM, u565(0xF4F8FF), FS9, 3);
     if (volt[0]) drawT(volt, HX(464), HY(30), MR_DATUM, u565(0xF0F6FF), F2);
   });
 }

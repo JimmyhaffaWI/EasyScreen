@@ -129,8 +129,6 @@ static void hzTitle(const View& v) {
   if (!gxChg(1, key)) return;
   const HzR& t = HG.title;
   hzFill(t.x, t.y, t.w, t.h);
-  hzSpaced("EASYSCREEN", 20, 12, GX_TL, hzEnv(3), &lv_font_montserrat_16, 3);
-  hzSpaced("HORIZON", 20, 30, GX_TL, 0xF4F8FF, &font_hz30, 6);
   const HzR& r = HG.volt;
   hzFill(r.x, r.y, r.w, r.h);
   if (volt[0]) gxText(volt, r.x + r.w, r.y + r.h / 2, GX_MR, 0xF0F6FF, &lv_font_montserrat_24);
