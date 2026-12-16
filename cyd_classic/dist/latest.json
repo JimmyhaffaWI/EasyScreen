@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 16 2026 13:20:53",
+ "build_real": "Dec 16 2026 13:37:44",
  "file_real": "cyd_classic-update.bin",
  "size_real": 1726224,
- "md5_real": "7cc4bf20d3713bbe2eb122454d81be92",
- "sha256_real": "87d6791126754b01a51dda79ce0df27a50b7ae996f6c0cab3f5f819c7586b0f5",
- "build_demo": "Dec 16 2026 13:20:42",
+ "md5_real": "96f4051f64d54e637f58e0c14d2c08db",
+ "sha256_real": "5f80fcd0b206af72359f48a69c34f9f40762a4b85194ea115f57f4f1b2d12002",
+ "build_demo": "Dec 16 2026 13:35:07",
  "file_demo": "cyd_classic_demo-update.bin",
  "size_demo": 1374656,
- "md5_demo": "cf47b6f04574134ec458a2413576e1db",
- "sha256_demo": "eb43f1d8e25851791031384a9db3f3e6d45d6edf37bc63b45d8958a5fc67bd6b"
+ "md5_demo": "bde16456b182e3f74ab0b64a2c132272",
+ "sha256_demo": "f48c01795f0970cb5450eab5c009f03e14831637c17f58f1729a4528c105b605"
 }
