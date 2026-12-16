@@ -91,6 +91,7 @@ static View buildView() {
   return v;
 }
 
+#include "spotter_link.h"
 #include "cyd_ui.h"
 
 // ---- the host display driver: LVGL renders into a 320x240 frame buffer

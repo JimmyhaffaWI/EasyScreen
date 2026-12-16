@@ -35,5 +35,7 @@ int main(){
   assert(strata::logoStyle(99)==strata::MAKE_LOGO);
   Sink s;
   for(int p=0;p<strata::PANEL_COUNT;p++){d.panel=p;for(int b=0;b<strata::MAKE_COUNT;b++){d.brand=b;for(int style=0;style<strata::LOGO_STYLE_COUNT;style++){d.logo=style;for(int h=-1;h<8;h++){d.heading=h;strata::draw(s,d,strata::lime);}}}}
+  strcpy(d.pi,"+PI ?"); strata::draw(s,d,strata::lime);
+  d.pi[0]=0;strata::draw(s,d,strata::lime);
   puts("Strata layout tests passed");
 }

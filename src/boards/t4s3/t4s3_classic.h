@@ -187,6 +187,7 @@ static void clStatusText(char* out, size_t n, const View& v, bool alert, int mor
   if (!alert && !v.heading.empty() && k < n) k += snprintf(out + k, n - k, "   %s", v.heading.c_str());
   if (pairingActive() && !shot) { int ps = pairingSecsLeft(); if (k < n) k += snprintf(out + k, n - k, "   PAIRING %d:%02d", ps / 60, ps % 60); }
   else if ((gPhone > 0 || shot) && k < n) k += snprintf(out + k, n - k, k ? "   +PHONE" : "+PHONE");
+  { char pm[12]; piMarkText(gPv, pm, sizeof pm, alert); if (pm[0] && k < n) k += snprintf(out + k, n - k, k ? "   %s" : "%s", pm); }   // "+PI", "+POLICE" under an alert
   if (more > 0 && k < n) k += snprintf(out + k, n - k, k ? "   +%d more" : "+%d more", more);
   if (gWifiIcon && k < n) snprintf(out + k, n - k, k ? "   " LV_SYMBOL_WIFI : LV_SYMBOL_WIFI);   // Wi-Fi connected right now
 }

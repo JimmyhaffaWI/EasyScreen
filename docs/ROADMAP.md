@@ -10,7 +10,7 @@
 - OTA updates over Wi-Fi from GitHub Releases: display joins a hotspot / home Wi-Fi, checks the latest release for its
   board, shows an update icon. Keep display updates clearly separate from detector firmware updates
   (detector: BTreqGURL -> RDrptDURL url, compare with its software revision; show a distinct icon).
-- Web installer on GitHub: pick hardware (T4-S3 / CYD), theme (Vortex native / Jimmy classic), flash from the browser.
+- Web installer on GitHub: pick hardware (T4-S3 / CYD), theme (Uniden native / Jimmy classic), flash from the browser.
 - Detector picker on the display (and later from a phone): scan for detectors in pairing mode, choose one; relay name
   follows the linked model (R4W@Display, R8W@Display, R9W@Display, R9@Display).
 - R9 / R9W: support the directional bars feature (Settings1 198-201: Direction Bar Mode, Front/Side/Rear Bar Color)
@@ -34,7 +34,7 @@
 ## Shared core, swappable themes (agreed direction)
 - Core features (detector link, relay, picker, mute hold, drive log, Wi-Fi updates) live in the shared core, so a fix by
   either maintainer reaches every board. Board folders hold only screen and touch code.
-- Themes are interchangeable: the Classic theme (CYD original) and the Vortex theme should each be available on every
+- Themes are interchangeable: the Classic theme (CYD original) and the Uniden theme should each be available on every
   board, as a build or a setting.
 - Installer: pick your display, see screenshots of each theme for that display, choose one, flash it. It checks the
   connected chip (and flash size) against the chosen board before writing anything.
