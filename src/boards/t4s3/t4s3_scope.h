@@ -202,7 +202,8 @@ static void scBars(int n, uint32_t on) {
 // this alert out, else MUTE / UNMUTE). Also owns the touch areas: tap the scope = mute (alert), the menu corner.
 static int scBtnAct = -1;
 static void scBottom(bool alert, const char* btn, int act, const char* word, bool phone) {
-  char key[64]; snprintf(key, sizeof key, "%d|%s|%d|%s|%d", (int)alert, btn, act, word, (int)phone);
+  char pm[12]; piMarkText(gPv, pm, sizeof pm);
+  char key[80]; snprintf(key, sizeof key, "%d|%s|%d|%s|%d|%s", (int)alert, btn, act, word, (int)phone, pm);
   if (!gxChg(7, key)) return;
   const ScPal& p = scP();
   gxFillRect(SG.por ? 16 : SG.btn.x, SG.btn.y, SG.por ? 418 : SG.btn.w, SG.btn.h, p.bg);
@@ -220,7 +221,11 @@ static void scBottom(bool alert, const char* btn, int act, const char* word, boo
     return;
   }
   gxTextBox(SG.word.x, SG.word.y, SG.word.w, SG.word.h, word, p.mid, SC_SM, 2, GX_ML, p.bg);
-  gxTextBox(SG.phone.x, SG.phone.y, SG.phone.w, SG.phone.h, "PH", phone ? p.hi : p.grid, SC_SM, 2, GX_MR, p.bg);
+  if (!pm[0]) { gxTextBox(SG.phone.x, SG.phone.y, SG.phone.w, SG.phone.h, "PH", phone ? p.hi : p.grid, SC_SM, 2, GX_MR, p.bg); return; }
+  char ph[16]; snprintf(ph, sizeof ph, "%s%s", phone ? "PH" : "", pm);                  // the Pi box is linked too: "PH+PI"
+  for (char* c = ph; *c; c++) if (*c == ' ') memmove(c, c + 1, strlen(c));
+  const int pw = SG.phone.w * 5 / 2;
+  gxTextBox(SG.phone.x + SG.phone.w - pw, SG.phone.y, pw, SG.phone.h, ph, gPv.link == 2 ? 0xFF4040 : gPv.down ? 0xFFB000 : 0x8FB6FF, SC_SM, 2, GX_MR, p.bg);
 }
 static const char* scWord(const View& v, const r8::DetSettings& d) {
   static char w[24];
@@ -319,8 +324,10 @@ static void thUpdateAlert(const View& v, const Snap& s) {
     if (o.hasFreq) snprintf(ex, sizeof ex, "+%s %.3f", ob.c_str(), o.freqGhz); else snprintf(ex, sizeof ex, "+1 %s", ob.c_str());
   } else if (n > 2) snprintf(ex, sizeof ex, "+%d MORE", n - 1);
   else if (gun) strlcpy(ex, GX_GUNS[a.laserId], sizeof ex);
+  const bool piLine = !ex[0] && gPv.on;                         // a Pi box alert too: here, in blue
+  if (piLine) snprintf(ex, sizeof ex, "+%s", piKindWord(gPv.kind));
   for (char* q = ex; *q; q++) *q = toupper(*q);
-  scTextR(8, SG.extra, ex, p.mid, SC_SM, 2, SG.por ? GX_MR : GX_ML);
+  scTextR(8, SG.extra, ex, piLine ? 0x8FB6FF : p.mid, SC_SM, 2, SG.por ? GX_MR : GX_ML);
 
   const bool isMuted = gxMutedNow(a);
   scTextR(12, SG.corner, lockedOut ? "LOCKED" : (isMuted || muted) ? "MUTED" : "", lockedOut ? SC_LOCK : SC_AMBER, SC_SM, 1, GX_MR);

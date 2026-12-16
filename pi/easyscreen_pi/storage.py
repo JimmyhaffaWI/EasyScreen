@@ -1,0 +1,81 @@
+"""The USB flash drive: where the event log, the offline map and the places live (the SD card stays read-only).
+
+Any USB stick works (FAT32, exFAT or ext4). The Pi uses the first USB disk partition it finds, mounts it at MOUNT if
+nothing else has (FAT: with "flush", so writes reach the stick quickly when the car cuts power), and keeps its files in
+easyscreen/ on it. Without a stick there is NO drive log: the Map, Learn and the Police here / Not police marks need it
+(the phone page says so). The RAM folder (FALLBACK) only holds small working files, never the log."""
+import logging, os, re, subprocess
+
+log = logging.getLogger("storage")
+MOUNT = "/mnt/easyscreen-usb"
+FALLBACK = "/run/easyscreen-pi"
+
+
+def _partitions(proc="/proc/partitions"):
+    try:
+        names = [l.split()[-1] for l in open(proc).read().splitlines()[2:] if l.strip()]
+    except OSError:
+        return []
+    parts = [n for n in names if re.fullmatch(r"sd[a-z]\d+", n)]
+    disks = [n for n in names if re.fullmatch(r"sd[a-z]", n) and not any(p.startswith(n) for p in parts)]
+    return ["/dev/" + n for n in parts + disks]               # a stick with no partition table: the whole disk
+
+
+def _mounted(dev, mounts="/proc/mounts"):
+    try:
+        for l in open(mounts):
+            f = l.split()
+            if f[0] == dev:
+                return f[1].replace("\\040", " ")
+    except OSError:
+        pass
+    return None
+
+
+class Storage:
+    def __init__(self, run=None, partitions=_partitions, mounted=_mounted, mount_dir=MOUNT, fallback=FALLBACK):
+        self.run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60))
+        self.partitions, self.mounted, self.mount_dir, self.fallback = partitions, mounted, mount_dir, fallback
+        self.dev = None
+        self.root = None                     # .../easyscreen on the stick, or None
+
+    def find(self):
+        """(Re)find the stick. Returns the folder to use (on the stick, or the RAM fallback)."""
+        if self.root and os.path.isdir(self.root) and self.dev and self.mounted(self.dev):
+            return self.root
+        self.dev = self.root = None
+        for dev in self.partitions():
+            mp = self.mounted(dev)
+            if not mp:
+                os.makedirs(self.mount_dir, exist_ok=True)
+                r = self.run(["mount", "-o", "noatime,flush", dev, self.mount_dir])
+                if r.returncode:
+                    r = self.run(["mount", "-o", "noatime", dev, self.mount_dir])
+                if r.returncode:
+                    log.warning("USB drive %s couldn't be mounted: %s", dev, (r.stderr or "").strip()[-120:])
+                    continue
+                mp = self.mount_dir
+            d = os.path.join(mp, "easyscreen")
+            try:
+                os.makedirs(d, exist_ok=True)
+                t = os.path.join(d, ".w")
+                open(t, "w").write("1")
+                os.remove(t)
+            except OSError as e:
+                log.warning("USB drive %s isn't writable: %s", dev, e)
+                continue
+            self.dev, self.root = dev, d
+            log.info("USB drive %s: saving to %s", dev, d)
+            return d
+        os.makedirs(self.fallback, exist_ok=True)
+        return self.fallback
+
+    def usb(self):
+        return self.root is not None
+
+    def free_mb(self):
+        try:
+            st = os.statvfs(self.root or self.fallback)
+            return st.f_bavail * st.f_frsize // (1 << 20)
+        except OSError:
+            return 0

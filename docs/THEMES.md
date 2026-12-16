@@ -182,6 +182,11 @@ Midnight (preference key `hzscene`). Text is FreeSans (GNU FreeFont).
 |---|---|---|
 | CYD (320 x 240) | `cyd_horizon`, `cyd_horizon_demo` (Wi-Fi updates from `cyd_horizon/dist/`) | `src/boards/cyd/cyd_horizon.h` (flag `-DCYD_HORIZON=1`) |
 | T4-S3 (600 x 450, 450 x 600) | `t4s3_horizon`, `t4s3_horizon_demo` (`t4s3/dist/latest-horizon.json`) | `src/boards/t4s3/t4s3_horizon.h` (flag `-DTHEME_HORIZON=1`) |
+| CrowPanel 3.5" (test-branch, untested) | `crowpanel_horizon`, `crowpanel_horizon_demo` (`crowpanel_horizon/dist/`) | the CYD's `cyd_horizon.h`, drawn at 320 x 240 like the other CrowPanel screens until its 480 x 320 layout pass |
+
+With a Pi box linked, the Phone card and the PHONE cell show the "+PI" mark, a radar alert's head line adds "+POLICE" or
+"+CAMERA" while the Pi has one, and a Pi alert on its own gets a Horizon panel of its own (blue police, purple camera)
+with MUTE and NOT POLICE (CYD, test-branch).
 
 The scene is drawn from the 480 x 320 design at one scale (the screen's height), so the moon stays round in portrait.
 
