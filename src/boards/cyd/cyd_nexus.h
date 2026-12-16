@@ -24,8 +24,9 @@ static void nexusIdle(const View& v,const Snap& s) {
   auto txt=[&](nexus::Rect r,const char* st,uint16_t c,const Fnt* const* fs,int n){textBox(r.x,r.y,r.w,r.h,st,c,fs,n);};
   auto half=[](nexus::Rect r,int i){return nexus::Rect{r.x+4,r.y+4+i*(r.h-8)/2,r.w-8,(r.h-8)/2};};
   char k[64];snprintf(k,sizeof k,"%u",(unsigned)acc);
+  auto ring=[&]{for(int i=0;i<=48;i++){auto p=nexus::ringPoint(l.gauge,i);tft.fillCircle(p.x,p.y,nexus::ringDot(l.gauge),acc);}};
   if(chg(1,k)) {
-    for(int i=0;i<=48;i++){auto p=nexus::ringPoint(l.gauge,i);tft.fillCircle(p.x,p.y,nexus::ringDot(l.gauge),acc);}
+    ring();
     tft.fillRect(l.rule.x,l.rule.y,l.rule.w,l.rule.h,acc);
     tile(l.side1.x,l.side1.y,l.side1.w,l.side1.h,acc);
     tile(l.side2.x,l.side2.y,l.side2.w,l.side2.h,acc);
@@ -33,10 +34,20 @@ static void nexusIdle(const View& v,const Snap& s) {
     drawT("SETTINGS",l.settings.x+l.settings.w/2,l.settings.y+l.settings.h/2,MC_DATUM,white,FB12);
     hitClear();hitAdd(l.settings.x,l.settings.y,l.settings.w,l.settings.h,A_MENU);
   }
-  snprintf(k,sizeof k,"%s|%s|%u",metric,unit,(unsigned)acc);
+  // Menu > Info Box: a logo or car brand takes the middle of the gauge instead of the reading
+  const bool logo=!gInfoMatch && gInfo>=IB_LOGO1 && !gV1Active;
+  if(logo) snprintf(k,sizeof k,"logo|%d",gInfo); else snprintf(k,sizeof k,"%s|%s|%u",metric,unit,(unsigned)acc);
   if(chg(2,k)){
-    const Fnt big={nullptr,6,1};const Fnt* const fonts[]={&FB24x2,&big,&FB32,&FB24,&FB18,&F2};
-    txt(l.metric,metric,white,fonts,6);txt(l.unit,unit,acc,L_SM,3);
+    static int8_t wasLogo=-1;                       // switching between logo and reading: clear the inside of the ring
+    const int cx=l.gauge.x+l.gauge.w/2,cy=l.gauge.y+l.gauge.h/2;
+    const int in=nexus::minimum(l.gauge.w,l.gauge.h)/2-2*nexus::ringDot(l.gauge)-3;   // just inside the ring of dots
+    if(wasLogo!=(int8_t)logo||logo) tft.fillCircle(cx,cy,in,K_BLACK);
+    wasLogo=logo;
+    if(logo){ drawLogoAt(gInfo,cx,cy); ring(); }   // a big logo can reach the ring: the dots stay on top
+    else {
+      const Fnt big={nullptr,6,1};const Fnt* const fonts[]={&FB24x2,&big,&FB32,&FB24,&FB18,&F2};
+      txt(l.metric,metric,white,fonts,6);txt(l.unit,unit,acc,L_SM,3);
+    }
   }
   // Preserve the compass/voltage info-box reading; both need live telemetry.
   snprintf(k,sizeof k,"%d|%u",(int)state,(unsigned)acc);
