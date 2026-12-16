@@ -204,41 +204,49 @@
   {
    "name": "Strata",
    "by": "Jimmyhaffa",
-   "desc": "Horizontal status rails, selectable speedometer, compass, clock and vehicle brand panels. Host-rendered examples; fonts may differ slightly on device.",
+   "desc": "Horizontal status rails, selectable speedometer, compass, clock and vehicle brand panels. Screenshots from the device UI simulator.",
    "real": "cyd_strata/dist/cyd_strata-full-0x0.bin",
    "demo": "cyd_strata/dist/cyd_strata_demo-full-0x0.bin",
    "shots": [
     [
-     "docs/images/strata-theme/idle.png",
-     "Arc speedometer (shared layout host render)"
+     "docs/images/cyd-strata-theme/idle.png",
+     "Arc speedometer"
     ],
     [
-     "docs/images/strata-theme/compass.png",
-     "Compass (shared layout host render)"
+     "docs/images/cyd-strata-theme/compass.png",
+     "Compass"
     ],
     [
-     "docs/images/strata-theme/clock.png",
-     "Clock (shared layout host render)"
+     "docs/images/cyd-strata-theme/clock.png",
+     "Clock"
     ],
     [
-     "docs/images/strata-theme/brand-compass.png",
-     "Brand and compass (shared layout host render)"
+     "docs/images/cyd-strata-theme/brand-compass.png",
+     "Brand and compass"
     ],
     [
-     "docs/images/strata-theme/brand-heading.png",
-     "Brand and heading (shared layout host render)"
+     "docs/images/cyd-strata-theme/brand-heading.png",
+     "Brand and heading"
     ],
     [
-     "docs/images/strata-theme/brand-links.png",
-     "Brand and connections (shared layout host render)"
+     "docs/images/cyd-strata-theme/brand-links.png",
+     "Brand and connections"
     ],
     [
-     "docs/images/strata-theme/brand-only.png",
-     "Brand only (shared layout host render)"
+     "docs/images/cyd-strata-theme/brand-only.png",
+     "Brand only"
     ],
     [
-     "docs/images/strata-theme/connecting.png",
-     "Disconnected (shared layout host render)"
+     "docs/images/cyd-strata-theme/connecting.png",
+     "Disconnected"
+    ],
+    [
+     "docs/images/cyd-strata-theme/alert.png",
+     "Radar alert (shared alert screen)"
+    ],
+    [
+     "docs/images/cyd-strata-theme/menu.png",
+     "Home panel settings"
     ]
    ]
   }
