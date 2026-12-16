@@ -69,7 +69,7 @@ jobs:
       - name: Confirm previews match released firmware and main is unchanged
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^#define FW_VERSION "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' src/core/diag.h)
+          version=$(sed -n 's/^#define FW_VERSION "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' src/core/fw_version.h)
           test -n "$version"
           git fetch --depth=1 origin "refs/tags/v$version:refs/tags/v$version"
           git diff --quiet "v$version" HEAD -- src platformio.ini

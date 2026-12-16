@@ -218,6 +218,55 @@
      "Portrait dashboard (host render)"
     ]
    ]
+  },
+  {
+   "name": "Strata",
+   "by": "Jimmyhaffa",
+   "desc": "Horizontal status rails, selectable speedometer, compass, clock and vehicle brand panels. Screenshots from the device UI simulator.",
+   "real": "t4s3/dist/t4s3_strata-full-0x0.bin",
+   "demo": "t4s3/dist/t4s3_strata_demo-full-0x0.bin",
+   "shots": [
+    [
+     "docs/images/t4s3-strata-theme/idle.png",
+     "Arc speedometer"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/compass.png",
+     "Compass"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/clock.png",
+     "Clock"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/brand-compass.png",
+     "Brand and compass"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/brand-heading.png",
+     "Brand and heading"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/brand-links.png",
+     "Brand and connections"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/brand-only.png",
+     "Brand only"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/connecting.png",
+     "Disconnected"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/alert.png",
+     "Radar alert (shared alert screen)"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/menu.png",
+     "Home panel settings"
+    ]
+   ]
   }
  ]
 }

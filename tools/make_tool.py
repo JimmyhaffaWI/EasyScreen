@@ -6,15 +6,15 @@ The page is tools/tool_template.html. Each board contributes only its own files,
   <board>/dist/*.bin             merged 0x0 images (real + demo)
 Board buttons appear in the order of BOARD_ORDER below.
 
-One version number for everything: FW_VERSION in src/core/diag.h. The page version is made from it (firmware 1.3.0 ->
+One version number for everything: FW_VERSION in src/core/fw_version.h. The page version is made from it (firmware 1.3.0 ->
 EasyScreen 1.03, 1.3.1 -> 1.03.1), so the page, its file name dist/EasyScreen-<version>.html and index.html always match
 the firmware inside. An older dist/EasyScreen-*.html is removed."""
 import base64, glob, json, os, re, sys, time, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOARD_ORDER = ["t4s3", "cyd"]
-_fw = re.search(r'#define FW_VERSION "(\d+)\.(\d+)\.(\d+)"', open(os.path.join(ROOT, "src", "core", "diag.h")).read())
+_fw = re.search(r'#define FW_VERSION "(\d+)\.(\d+)\.(\d+)"', open(os.path.join(ROOT, "src", "core", "fw_version.h")).read())
 if not _fw:
-    sys.exit("FW_VERSION \"X.Y.Z\" not found in src/core/diag.h")
+    sys.exit("FW_VERSION \"X.Y.Z\" not found in src/core/fw_version.h")
 FW_VERSION = ".".join(_fw.groups())
 VERSION = "%d.%02d" % (int(_fw.group(1)), int(_fw.group(2))) + ("." + _fw.group(3) if int(_fw.group(3)) else "")
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "EasyScreen-%s.html" % VERSION)
