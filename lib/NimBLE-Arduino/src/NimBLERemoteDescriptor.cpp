@@ -132,6 +132,7 @@ NimBLEAttValue NimBLERemoteDescriptor::readValue() {
     ble_task_data_t taskData = {this, cur_task, 0, &value};
 
     do {
+        nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
         rc = ble_gattc_read_long(pClient->getConnId(), m_handle, 0,
                                  NimBLERemoteDescriptor::onReadCB,
                                  &taskData);
@@ -141,10 +142,6 @@ NimBLEAttValue NimBLERemoteDescriptor::readValue() {
             return value;
         }
 
-#ifdef ulTaskNotifyValueClear
-        // Clear the task notification value to ensure we block
-        ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
         nimbleBoundedWait(m_pRemoteCharacteristic->getRemoteService()->getClient()->getConnId(), NIMBLE_GATT_WAIT_MS);
         rc = taskData.rc;
 
@@ -311,6 +308,7 @@ bool NimBLERemoteDescriptor::writeValue(const uint8_t* data, size_t length, bool
     ble_task_data_t taskData = {this, cur_task, 0, nullptr};
 
     do {
+        nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
         if(length > mtu) {
             NIMBLE_LOGI(LOG_TAG,"long write %d bytes", length);
             os_mbuf *om = ble_hs_mbuf_from_flat(data, length);
@@ -329,10 +327,6 @@ bool NimBLERemoteDescriptor::writeValue(const uint8_t* data, size_t length, bool
             return false;
         }
 
-#ifdef ulTaskNotifyValueClear
-        // Clear the task notification value to ensure we block
-        ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
         nimbleBoundedWait(m_pRemoteCharacteristic->getRemoteService()->getClient()->getConnId(), NIMBLE_GATT_WAIT_MS);
         rc = taskData.rc;
 

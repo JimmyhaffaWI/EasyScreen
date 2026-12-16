@@ -5,6 +5,7 @@
 // The UI calls muteObserve() once per frame for the alert on screen, and muteUser() when the user taps MUTE / UNMUTE.
 #pragma once
 
+static bool ds1Now();   // ble_link.h, same translation unit
 static r8::MuteHold gMuteHold;
 static std::string gCurBand; static bool gCurHasF = false; static float gCurF = 0;   // the alert on screen
 
@@ -18,6 +19,13 @@ static bool muteObserve(const r8::Alert& a, bool jam) {
   // our own. Otherwise an unmute (from the V1's button or from the display) is undone right away.
   if (gV1Active) { gMuteHold.clear(); return a.muteVal == 2; }
 #endif
+  // A DS1 unmutes and re-mutes on its own (GPS low-speed muting and its own mute logic), so re-sending MUTE fights it
+  // and looks like the DS1 muting by itself. Show its own state and never re-mute it until that's mapped.
+  // DS1 mute field: 1 = audible, any other value = muted (Nexus DS1 library).
+  if (ds1Now()) { gMuteHold.clear(); return a.muteVal >= 0 && a.muteVal != 1; }
+  // An Escort / Cobra mute (9E 01) is a press of the detector's mute button, so sending it again could undo the mute.
+  // Show the detector's own state and never re-send it.
+  if (gEscActive) { gMuteHold.clear(); return a.muteVal == 2; }
   if (gMuteHold.observe(a.band, a.hasFreq, a.freqGhz, a.muteVal, millis()) && !jam) {
     dlog("[mute] %s %s unmuted by the detector after a manual mute: muting again", a.band.c_str(), a.freqStr.c_str());
     queueDetectorCommand("BTreqMUTE:1");

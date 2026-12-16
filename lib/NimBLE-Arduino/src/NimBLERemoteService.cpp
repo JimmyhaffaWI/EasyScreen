@@ -219,6 +219,7 @@ bool NimBLERemoteService::retrieveCharacteristics(const NimBLEUUID *uuid_filter)
     TaskHandle_t cur_task = xTaskGetCurrentTaskHandle();
     ble_task_data_t taskData = {this, cur_task, 0, nullptr};
 
+    nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
     if(uuid_filter == nullptr) {
         rc = ble_gattc_disc_all_chrs(m_pClient->getConnId(),
                              m_startHandle,
@@ -239,10 +240,6 @@ bool NimBLERemoteService::retrieveCharacteristics(const NimBLEUUID *uuid_filter)
         return false;
     }
 
-#ifdef ulTaskNotifyValueClear
-    // Clear the task notification value to ensure we block
-    ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
     nimbleBoundedWait(m_pClient->getConnId(), NIMBLE_DISC_WAIT_MS);
 
     if(taskData.rc == 0){

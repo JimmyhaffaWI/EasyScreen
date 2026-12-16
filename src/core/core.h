@@ -14,14 +14,11 @@
 #include "mute_hold.h"
 #include "ds1_protocol.h"
 #include "v1_protocol.h"
-#ifndef DETECTOR_ESCORT
-#define DETECTOR_ESCORT 0
-#endif
-#if DETECTOR_ESCORT
 #include "escort_protocol.h"
-#endif
 #include "uniden_settings.h"
 #include "diag.h"
+#include "link_text.h"      // the short link status words both themes show
+#include "link_policy.h"    // reconnect cadence, supervision timeout, link timings and counters (host-tested)
 
 #ifndef DEMO_MODE
 #define DEMO_MODE 0
@@ -32,7 +29,8 @@
 #define AUTOSWITCH 0
 #endif
 // Valentine One Gen2 (built-in Bluetooth) support (-DDETECTOR_V1=1): display only, own binary protocol (v1_protocol.h).
-// The phone relay is Uniden-only, so with a V1 linked it is not advertised. Mute works; lock-out and settings do not.
+// With a V1 linked the phone relay looks like a V1 Gen2 ("V1G2 Display"), so V1 apps such as JBV1 work through it,
+// settings included. Mute works from the display; the V1 has no lock-out.
 #ifndef DETECTOR_V1
 #define DETECTOR_V1 0
 #endif
@@ -41,18 +39,56 @@ static volatile bool gV1Active = false;     // linked detector is a Valentine On
 static char gV1Inject[200]; static volatile bool gV1InjectReq = false;   // "!v1feed <hex frames>" (screenshots)
 #endif
 static volatile uint8_t gV1Mode = 0;       // V1 sweep mode (v1::modeName), for the idle screen
+static volatile uint16_t gV1Bogey = 0;     // V1 bogey counter image: low byte = image 1, high byte = image 2 (blink)
 static volatile int gV1MuteReq = -1;        // -1 none, 0 unmute, 1 mute (UI -> BLE task)
-
-// Escort / Beltronics / Cobra (-DDETECTOR_ESCORT=1): display only, F5 binary protocol (escort_protocol.h). Scoped to the
-// models that log in from a third-party client without the withheld pre-login step (MaxCam 360c, Max 4, Cobra RAD 700i /
-// 490i); a Redline 360c or MAX 360c MKII connects but will not finish the login. UNTESTED on our hardware. The phone relay
-// is Uniden/V1-only, so it is not advertised while an Escort/Cobra is linked.
-static volatile bool gEscActive = false;    // linked detector is an Escort/Beltronics/Cobra
-static volatile int gEscMuteReq = -1;       // -1 none, 0 unmute, 1 mute (UI -> BLE task)
+static volatile int gV1ModeReq = -1;        // -1 none, 1 All Bogeys, 2 Logic, 3 Advanced Logic (UI -> BLE task, reqChangeMode)
 #if DETECTOR_V1
 static bool v1Name(const std::string& n) { return v1::nameIsV1(n); }
 #else
 static bool v1Name(const std::string&) { return false; }
+#endif
+// Escort REDLINE 360c / MAXcam 360c (Bluetooth LE) support (-DDETECTOR_ESCORT=1): own binary protocol with a login
+// (escort_protocol.h). Display only: no phone relay for an Escort (its app would need the detector's own login, see
+// docs). Writes: mute (F5 02 9E 01) and the sensitivity setting, both verified on real detectors. Cobra: unmute 9E 00 (verified).
+#ifndef DETECTOR_ESCORT
+#define DETECTOR_ESCORT 0
+#endif
+// USB "!trace on": per-frame lines (Escort rx / pkt) printed on USB only, never in the persistent logs. Off at boot:
+// they used to push the setting changes and mute events out of the logs during a drive.
+static volatile bool gTrace = false;
+static volatile bool gEscActive = false;    // linked detector is an Escort (or the demo is showing one: "!model Redline 360c")
+static volatile int gEscMuteReq = -1;       // -1 none, 0 unmute (Cobra only: 9E 00), 1 mute (UI -> BLE task)
+static volatile bool gEscToggle = false;    // the linked Escort-protocol detector is a Cobra (front button toggles): UNMUTE sends 9E 00
+static volatile bool gEscCobra = false;     // the linked Escort-protocol detector is a Cobra (Cobra service, model info maker 03, "RAD 700i" / "RAD 490i")
+// Cobra lock-out from the display (LOCK OUT / UNLOCK on X and K alerts, UNLOCK on any locked-out one): F5 01 80 locks
+// out, F5 01 81 unlocks (verified from Drive Smarter 2026-12-13 16:56). The Cobra keeps a lock-out by GPS position and
+// applies it on the next encounter, so the alert on show keeps alerting. Its acks 84 6F / 86 6F are not proof: only the
+// band byte (bit 5 clear) shows LOCKED. Never sent to a Redline or MaxCam.
+static volatile int gEscLockReq = -1;       // -1 none, 1 lock out, 0 unlock (UI -> BLE task, Cobra only)
+// Escort family: this alert shows LOCKED only when its own band byte has bit 5 clear (esc::bandLockedOut).
+static inline bool escAlertLocked(const r8::Alert& a) { return gEscActive && a.lockedOut; }
+// Cobra: LOCK OUT on its X and K alerts, UNLOCK on any alert it reports locked out.
+// No GPS on the detector (RAD 490i, 97 -> 81 00): no LOCK OUT or UNLOCK, the Cobra keeps a lock-out by GPS position.
+static volatile int gEscGps = -1;           // GPS fitted (esc::gpsFitted): 1 yes, 0 no, -1 not known
+static volatile bool gEscColorOk = true;    // the linked Cobra has a display color setting (16): not the RAD 490i
+// Every Escort-family detector with a GPS (Redline, MAX, Cobra RAD 700i) offers LOCK OUT on X and K; the RAD 490i has no GPS.
+static inline bool escLockButton(const r8::Alert& a) { return gEscActive && gEscGps != 0 && (a.band == "X" || a.band == "K" || a.lockedOut); }
+static volatile int gEscSens = -1;          // Escort sensitivity (setting 01) as last read, -1 unknown (esc::sensName)
+static volatile int gEscSensReq = -1;       // UI -> BLE task: set sensitivity to this value
+static uint8_t gEscSensList[8]; static volatile uint8_t gEscSensN = 0;   // the values the detector lists, in its order
+static volatile bool gEscLogin = false;     // the detector asked for our login and accepted it (writes work only then)
+static volatile int gEscQuiet = -1;         // Cobra Quiet Drive (setting 29) as last read: 1 on, 0 off, -1 unknown
+static volatile int gEscQuietReq = -1;      // UI -> BLE task: set Quiet Drive (Cobra only), 1 on, 0 off
+// Cobra settings page: every value is the detector's own report (-1 until read), never the tap's guess.
+static volatile int gEscAutoMute = -1;      // setting 07: 1 on, 0 off
+static volatile int gEscColor = -1;         // setting 16: 1 Red, 2 Green, 3 Blue, 6 Yellow, 7 White (esc::cobraColorName)
+static volatile int gEscSetReq = -1;        // UI -> BLE task: a Cobra setting write, (number << 8) | value (esc::cobraSettingOk)
+static volatile int gEscBand0 = -1, gEscBand4 = -1;   // band block bytes b0 and b4 as last read (8C reply), -1 unknown
+static volatile int gEscBandReq = -1;       // UI -> BLE task: (esc::CobraBand << 1) | on, written read-modify-write
+#if DETECTOR_ESCORT
+static bool escName(const std::string& n) { return esc::nameIsEscort(n); }
+#else
+static bool escName(const std::string&) { return false; }
 #endif
 // Real build: the menu closes itself when an alert/camera warning arrives, so it can't hide one.
 // Demo build: fake alerts never stop, so the menu is allowed to stay open.
@@ -80,6 +116,7 @@ struct Shared {
   r8::AlertSnapshot alerts;
   bool connected = false;
   uint32_t telMs = 0;
+  uint32_t upMs = 0;                                 // when the link came up (0 = down)
   uint32_t pktOk = 0, pktBad = 0, notifyCount = 0;   // telemetry packets decoded / not decodable / via notification
   char lastRaw[48] = "";                             // last raw telemetry text, for on-screen diagnostics
   r8::DetSettings det;                               // the detector's display settings (Settings1), defaults until read
@@ -105,16 +142,21 @@ struct Guard {
 
 
 // Short on-screen trace of the connect steps (shown while linked but no data), also echoed to serial.
+// dlog is called from the UI loop, the BLE task and the NimBLE host task (Escort notifications), so the trace ring is
+// updated under the event log's own lock (dg::mux, a spinlock: never held across anything that blocks). dg::log
+// takes the same lock itself, so it runs outside this one.
 static char gDiag[12][46];
 static volatile uint32_t gDiagSeq = 0;
 static void dlog(const char* fmt, ...) {
   char b[72];
   va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
   dg::log("%s", b);                                   // event log (Diagnostics menu, Wi-Fi page, serial)
+  portENTER_CRITICAL(&dg::mux);
   uint32_t i = gDiagSeq;
   if (i < 12) { strlcpy(gDiag[i], b, sizeof gDiag[0]); }
   else { for (int k = 1; k < 12; k++) memcpy(gDiag[k-1], gDiag[k], sizeof gDiag[0]); strlcpy(gDiag[11], b, sizeof gDiag[0]); }
   gDiagSeq = i + 1;
+  portEXIT_CRITICAL(&dg::mux);
 }
 
 // Relay mode: the display also acts as a Bluetooth copy of the detector so a phone app (HighwayRadar) can
@@ -127,7 +169,8 @@ static void dlog(const char* fmt, ...) {
 #define RELAY_FORWARD_WRITES 1
 #endif
 static volatile int gPhone = 0;   // phones connected to the relay over an encrypted link with a bond (the only ones served)
-static char gModelTxt[8] = "";    // detector model for the status line ("R8W"), set by the BLE task
+static char gModelTxt[16] = "";   // detector model for the status line ("R8W", "Redline 360c"), set by the BLE task
+static volatile uint8_t gLinkPhase = lt::SEARCH;   // while the link is down: searching, connecting, or the detector refused pairing (set by the BLE task)
 
 // Phone pairing works like the detector's own BT Pairing mode: a phone can only pair (bond) while the display is in
 // pairing mode. The window opens for PAIR_BOOT_MS at power-up when no phone is paired yet, and for PAIR_MENU_MS from the
@@ -203,6 +246,8 @@ struct View {
   int extraAlerts = 0;
   bool linkOn = true;
   uint32_t pktOk = 0, pktBad = 0;     // diagnostics, shown while connected but no telemetry yet
+  int dataAgeS = -1;                  // seconds since the detector last sent data (-1 = nothing since the link came up)
+  int upAgeS = -1;                    // seconds since the link came up (-1 = down)
   char raw[48] = "";
 };
 
@@ -220,6 +265,8 @@ static View buildView() {
   if (s.tel.hasHeading) v.heading = s.tel.heading;
 
   bool fresh = s.telMs != 0 && (now - s.telMs) < 5000;
+  v.dataAgeS = s.telMs ? (int)((now - s.telMs) / 1000) : -1;
+  v.upAgeS = s.connected && s.upMs ? (int)((now - s.upMs) / 1000) : -1;
   int p = r8::primaryAlert(s.alerts);
 
   if (!s.connected) {
@@ -279,6 +326,10 @@ static void setLinkEnabled(bool on) {
 // UI state mirrored for the USB console ("!ver") and the settings tool
 static bool menuOpen = false;            // the board UI sets this while a menu page is showing
 static bool menuDirty = false;
+
+// Restart on purpose: close every Bluetooth link cleanly first (a bonus, never relied on: a power cut gives no chance),
+// optionally write the drive log out (only from the UI loop, which owns the drive log file), then restart. ble_task.h.
+static void gracefulRestart(const char* why, bool flushLog);
 
 // Implemented in commands.h (after the board UI is included), used by the UI
 static void applyBrightness();
