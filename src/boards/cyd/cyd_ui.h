@@ -10,6 +10,13 @@
 #include "net_update.h"
 #include "FreeSansBold32pt7b.h"     // big band label (tools/make_gfxfont.py)
 
+#ifndef CYD_MONOLITH
+#define CYD_MONOLITH 0
+#endif
+#if CYD_MONOLITH
+#include "../monolith_status.h"
+#endif
+
 namespace ui {
 
 // ------------------------------------------------------------------ settings (Preferences namespace "r8cyd")
@@ -205,6 +212,9 @@ static int abOf(r8::BandGrp b) {
 }
 static uint32_t segRGB(int i) { return i == 0 ? 0x3CE65A : i <= 4 ? 0xFFD700 : i == 5 ? 0xFF8C00 : 0xFF1E14; }
 static uint32_t accentRGB(const r8::DetSettings& d) {
+#if CYD_MONOLITH
+  if (!gColSrc) return 0xFFAC19;
+#endif
 #if CYD_HORIZON
   (void)d; return HZ_ACC[gHzScene & 3];                                 // the Horizon look: menus in the scene's light colour
 #endif
@@ -768,6 +778,9 @@ static void alertScreen(const View& v, const Snap& s) {
 #endif
 #if CYD_REDLINE
 #include "cyd_redline.h"       // the Redline idle and alert screens (redlineIdle / redlineAlert), used by loop() below
+#endif
+#if CYD_MONOLITH
+#include "cyd_monolith.h"
 #endif
 #if CYD_HORIZON
 #include "cyd_horizon.h"       // the Horizon idle and alert screens (horizonIdle / horizonAlert), used by loop() below
@@ -1807,6 +1820,9 @@ static void loop(const View& v) {
 #elif CYD_REDLINE
       if (v.mode == M_ALERT || v.mode == M_CAM) redlineAlert(v, s);
       else redlineIdle(v, s);
+#elif CYD_MONOLITH
+      if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
+      else monolithIdle(v, s);
 #elif CYD_HORIZON
       if (v.mode == M_ALERT || v.mode == M_CAM) horizonAlert(v, s);
       else horizonIdle(v, s);

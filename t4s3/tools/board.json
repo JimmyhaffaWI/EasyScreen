@@ -156,6 +156,13 @@
    ],
    "real": "t4s3/dist/t4s3_horizon-full-0x0.bin",
    "demo": "t4s3/dist/t4s3_horizon_demo-full-0x0.bin"
+  },
+  {
+   "name": "Monolith",
+   "by": "Jimmyhaffa",
+   "desc": "Minimal black and amber instrument dashboard, live connection status, large speed readout and existing shared menus.",
+   "real": "t4s3/dist/t4s3_monolith-full-0x0.bin",
+   "demo": "t4s3/dist/t4s3_monolith_demo-full-0x0.bin"
   }
  ]
 }
