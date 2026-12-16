@@ -127,7 +127,13 @@ The status line shows `+PHONE` while a phone is connected.
   at power-up when no phone is paired, 2 minutes from menu > Pair phone or USB `!pair [seconds]` (`!pair 0` ends it).
   Every relay characteristic and CCCD needs an encrypted link; Pairing Requests outside pairing mode are refused in
   `src/core/relay_gate.c`; only encrypted, bonded links get notifications, reads and writes, and other links are dropped.
-  Up to 4 phone bonds; detector bonds are never evicted. `!forgetphones` (menu > Forget phones) removes phone bonds,
+  Up to 4 phone bonds; detector bonds are never evicted. The bond store holds 12 bonds on the T4-S3 (4 phones and up to
+  8 detectors: Uniden, DS1, Escort; 5 notification settings each, about 1.3 KB more of the 20 KB settings partition
+  than the CYD's 8 bonds, which is still well inside it) and 8 on the CYD. When there is no room to pair a new detector (the store is
+  full and every bond is a detector's or a phone connected right now) the display says so instead of failing
+  silently: the picker shows "Display memory full. Forget a detector.", the status line "Memory full", and the log
+  "bond store full". `!forgetdet <addr>` frees one (`!bonds` lists them; there is no on-screen way yet). A build with
+  the smaller store can't read more than 8 bonds: forget extras before going back to an older build. `!forgetphones` (menu > Forget phones) removes phone bonds,
   `!bonds` lists bonds and links. R/Tach reconnects by itself only to devices the phone has bonded with, so bonding is
   also what makes the automatic reconnect work. Details: [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
@@ -156,11 +162,180 @@ demo build `!demo <s>` (hold the demo at second s; -1 runs it) and `!alert <raw 
 ESP32-S3 images are flashed at 0x0 like the CYD ones. Uploads use 115200 (faster speeds failed on this board's USB).
 
 ## PC tool (R8-CYD-Tool.html)
-Open `R8-CYD-Tool.html` in Chrome or Edge (no install). Connect to the COM port, flash the real or demo firmware (both are embedded; the flashing library downloads on first use), change every setting, and read/save the diagnostics log. Rebuild it with `python3 tools/make_tool.py real.bin demo.bin R8-CYD-Tool.html`. USB commands: `!ver !get !list !set bright|info|layout|link N !set acol I V !reboot !clearlog`.
+Open `R8-CYD-Tool.html` in Chrome or Edge (no install). Connect to the COM port, flash the real or demo firmware (both are embedded; the flashing library downloads on first use), change every setting, and read/save the diagnostics log. Rebuild it with `python3 tools/make_tool.py real.bin demo.bin R8-CYD-Tool.html`. USB commands: `!ver !get !list !set bright|info|layout|link N !set acol I V !reboot !clearlog`, and for connection tests `!pick <addr> !drop !linkstats !trace on|off` (see Connection reliability below).
 
 ## Diagnostics
 Menu > **Diagnostics** shows the last event-log lines and counters (detector connects/drops, phone connects/drops, free memory), and has a **Wi-Fi log page** switch. With it ON, join the Wi-Fi network `R8CYD-LOG` (password `update123` on the CYD (T4-S3: `r8cyd-diag`)) on a phone or PC and open `http://192.168.4.1` for the full log, raw packets and a plain-text download (`/log.txt`). The page can also save your home Wi-Fi; the display then shows its home-network address too. The page switches itself off after 20 minutes.
+
+**T4-S3: saved Wi-Fi networks and the Wi-Fi clock.** The T4-S3 keeps up to 5 Wi-Fi networks (e.g. home and the car's
+hotspot). Add one in Menu > Software Update > Wi-Fi networks (tap it, type the password) or on the Wi-Fi log page's
+**Wi-Fi networks and time zone** page (`/nets`, phone-friendly); forget one on either. The phone page never changes a
+saved network's password (forget it first), accepts only small form posts addressed to `192.168.4.1` (cross-site posts
+are refused), and the log page switches off 20 minutes after it was switched on, whatever the traffic. Passwords are up
+to 63 characters. Passwords stay in the display's
+settings and are never shown, logged or printed. Every join scans, then tries the saved networks in range in this order:
+the **preferred** one first (at most one, set on the Saved Network page) when it is in range, then the strongest first;
+a join that fails moves on to the next one before giving up.
+A few seconds after the detector link is up, and every 6 hours while powered, the display joins briefly (Bluetooth stays
+up), sets its clock over SNTP, checks for a newer build if at least 40 KB of memory is free with a 32 KB free block
+(the same gate applies to the page and USB checks; a skipped check logs why), and turns Wi-Fi off. It never installs by
+itself: a newer build shows "Update available" on the Software Update tile. Only a build newer than the running one is
+offered or installed (build dates compared), and Install refuses a manifest that changed since the check. A time
+server date earlier than the firmware's build date is ignored. The manifest must be under 4 KB and the image must fit
+the spare app slot. A new build is kept after 30 s of the screen running plus a detector link or a Wi-Fi join, or
+after 5 minutes otherwise; a reset before that rolls back, and the old build then shows "Update rolled back" once. A Wi-Fi icon shows in the
+top bar while Wi-Fi is connected. Once a check has found a newer build, a small download-arrow icon in the accent
+color sits next to it (both orientations, both themes) and stays until the update is installed; the menu tile also
+says "Update available". The clock is a fallback: a Uniden set to the Time display shows the local time where
+the sensitivity used to be (12 h with AM/PM, 24 h when the detector uses km/h), and drive-log lines get a `[time]` line
+with the date and time. The time zone comes from the Uniden's own GMT/DST settings (Settings1 bytes 91/92) while one is
+linked, otherwise from the display's setting (default US Pacific with daylight saving time; US zones and UTC offsets on
+`/nets`). The clock sync contacts pool.ntp.org, time.google.com and time.cloudflare.com, and the update check GitHub.
+**Roaming (home and car hotspot).** The background job never starts while an alert is on screen or within 10 s of the
+last one, and an alert that comes up during a job stops it (the update check is dropped, the clock stays if it was
+already set) and is logged. After a failed attempt (nothing in range, or every join failed) it tries again in 15 minutes
+instead of 6 hours, and after 4 failures in a row it waits the normal 6 hours; a success resets that. On the Saved Network
+page, **Connect now** runs the clock and update check on that network right away and shows the result in plain words
+(joined or why not, clock set, update available or latest), and **Preferred** puts it first whenever it is in range, even
+when another saved network is stronger.
+USB: `!wifi` lists the saved names with numbers (a preferred one is marked), `!wifi use <n>` (clock and update check on
+network n now, answer with `!update`), `!wifi prefer <n|off>`, `!wifi forget [name]`, `!time`, `!time sync`, `!tz list`, `!tz <n>`.
 The same log is on the USB serial port (115200 baud): send `l` for the full dump, `s` for a status line; a status line is printed every 30 s. The event log survives crashes and resets (not power loss) and records the reset reason at each boot.
+
+## Connection reliability (power cuts)
+In a car power goes away with no warning: the display on an always-on USB cable while the detector loses power with
+the ignition, both at once, or only the display. Nothing gets a chance to disconnect, so reconnecting must never depend
+on a clean disconnect. The rules (`src/core/link_policy.h`, host-tested; `src/core/ble_task.h`):
+
+- **Short supervision timeout.** A detector that loses the display without a disconnect keeps the dead link until its
+  supervision timeout runs out, and doesn't advertise meanwhile. NimBLE opens links with 2.56 s. A detector asking for
+  more than 4 s gets about 3 s (never below the spec minimum, never more than it asked), 2 to 4 s is granted as asked,
+  and under 2 s is raised to about 3 s (a DS1 asks for 1.25 s and dropped twice in 5 link-ups about 6 s after getting
+  it, bench 2026-12-13). For 2 s after a detector's request the Uniden / DS1 link starts no read (both DS1 drops were a
+  read sent then that never got an answer). A Valentine One gets what it asks for. A lost link logs its reason:
+  `[ble] detector link lost (reason 520 link lost, phones:0)` (520 is a supervision timeout). Logged: `[link] detector asks 30-50ms lat 0 sup 6000ms, given 3000ms` and the
+  parameters in effect, `[link] params 45ms lat 0 sup 2560ms`.
+- **Reconnect at once.** After a failed try (not seen, or connect not answered) the next try starts 100 ms later for the
+  first minute of a run (boot, pick or drop), then about 1 s later, with a 5 s connect window. A detector that comes back,
+  or one that only advertises in a short burst after it lost the link, is caught at once. A host that stays busy has its
+  own back-off and recovery. An Escort-family pairing refusal waits 2 s doubling to 8 s (Uniden: 10 s to 60 s).
+- **Same address every boot.** The display's random static address comes from its chip (`e0:00:01:xx:xx:xx`) and is set
+  at every boot before anything connects, so a bonded detector sees the same peer after a reset. A directed advert to us
+  is logged (`[link] directed advert to us from <addr>`), and a nameless advert from the saved detector keeps its known
+  name. Uniden and DS1 bonds survive a reset of the display (NVS). An Escort pairs anew on every connect.
+- **Escort family: no identity key, and more addresses.** A 574 (`connect not answered`) means the detector advertised
+  but ignored our connect. Bench 2026-12-13 20:39 (Cobra RAD 490i): after a clean drop the address in use got 574 and
+  the second one worked, after the next drop both got 574 for 35+ min, through a display restart, while a Mac connected
+  at once. Inferred cause: Network Privacy mode. The display used to send its identity key (IRK) when pairing, and a
+  controller that holds a peer's IRK ignores that peer's identity address, the only address the display connects from.
+  So an Escort-family detector is now paired without it (ENC key only). Addresses already burned that way are left for
+  a fresh one: after 2 refusals in a row (574s and refused pairings count alike, and a connect that works at the link
+  level keeps the count: only the detector's first answer clears it) the next try comes from a new address, up to 8 in
+  turn (`e0:00:01`, `03`, `05` ... `0f`, `[link] not answered or refused 2 times: 3rd display address next`). Tries that
+  saw nothing switch too: 3 in a row (connect err 13, or a scan that didn't find it) and the next try comes from the
+  address the detector last answered on, or a new one if that is the one not seeing it (`[link] not seen 3 times: 2nd
+  display address next`). Why: soak 2026-12-13 (Cobra RAD 700i, display-only cut), 1 round in 11 saw nothing for 3
+  minutes, 22 tries all from the first address, until the Cobra was power cycled. A boot starts on the address the
+  detector last answered on (NVS, `[link] starting on the 2nd display address (last answered there)`). Not yet bench
+  tested.
+- **Escort family: scans in between.** After 2 direct connects that fail, one scan (up to 6 s; Uniden: after 4). A scan
+  takes every advert a connect would, plus the ones a connect can't (not connectable, or the detector under another
+  address), and the advert window logs them.
+- **Escort first request.** No answer at all 3 s after link-up: subscribe again and resend (`[esc] no answer in 3s`),
+  try the second write characteristic at 6 s, drop at 9 s so the next try pairs anew. A link that ends with no answer
+  counts like a refused pairing, so two in a row switch the display address.
+- **Escort that needs the app's account login.** A Redline 360c or Max 360c MKII (the layout with the account
+  characteristics `b5e22df1` / `df2`) pairs and then answers nothing (bench 2026-12-13: 10 power cuts, 20+ tries). After
+  2 such links in a row the display shows NOT SUPPORTED, "Needs Escort app login" (picker: "The Redline 360c needs the
+  Escort app login. Not supported yet.") and tries again every 5 minutes instead of every 20 to 40 s. A pick or the
+  menu ends the wait, and any answer clears it.
+  Since 2026-12-14 the layout is learned before pairing, so the phone keeps its bond: the first connect to an
+  Escort-family address looks at the services unpaired (`[esc] layout before pairing: ...`), the account layout is
+  closed there and never paired, the plain one pairs as before. The layout is kept per address (NVS `escl`), so a
+  known account-layout detector is not even connected (`[esc] ... needs the Escort app login: not connecting`). During
+  the look a Security Request from the detector is ignored (vendored NimBLE `ble_sm.c`, `g_nimbleSecReqHold`), and our
+  old keys for it are removed only once it is going to pair. A look whose link is gone retries after 1 s with nothing
+  counted, and after 2 of those (or one that found neither service on a live link) that address pairs as before (RAM
+  only). After a paired link the layout is stored from what the link proved: an answer stores plain, the account layout
+  with no answer stores account. A pick of an address stored as account pairs it once (`[esc] picked, stored as needing
+  the Escort app: pairing it once`): the phone may lose its pairing then, and the link decides what is stored.
+- **No name, Escort services.** A detector picked or saved with no name we know is checked for the Escort and Cobra
+  services before pairing, and runs the Escort session if it has one (named from its device name, or "Escort
+  detector"), never the Uniden session.
+- **Connected means answered.** Escort, Cobra and V1 show connected (screen and picker) at the detector's first answer
+  or frame, not at link-up. A link that never answers stays CONNECTING.
+- **The run clock stops at the answer.** A run of tries (`gTrySince`) ends at the detector's first answer, not at a
+  link-level connect, so a detector that links and then refuses or stays silent gets NOT FOUND after 20 s, the advert
+  window and the slower retry after a minute like any other. A connect that took counts as an advert (never NOT
+  ADVERTISING).
+- **Uniden and DS1: no data, no link.** Subscribes refused twice and nothing read: dropped and tried again 2 s later
+  (`[ble] subscribe failed, no data read: dropping, trying again`). Linked with no data at all (notified or read) for
+  15 s: dropped and reconnected (`[ble] no data from the detector for 15s: dropping the link`, `lk::dataSilent`). The
+  picker says connected only once the detector answered (first telemetry).
+- **Picker scans only fill the list.** With auto-switch on, the scan that fills an open picker no longer chooses the
+  detector to connect to or its name (a Cobra was driven as a Uniden when an R8 was seen first).
+- **A pick goes first.** A picker tap or `!pick` cancels a connect still waiting for another detector and closes a link
+  still being set up to one (pairing, discovery). A pick of the detector being connected keeps that link (`[ble] detector picked: ... (link
+  kept)`, then `picked->connected 0.0s ->ready ...`) instead of closing it and pairing again, and no wait after a failed
+  setup (the 5 s after `data svc/chars missing`) holds a pick back.
+- **BLE task watchdog, linked or not.** The BLE task beats on every pass and in every wait. Linked: 20 s without a
+  beat drops the link, a second stall restarts. Not linked (connect, pairing, discovery, a client delete): 60 s without
+  a beat with the link on restarts the display (`[ble] BLE task stuck 61s at step p, no link: restarting`), since there
+  is no link to drop. Steps: `k` connect, `p` pairing, `N` subscribe, `b` back-off wait. Test: `!stall down` (TEST_HOOKS)
+  blocks the task 75 s at its next pass while not linked.
+- **Own address lost.** A host reset can clear the display's random address (every connect err 21). It is put back
+  at once; if connects still fail with err 21 for 10 s in a row, the display restarts (`[ble] no own address for 10s
+  (err 21): restarting`).
+- **Clean disconnect is a bonus.** Every restart the display chooses (`!reboot`, `!det`, Find new detector, the BLE
+  watchdog, the host-busy recovery, and any other `esp_restart` through a shutdown handler) terminates every link and
+  waits up to 500 ms first (`[link] restart (<why>): closed 1 link(s) in 40ms`). A reset from the USB chip (esptool, a
+  firmware upload), a crash or a power cut can't, and doesn't need to.
+
+**Log lines per run.** A run starts at boot (timed from the reset), a pick or a dropped link, and ends at the detector's
+first answer: `[link] boot->connected 2.1s ->ready 3.0s` (also `picked->` and `drop->`), written to the drive log at
+once. A run with no answer after 20 s says why once: `[link] boot: no link in 20s, 6 tries, err 13 timeout, not seen`
+or `[link] boot: linked, no answer in 20s`. Connect failures name the error, for the first 5 tries of a run and then once
+a minute, with the display address used (`[ble] connect failed (err 13 timeout, not seen), try 3, 1st addr`;
+`[link] boot->connected 9414ms (1 failed tries), 2nd addr`). Common errors: 13 not seen (not advertising, or advertising
+only to someone else), 574 seen but the connect was not answered, 2 the host is busy.
+
+**Advert window** (while the link is down and a detector is saved): every 10 s for the first 3 minutes of a run, then once
+a minute, `[link] adv 10s 1st 2 tries scan 6.0s 14 devs det i1 d0 s0 n0 else 0`: the display address in use, connect
+tries, time spent scanning, devices the scans reported, then the scans that saw the saved detector by the type of its
+advert (i connectable, d directed to us, s scannable only, n not connectable) and adverts with its name from another
+address (`else`, then `[link] adv: RAD 700i also at <addr>`). NimBLE reports a device once per scan, so these count
+scans, not adverts. A connect try listens but reports nothing: only scans fill the window. Reading a failure: scans
+running, other devices seen and `det` all zero = the detector isn't advertising to anyone we can hear (holding a link, to
+us or another central such as a phone app, or silent); `n` or `s` only = advertising but not connectable; `else` = it
+came back under another address.
+
+**NOT ADVERTISING.** Soak 2026-12-13: after a display power cut a Cobra RAD 700i sometimes (about 1 in 12 to 25) stops
+advertising for 10+ minutes (`det i0 d0 s0 n0` while others are seen) and only a power cycle of the detector brings it
+back. Nothing the display sends can fix that. So once a run of tries has gone 45 s with other devices seen but no advert
+from the saved detector (at its address, or its name at another), the screen shows NOT ADVERTISING, "Turn the detector
+off and on" (status line "RAD 700i not advertising"), and the log gets `[link] detector silent 45s, asking for a power
+cycle` once (again only after it advertised in between). Scans that see nothing at all, or under 45 s, keep NOT FOUND.
+Tries go on as before and connect as soon as it advertises again (`lk::Silence`, `lt::NOTADV`).
+
+**What the persistent logs keep (Escort).** The first reply of each kind per link, the settings at first sight
+(`[esc] settings 01=10 16=0 ...`), every change (`[esc] setting 01: 10 -> 9`), every `80`, `9E`, `84` and `86` event, mute
+changes, and one line per alert episode (`[alert] start KA 34.712 GHz str 5 (1)`, `[alert] end after 12s, up to 2 at
+once`). Per-frame lines (`[esc] rx0 ...`, `[esc] pkt ...`) only with `!trace on`, on USB only, never persisted.
+
+**USB commands for a connection soak** (115200 baud, every reply starts with `@`):
+
+| Command | What it does |
+|---|---|
+| `!pick <addr>` | Same path as a picker tap: switch to that detector (name and address type from the scan list, else from the detectors linked before). `@OK pick <addr> "<name>" type <t>` |
+| `!drop` | Close the detector link cleanly. The display reconnects by itself and logs `[link] drop->connected ... ->ready ...`. |
+| `!reboot` | Restart after a clean disconnect. |
+| `!linkstats` | Counters since power-up (kept over resets, not power loss): `@LINKSTATS boots picks connects ready drops failconns failtries waits restarts` (failconns: runs from a boot, pick or drop with at least one failed try, counted once; failtries: every failed connect or pairing try), one `@LINKERR <err> <count> <name>` per error, `@LINKTIME <boot\|picked\|drop> n <runs> connected <avg s> ready <avg s>`, `@LINKBOOT <this boot's run line>`, `@LINKNOW <linked\|down> up <s> saved <addr>`, `@END linkstats`. `!linkstats clear` zeroes them. |
+| `!stall down` | TEST_HOOKS: block the BLE task 75 s while not linked. Expect a restart within about 60 s, then a reconnect. |
+| `!trace on` / `!trace off` | Per-frame Escort lines on USB (off at boot). |
+
+The abrupt case is tested with a hard reset over USB, which is a power cut as far as Bluetooth goes:
+`esptool.py --chip esp32s3 --port <port> --after hard_reset chip_id` (or `run`). Read the boot's result with `!linkstats`
+(`@LINKBOOT`). The detector's own power cut is the other half: switch it off and on and look for `drop->`.
 
 ## Mute button (removed)
 The on-screen MUTE button was removed: it was linked to random HighwayRadar disconnects. The code is still behind `-DMUTE_BUTTON=1` but is off by default.
@@ -227,14 +402,32 @@ tolerant of shorter packets and of alerts with no direction field (no arrow is d
 generic "ALERT" instead of being ignored. If a model doesn't connect or shows no data, the diagnostics page and the raw packet
 text on screen show what it sends.
 
+R9W (by name, `r8::nameIsR9W`): its alert packets have 8 slots, front group 0-3 and rear group 4-7, and one signal shows up
+in both groups, sometimes twice in one group, up to 1 MHz apart, with different mute values
+(`0&0&0&0&1,00,K,1,54,24.1410,R,1,&0&0&0`). Within one packet the display merges (a) the same band in different groups
+within 1 MHz, (b) the same band at exactly the same frequency in one group, and laser with the same gun id
+(`r8::r9wMerge`): the strongest copy's strength and direction, locked out over muted over not muted. Door openers a few
+MHz apart in one group stay separate. Mute field value 5 is Mute Memory on the R9W (inferred from a drive: the detector's
+screen said Mute Memory), so it is shown as locked out (read as 3, MUTE MEMORY). An empty 9th field is not jammer data.
+Logged per new packet as `[alert] r9w 2 slots -> 1 (merged 1): K 24.1250 s4 F m5>3` (raw field 8, `>3` where it was
+read as Mute Memory). Other Uniden models (R8 series, R4, R9, DS1): no merge, 5 shows as BLOCKED as before.
+
 ## Radenso DS1 (early)
 
 Built in with `-DDETECTOR_DS1=1` (on in the T4-S3 builds). From our own captures: the DS1 advertises as `DS1@xx` with a
 random static address starting `e0:00:01`, uses the same GATT services and characteristics as the Uniden detectors,
 pairs the same way (BT pairing mode, "just works"), and sends the same text formats. A laser alert looks like
-`1,00,LASER,5,0,00.0000,0,1&0&0&0` (mute field 2 when muted) and idle telemetry like `00.0&0&0,0,0,D&0&14`. It doesn't
-notify, so the display reads it once a second. `BTreqMUTE:0/1` works. Packets are parsed in `src/core/ds1_protocol.h`.
-Settings writes are off unless built with `-DDS1_WRITES=1`. Not yet seen: radar alerts, lock-out (`BTreqMMEM`), GPS data.
+`1,00,LASER,5,0,00.0000,0,1&0&0&0` (mute field: 1 audible, any other value muted, as in Radenso's own library) and idle telemetry like `00.0&0&0,0,0,D&0&14`. It doesn't
+notify, so the display reads it once a second. Since 2026-12-13 the display subscribes the way Radenso's Nexus library
+does: Response (`5987b4ef`, `RDrespACK` / `RDrespNAK`, logged as `[ds1] resp ...`) first, then Setting1, then Alerts,
+then telemetry. Whether alert notifications then arrive is logged (`[ds1] alert notify`); polling stays on as the
+fallback. `BTreqMUTE:0/1` works. Packets are parsed in `src/core/ds1_protocol.h`.
+A few seconds after link-up the display reads Setting1 once (81 bytes, 4 s timeout) and logs the bytes that make a DS1
+mute on its own, in the Nexus layout: `[ds1] setting1 81B lsm=40 mrcd_lsm=40 ka_lsm=0 automute=1,2,4 knotch=3 units=0`
+(low speed mute bytes 3, 72, 79, auto mute 61 to 63, K notch 67, units 59). Settings writes are off unless built with
+`-DDS1_WRITES=1`, and even then the display never sends a Uniden setting number to a DS1. Only two USB commands write,
+with the DS1's own numbers, then read Setting1 again: `!ds1 lsm off` (`BTreqSETC:3=0`, `72=0`, `79=0`) and
+`!ds1 automute off` (`BTreqSETC:61=0`). Not yet seen: radar alerts, lock-out (`BTreqMMEM`), GPS data.
 
 The display uses a random static address of the same `e0:00:01` form, because the phone app only lists devices with it.
 
@@ -306,7 +499,7 @@ This is a convenience display; the detector itself is the safety device.
 
 The CYD (build flag `-DDETECTOR_V1=1`) can link to a Valentine One Gen2 over its built-in Bluetooth. It is found by name
 (V1G2, "V1 Gen2", Valentine, V1C, "V1 ...") or by the advertised service `92A0AFF4-9E05-11E2-AA59-F23C91AEC05E`. No pairing.
-The display subscribes to the two notify characteristics (`92A0B2D4...` short, `92A0B4E0...` long), writes to `92A0B6D4...`, and sends
+The display subscribes to the two notify characteristics (`92A0B2CE...` short, `92A0B4E0...` long), writes to `92A0B6D4...`, and sends
 `reqVersion` (0x01) and `reqStartAlertData` (0x41). Frames are `AA dest orig id len payload checksum AB`; `len` includes the checksum, which
 is the byte sum from `AA` through the payload. A frame is only accepted when length, checksum and end byte agree (payloads can contain `AA`).
 
@@ -322,23 +515,27 @@ is the byte sum from `AA` through the payload. A frame is only accepted when len
 The layout was taken from the open-source Radar-Auto project's description of the protocol; the code here was written separately.
 Parser tests: `g++ -std=c++17 -I cyd/src cyd/test/v1_test.cpp -o /tmp/v1_test && /tmp/v1_test` (37 checks). Not yet tested on a real V1.
 
-## Escort / Beltronics / Cobra (in the shipping builds; awaiting hardware verification)
-`src/core/escort_protocol.h` (with `escort_keys.h`) is our own implementation of the Escort Bluetooth protocol: the BLE GATT layout (service and characteristic ids), packet framing and a stream parser, the challenge-and-answer login (XTEA, 35 rounds), command and reply ids, and readers for the settings, model and alert replies. `test/esc_test.cpp` tests it on a PC. It is compiled into the shipping builds (`DETECTOR_ESCORT=1` in `[core]`) and listed in the installer for the four models that log in from a third-party client (MaxCam 360c, Max 4, Cobra RAD 700i, RAD 490i); end-to-end verification on our own hardware is still pending.
+## Escort / Beltronics / Cobra
+`src/core/escort_protocol.h` (with `escort_keys.h`) is our own implementation of the Escort Bluetooth protocol: the BLE GATT layout (service and characteristic ids), packet framing and a stream parser, the challenge-and-answer login (XTEA, 35 rounds), command and reply ids, and readers for the settings, model and alert replies. `test/esc_test.cpp` and `test/esc_alert_test.cpp` test it on a PC. It is compiled into every build (`DETECTOR_ESCORT=1` in `[core]`); the session that drives it is `escSession` in `src/core/ble_task.h`. Tested on our own MaxCam 360c, Redline 360c, Max 4, Cobra RAD 700i and RAD 490i.
 
 Sources and provenance:
 - **Framing, login, command ids:** the reverse-engineering project https://github.com/qoq/esclib.github.io (AGPL-3.0, "qoq"). We credit it, and the login keys in `escort_keys.h` are the values it published.
 - **GATT service/characteristic ids** (the `esc::uuid` namespace), **the alert decode, the family-byte behaviour and the Cobra findings:** https://github.com/vortexopenclaw/radar-detector-protocols (MIT code / CC BY 4.0 docs), obtained by **passively observing the Bluetooth traffic of real detectors**. Only the radar path is kept (`ESCORT_SERVICE`, `ESCORT_LIVE_TX`/`_RX`, the Cobra service id, and the standard Device Information service); other characteristics some models expose (camera, Wi-Fi, etc.) are left out by policy.
 
-**Verified alert decode.** The alert record layout is now decoded and tested (`esc::decodeAlert` / `esc::alerts`, with `esc::Alert`, `esc::bandName`, `BAND_*`, `DIR_*`): band `(r2 & 0x1F) >> 2`, frequency `((r2 & 0x03) << 14) | ((r1 & 0x7F) << 7) | (r0 & 0x7F)` MHz, strength from r3 (short `82` form) or r3/r4 with an arrow in r3 bits 5–6 (long `A9` form), laser pulse rate in the frequency field on Cobra, and band-byte bit 5 clear = the detector suppressing/locking out that alert. `test/esc_test.cpp` checks these against captured sample frames. This is the piece that was the main blocker; it is confirmed on real detectors (Redline 360c, MAX 360c MKII, MaxCam 360c, Max 4, Cobra RAD 700i/490i).
+From our own detectors: the Redline 360c advertises `REDLINE 360c` and the MaxCam 360c `ESCORT MAXcam 360c` / `MAXcam360`, both with service `b5e22de9-31ee-42ab-be6a-9be0837aa344` (the MaxCam also advertises `c46b558b-8dbb-46a8-a991-d0b6ea0ddd60`). Every characteristic needs an encrypted link. Both paired with the display ("just works") without any button press. On the MaxCam, packets go to `b5e22dea` (write) and come back on `b5e22deb` (notify). Our MaxCam never finished encryption with keys from an earlier pairing, so the display pairs anew on every Escort connect.
+
+Login order (Redline 360c, MaxCam 360c, Max 4 and RAD 490i, `esc::LoginSeq`), taken from Drive Smarter's S22 snoops of 2026-12-13 (Redline 17:09, Cobra 11:27, 16:41, 16:42), which use it on every connect: about 0.8 s after the last subscribe the client sends its own challenge `F5 0B A3` first. A Redline sends its challenge `A1`, the client answers `A4` (XTEA of A1 under `KEYS_BLE`), the detector answers `A2` (XTEA of the A3 under `KEYS_BLE_DETECTOR`), the client sends `F5 02 A5 00`, the Redline sends a new `A1` and `A3 01`, the client answers `A4`, the Redline sends `A3 00`, and about 3 s after `A5 00` the client sends the first status request `F5 01 94`. All four answers in the snoops match our keys byte for byte. A Redline answers nothing before this (bench 2026-12-13: `94` first got no answer at all). No answer to `A3` in 2.4 s: the same `A3` again, once (`esc::LoginSeq::resendDue`, logged as `[esc] login A3 resent`), as the app did for the Max 4. None in 5 s: the display sends `94` the old way. None in 9 s: it drops the link. Each step is logged as `[esc] login A3 sent / A1 got / A4 sent / A2 got / A5 sent` with its bytes. The Cobra RAD 700i keeps the older order (`94` first), which it answers. The RAD 490i uses `LoginSeq`.
+
+New models, initial support (S22 snoop of Drive Smarter 2026-12-13 18:09 to 18:22, not bench tested). **Escort Max 4** (advertises `MAX 4` and the Escort service): the first `A3` got no answer, the app resent it 2.4 s later, then the Max 4 sent `A1` and `A2` together (split over two notifications) and `A3 00` right after the `A4`, before any `A5`. Our `A4` matches the app's byte for byte. It also sends notifications that are not F5 frames (9 to 19 random-looking bytes, some trailed by zeros, after login bursts and after every combined `99` frame): `esc::feedNotify` drops a notification that starts with anything but `F5` while no packet is open (logged once as `[esc] non-F5 notification dropped`, counted at link end). Alerts use the short `82` form (Ka `74 0E 32` = 34.676 GHz, strength 0 to 31, no direction, no arrows). Every 80 s it sends status plus the whole `82` list, `F5 07 99 03 82 <records>` (idle `F5 03 99 03 82`), read as an alert table. Its version `F5 0E 92 40 "10.050\3.006"` has no closing 00 (`esc::versionText`, logged as `[esc] version`). `D1 00` gets `F0 D1` (unsupported), and the display never sends `D1`. Settings: the Redline map (inferred), sensitivity values `00 01 05 06` like the MaxCam, display color `16` the 360c table, no `1B` arrow mode, new `2A` unknown, 6-byte band block. **Cobra RAD 490i** (advertises `RAD 490i` and the Cobra service, write `b5e22dea`, notify `b5e22deb`): model reply maker `00`, not `03`, so a Cobra is known by the Cobra service or its name (`esc::nameIsCobra`), never by that byte. Login in the app's order (`LoginSeq`). Same settings as the 700i (`01`, `07`, `29`, 5-byte band block) but no `16` display color (the tile is hidden, `83 16` is never sent) and no GPS (`97` gets `81 00`, logged as `[esc] gps fitted 0`): no LOCK OUT or UNLOCK on its alerts, and the request is never sent. It answers each `82 <n>` with `8B` and an `8A <n> <v>`, read like any settings reply. `A6 03` is ignored. **Escort M2 dash cam** (advertises `M2`, the Cobra service id, which is not a GATT service on it, and `c46b558b`, no F5 protocol): `esc::advIsCamera` keeps it out of the picker and auto-connect (by the name, or `c46b558b` without the Escort detector service, which a MaxCam also advertises). The picker labels the Max 4 and RAD 490i "initial support" (`esc::initialSupport`).
+
+Verified on our MaxCam 360c: the session (status `F5 01 94`; our login request `A3`, whose answer checks out against the detector key set; `F5 01 A5`, after which the detector sends its own login request `A1` about 4.5 s later; our answer `A4`; status `A3 00`), model, version, GPS, settings read, setting info (allowed values), the sensitivity write (`F5 03 83 01 vv`, ignored before the login, accepted after, read back, restored), the mute command echo, and a live alert in the short `82` form (`F5 05 82 5A 0E 32 06` = Ka 34.650 GHz). The frequency rule (`(r1 << 7) | r0` MHz, plus 16384 for K-band types, 32768 for Ka) is inferred from that sample and three public ones; the display only shows a frequency inside the band's range.
+
+A detector with a public address (the Escorts) keeps address type 0 when picked; the picker used to turn type 0 into
+random, so the connect looked for an address that did not exist. The display lists Escorts in the picker by model, links, shows the detector's sensitivity on the idle screen and steps it with a long press (the detector's own list; a Cobra RAD 700i shows its own mode names, setting `01` = 0 Auto, 7 Low, 8 Medium, 9 High, 10 Extreme, verified from Drive Smarter's writes `F5 03 83 01 <val>` on 2026-12-13; a long press on a Cobra steps Auto, Low, Medium, High, Extreme by sending `F5 03 83 01 <val>` (`esc::cobraSensNext`, logged as `[esc] cobra set 01 = <val>`) and asks for the settings again 400 ms later, so the mode on screen is always the one the detector reports, never the tap's guess; not read yet: "Cobra mode not read yet". A DS1 long press does nothing and shows no pop-up. Cobra setting `29` is Quiet Drive, 1 on and 0 off, logged as `[esc] quiet drive on` / `off`; its tile is on the Cobra Settings page below, a tap sends `F5 03 83 29 <1 / 0>` (verified from Drive Smarter 2026-12-13), logged as `[esc] cobra set 29 = <val>`, then reads the settings back 400 ms later; USB `!escquiet 1` / `0` takes the same path. Never sent to a Redline or MaxCam). Cobra Settings page (Menu > Detector > Cobra Settings, shown beside Back while a Cobra is linked; USB `!ui cobra`): Sensitivity, Quiet Drive, Auto Mute, Laser, Ka, Ka Super Wide, MultaRadar and Display Color. Each tile shows the detector's own report, "not read yet" before one, "not linked" without a Cobra; a tap sends the change and the value moves only when the read-back arrives. Settings (verified from Drive Smarter 16:43): `F5 03 83 <n> <v>` for `07` auto mute (1 on, 0 off), `16` display color (1 Red, 2 Green, 3 Blue, 6 Yellow, 7 White, a tap steps to the next), `29` Quiet Drive and `01` sensitivity (the long press path), only verified values (`esc::cobraSettingOk`), logged as `[esc] cobra set <n> = <v>` and read back with `84 00` 400 ms later; USB `!cobraset <hex n> <v>`. Bands: the Cobra keeps them in one block, read with `F5 01 86` at link-up and answered `F5 06 8C b0 00 00 00 b4`; b0 bit 5 laser, bit 1 Ka, bit 2 Ka Super Wide (verified), b4 MultaRadar `06` on, `00` off (verified 17:03 from the Cobra's own menu; any other value, like the `02` / `04` Drive Smarter's MRCD and MRCT switches wrote, shows as Mixed and a tap turns it on). A band tap writes the whole block back as read with one bit (or b4) changed, `F5 06 85 b0 b1 b2 b3 b4` (`esc::cobraBandsWith`), logged as `[esc] cobra laser off: bands 26 .. 06 -> 06 .. 06`, and reads it again with `86` 400 ms later; every new block is logged as `[esc] cobra bands 26 00 00 00 06: laser on, Ka on, Ka SW on, MultaRadar on`. Not read yet: nothing is sent. USB `!cobraband laser|ka|kasw|multi 1|0`. Cruise alert (`13`, inferred) and screen saver (`25`) are not on the page. A Cobra in Yellow or White keeps the display's accent as it was (the Escort color map has no such colors), follows its display colour and arrow mode, and shows alerts with band, frequency, arrow and strength. An Escort-family detector sends no speed we read, so its idle screen has no speed box (both T4-S3 themes) until one has come in on that link (`esc::SpeedSeen`, `esc::showSpeedBox`): the sensitivity and the line below it take the full width. Mute (bench 2026-12-13, Cobra RAD 700i and MaxCam 360c): the display sends `F5 02 9E 01`, which the detector echoes back. `9E` is a press of the mute button. On a Redline or MaxCam there is no unmute: after a mute the button reads Muted and does nothing. The mute state on screen comes from status `99` bit 2 (`0x04`), the `9E 01` echo and the detector's own mute button `F5 02 80 01` (`esc::MuteTrack`). Cobra RAD 700i (bench 13:30): `9E 01` sets muted, a second `9E 01` does not unmute, so its echo always means muted. Each press of its front button sends `80 01`: muted, one press unmutes; unmuted, it mutes; on an X or K alert the press within 3 s of a mute opens the Cobra's lock-out prompt and the press within 3 s of that locks the alert out, both kept muted (logged as `[esc] mute event 80 01 (button: lockout prompt, stays muted)`). `99` doesn't reliably follow the button and is ignored. Each alert starts unmuted. Once muted the button reads UNMUTE and sends `F5 02 9E 00` (verified from Drive Smarter 2026-12-13 16:49 on K, Ka and laser: echoed in about 100 ms, status `99` back from `07` to `03`), logged as `[esc] cobra unmute tx 9E 00`. A `9E 00` echo during an alert counts as unmuted. Cobra laser alerts carry the gun's pulse rate in the frequency bytes, shown as LASER with "125 PPS" on the line below (an alert row: "LASER 125"), and logged once per laser alert as `[laser] pps=125`. Lock-out (bench 13:30, Cobra K): locking out with its buttons sent `F5 02 84 6F` and turned the K record's band byte from `0x29` to `0x09`; unlocking sent `F5 02 86 6F` and turned it back. So band byte bit 5 (`0x20`) clear = locked out, read on X, K and Ka records from every Escort-family detector (not laser: the Cobra's laser records come as `0x18` and `0x38` unlocked; not photo radar). Such an alert shows grey with LOCKED (`escAlertLocked`), from its own band byte only; logged as `[esc] locked out (shows LOCKED) (pkt ...)`. `84 6F` / `86 6F` are acks, not proof (Drive Smarter 16:50: `84 6F` came back twice with no lock-out), logged as `[esc] lockout event 84 6f`. Lock-out from the display (every build): a Cobra's X and K alerts get LOCK OUT, and any alert it reports locked out gets UNLOCK. They send `F5 01 80` / `F5 01 81` (verified from Drive Smarter 2026-12-13 16:56), logged as `[esc] cobra lock out f50180, applies next encounter (alert now not locked)` / `[esc] cobra unlock f50181 (...)`. The Cobra keeps a lock-out by GPS position and applies it on the next encounter (17:01: the band byte stayed `0x29` while that alert lasted, the next encounter went to `0x09`), so the alert on show keeps alerting and the display notes "Locks out next time". It needs a GPS fix on the detector (the 16:50 tries without one did nothing); the display doesn't know the fix and never blocks the tap. A Redline or MaxCam gets no LOCK OUT button and the request is never sent to one. No phone relay. The Redline paired once but never answered (that firmware didn't send `A5` yet) and then refused new connections from the display until power-cycled; not yet retried. Drive Smarter, after pairing and before subscribing, writes the account email to `b5e22df1` (handle 0x003C) and an account secret to `b5e22df2` (0x003E), each ASCII + 00 in write requests of up to 20 bytes, then subscribes `...ded`, `...df0`, `...deb` in that order (S22 snoop 2026-12-13 17:08:59). The display now subscribes an Escort in that order. TEST_HOOKS builds: USB `!esccred none|dummy|empty` (saved, default none, applies from the next Escort link, never on a Cobra) writes "test@example.com", 00 and "dummypassword123", 00 (dummy) or a lone 00 to each (empty) before subscribing, logged as `[esc] cred <mode>: <ok> of <n> writes ok`, then `[esc] cred <mode>: answered 94 after <ms> ms (first pkt ..)` or `no answer to 94 in 10 s`. Reads of `...df1` are logged by length only.
+
 
 **Cobra.** Verified: a Cobra RAD 490i advertises `COBRA_IRADAR_SERVICE` but exposes the *same* Escort characteristics inside it (`b5e22dea` write, `b5e22deb` notify) and speaks the identical F5 protocol. So Cobra is genuinely level with Escort now — same code path, same alert decode. Identify Cobra vs Escort by name or service id, **not** by the F5 95 family byte (it is `0x00` on every Escort and the RAD 490i, `0x03` on the RAD 700i — it does not encode the brand; an earlier version of this module wrongly treated it as a brand code, now corrected). The Escort M2 dash cam also advertises the Cobra service id but is not a detector (no `b5e22dea`/`b5e22deb` pair); filter it out.
 
-**Cobra RAD 490i settings and markers (new in 0.7.1, reference only — no settings UI yet).** The RAD 490i's full settings map is now verified and recorded in `esc::cobra` (`escort_protocol.h`): sensitivity, brightness, auto-mute, voice, units, cruise/over-speed alert, language, detail, screen saver, quiet drive, K-low-band enable and caution area. Cobra uses the same `RQ_SETTING_SET 0x83`/`RS_SETTINGS 0x8A` commands as Escort but its own numbers and values, so a Cobra must use the `esc::cobra::CST_*` table, not the Escort `ST_*` one. GPS markers (red-light camera, speed camera, speed trap) write with `RQ_MARKER_SET 0x93` and echo on `RS_MARKERS 0x97`; at login the detector reports which switches it has via `RS_BAND_MASK 0x8F` and `RS_MARKER_MASK 0x9B`. Two rules the app follows: always write back every bit you read (markers keep an undocumented bit 4 set; band/marker blocks are written whole), and don't expect the detector to skip a write of a value that's already set. **Band-label correction:** in the band-enable block, `b0` bit 1 is **K band, not Ka**, on the RAD 490i and the Escort Max 4 (and the RAD 700i's old "Ka" label for that bit was also wrong). This is the band-*enable* mask only; the `BAND_*` codes decoded from a live alert record are a separate, unchanged mapping.
+**Cobra RAD 490i settings and markers (0.7.1).** The RAD 490i's full settings map is now verified and recorded in `esc::cobra` (`escort_protocol.h`): sensitivity, brightness, auto-mute, voice, units, cruise/over-speed alert, language, detail, screen saver, quiet drive, K-low-band enable and caution area. Cobra uses the same `RQ_SETTING_SET 0x83`/`RS_SETTINGS 0x8A` commands as Escort but its own numbers and values, so a Cobra must use the `esc::cobra::CST_*` table, not the Escort `ST_*` one. GPS markers (red-light camera, speed camera, speed trap) write with `RQ_MARKER_SET 0x93` and echo on `RS_MARKERS 0x97`; at login the detector reports which switches it has via `RS_BAND_MASK 0x8F` and `RS_MARKER_MASK 0x9B`. Two rules the app follows: always write back every bit you read (markers keep an undocumented bit 4 set; band/marker blocks are written whole), and don't expect the detector to skip a write of a value that's already set. **Band-label correction:** in the band-enable block, `b0` bit 1 is **K band, not Ka**, on the RAD 490i and the Escort Max 4 (and the RAD 700i's old "Ka" label for that bit was also wrong). This is the band-*enable* mask only; the `BAND_*` codes decoded from a live alert record are a separate, unchanged mapping. The display's Cobra Settings page names that switch K.
 
-Still missing before more of this is usable:
-- The withheld pre-login step on the Redline 360c and MAX 360c MKII (a third-party client pairs and subscribes but gets no login reply without it). The MaxCam, Max 4 and Cobra models log in end-to-end from a third-party client. The MAX 360c MKII additionally needs a bonded, encrypted link (numeric-comparison pairing) before it accepts the account write — without the bond the write fails with ATT error `0x05` and it stays silent (0.7.1).
-- No unmute on the Redline; several model-specific quirks (see the source repo's per-model notes).
-- End-to-end verification on *our* hardware. The protocol is compiled in (`DETECTOR_ESCORT=1`) and the four logging-in models are in the installer, but no unit has been confirmed on our boards yet.
-- A settings/marker control UI (the RAD 490i map above is wired as reference constants only; nothing drives them yet).
-
-Provenance: the GATT ids, alert decode, family-byte behaviour, Cobra characteristics and the RAD 490i settings/marker maps are from **[vortexopenclaw/radar-detector-protocols](https://github.com/vortexopenclaw/radar-detector-protocols)** (MIT code / CC BY 4.0 docs), captured from real detectors; this folds in through their 0.7.1 release. The login/XTEA and keys remain from qoq (AGPL-3.0) — that repo deliberately does not publish keys or the login computation. Licensing note unchanged: resolve the qoq AGPL terms before shipping anything built on its code.
+Provenance: the GATT ids, alert decode, family-byte behaviour, Cobra characteristics and the RAD 490i settings/marker maps are from **[vortexopenclaw/radar-detector-protocols](https://github.com/vortexopenclaw/radar-detector-protocols)** (MIT code / CC BY 4.0 docs), captured from real detectors. Licensing note unchanged: resolve the qoq AGPL terms before shipping anything built on its code.

@@ -26,6 +26,10 @@ jobs:
           /tmp/r8test
           g++ -std=c++17 -Wall -Wextra -Werror -I src/core test/v1_test.cpp -o /tmp/v1test
           /tmp/v1test
+          g++ -std=c++17 -Wall -Wextra -Werror -I src/core test/esc_test.cpp -o /tmp/esctest
+          /tmp/esctest
+          g++ -std=c++17 -Wall -Wextra -Werror -I src/core test/esc_alert_test.cpp -o /tmp/escalert
+          /tmp/escalert
       - name: Monolith dashboard layout and status tests
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror test/monolith_test.cpp -o /tmp/monolith-test

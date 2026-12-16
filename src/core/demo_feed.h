@@ -16,6 +16,8 @@ static void demoSettings() {
 // Generates the same text the detector sends and runs it through the real parser.
 static int gDemoPin = -1;                // "!demo <second>": hold the demo at one moment (screenshots); -1 = run
 static char gDemoAlert[160] = "";        // "!alert <raw>": show this exact alert packet (demo build); "!alert" clears
+static bool gEscDemo = false;            // "!escfeed <hex>": show this Escort alert table (decoded by the Escort parser)
+static r8::AlertSnapshot gEscDemoSnap;
 static void demoFeed() {
   static uint32_t last = 0;
   if (millis() - last < 250) return;
@@ -51,7 +53,8 @@ static void demoFeed() {
   r8::AlertSnapshot aa;
   bool okT = r8::parseTelemetry(tel, tt);
   if (gDemoAlert[0]) strlcpy(al, gDemoAlert, sizeof al);
-  bool okA = r8::parseAlerts(al, aa);
+  bool okA = r8::parseAlerts(al, aa, r8::nameIsR9W(gModelTxt));   // "!model R9W": the R9W merge
+  if (gEscDemo) { aa = gEscDemoSnap; okA = true; }
   Guard gd;
   g.connected = true;
   if (okT) { g.tel = tt; g.telMs = millis(); }

@@ -173,7 +173,7 @@ static void clStatusText(char* out, size_t n, const View& v, bool alert, int mor
   const bool shot = ::gShot;
   const char* model = gModelTxt[0] ? gModelTxt : "R8W";
   size_t k = 0;
-  if (!(v.connected || shot)) { snprintf(out, n, "%s", v.linkOn ? "Looking for the detector..." : "Radar Link is off (menu)"); return; }
+  if (!(v.connected || shot)) { char mdl[16]; lt::model(mdl, sizeof mdl, gModelTxt); lt::bar(out, n, v.linkOn, gLinkPhase, mdl); return; }
 #if DEMO_MODE
   if (!shot) k = snprintf(out, n, "DEMO (fake alerts)");
   else
@@ -187,17 +187,40 @@ static void clStatusText(char* out, size_t n, const View& v, bool alert, int mor
   if (!alert && !v.heading.empty() && k < n) k += snprintf(out + k, n - k, "   %s", v.heading.c_str());
   if (pairingActive() && !shot) { int ps = pairingSecsLeft(); if (k < n) k += snprintf(out + k, n - k, "   PAIRING %d:%02d", ps / 60, ps % 60); }
   else if ((gPhone > 0 || shot) && k < n) k += snprintf(out + k, n - k, k ? "   +PHONE" : "+PHONE");
-  if (more > 0 && k < n) snprintf(out + k, n - k, k ? "   +%d more" : "+%d more", more);
+  if (more > 0 && k < n) k += snprintf(out + k, n - k, k ? "   +%d more" : "+%d more", more);
+  if (gWifiIcon && k < n) snprintf(out + k, n - k, k ? "   " LV_SYMBOL_WIFI : LV_SYMBOL_WIFI);   // Wi-Fi connected right now
 }
 
 // ------------------------------------------------------------------ idle
-struct ClIdle { Slot label, cap, stat; lv_obj_t* scan[14] = {}; int nScan = 14; } CLI;
+struct ClIdle { Slot label, cap, stat; lv_obj_t* scan[14] = {}; int nScan = 14;
+  bool wide = false; esc::SpeedSeen spd; } CLI;   // wide: no info box (Escort family with no speed), the rest takes its place
+// Scanning bar boxes across x .. x + w at y.
+static void clScanPlace(int x, int w, int y) {
+  const int gap = CG.por ? 5 : 4, sw = (w - 4 - (CLI.nScan - 1) * gap) / CLI.nScan, sx = x + (w - (CLI.nScan * sw + (CLI.nScan - 1) * gap)) / 2;
+  for (int i = 0; i < CLI.nScan; i++) { lv_obj_set_pos(CLI.scan[i], sx + i * (sw + gap), y); lv_obj_set_size(CLI.scan[i], sw, CG.scanH); }
+}
+// With or without the info box. Landscape: the label, caption and bar take the full width, centred. Portrait: they move
+// up into the middle of the space above the strip.
+static void clIdleLayout(bool wide) {
+  CLI.wide = wide;
+  const ClGeo& g = CG;
+  const int x = wide && !g.por ? 20 : g.px, w = wide && !g.por ? g.W - 40 : g.pw;
+  const int dy = wide && g.por ? (g.divY - (g.capY + 34 - g.idleLabelY)) / 2 - g.idleLabelY : 0;
+  const lv_align_t al = g.por || wide ? LV_ALIGN_CENTER : LV_ALIGN_LEFT_MID;
+  const lv_text_align_t ta = al == LV_ALIGN_CENTER ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT;
+  Slot* ss[2] = {&CLI.label, &CLI.cap};
+  for (Slot* s : ss) { moveSlot(*s, x, w); lv_obj_set_x(s->box, x); lv_obj_set_style_text_align(s->l, ta, 0); lv_obj_align(s->l, al, 0, 0); }
+  lv_obj_set_y(CLI.label.box, g.idleLabelY + dy); lv_obj_set_y(CLI.cap.box, g.capY + dy);
+  clScanPlace(x, w, g.scanY + dy);
+}
 static void clBuildIdle(lv_obj_t* scr, const r8::DetSettings& d) {
   CLI = ClIdle();
   clGeo(false);
   clAlloc();
   const ClGeo& g = CG;
   onTap(scr, "screen (menu)", goPage, PG_MENU);
+  // long press: step the detector's sensitivity, as on the Vortex screen (idleLongPress: Uniden, Escort, V1 writes only)
+  lv_obj_add_event_cb(scr, [](lv_event_t*) { idleLongPress(); }, LV_EVENT_LONG_PRESSED, nullptr);
   clInfoBuild(scr, false, accentRGB(d));
   box(scr, 0, g.divY, g.W, 2, COL_UNLIT);
   const lv_align_t al = g.por ? LV_ALIGN_CENTER : LV_ALIGN_LEFT_MID;
@@ -205,27 +228,41 @@ static void clBuildIdle(lv_obj_t* scr, const r8::DetSettings& d) {
   CLI.cap = slot(scr, g.px, g.capY, g.pw, 34, COL_GREY, al);
   CLI.stat = slot(scr, 14, g.line1, g.W - 28, 28, COL_GREY, LV_ALIGN_LEFT_MID);
   CLI.nScan = 14;
-  const int gap = g.por ? 5 : 4, sw = (g.pw - 4 - (CLI.nScan - 1) * gap) / CLI.nScan, sx = g.px + (g.pw - (CLI.nScan * sw + (CLI.nScan - 1) * gap)) / 2;
-  for (int i = 0; i < CLI.nScan; i++) CLI.scan[i] = box(scr, sx + i * (sw + gap), g.scanY, sw, g.scanH, COL_UNLIT, 0);
+  for (int i = 0; i < CLI.nScan; i++) CLI.scan[i] = box(scr, 0, 0, 1, 1, COL_UNLIT, 0);
+  clScanPlace(g.px, g.pw, g.scanY);
 }
 static void clUpdateIdle(const View& v, const Snap& s) {
   const r8::DetSettings& d = s.det;
   clInfoUpdate(v, s);
+  {                                                   // Escort family (Cobra RAD 700i): no speed, so no empty box
+    const bool data = v.connected && v.mode != M_NODATA && v.mode != M_SEARCH;
+    const bool boxOn = esc::showSpeedBox(gEscActive, CLI.spd.update(v.connected, data && s.tel.hasSpeed));
+    show(CI.frame, boxOn); show(CI.top.box, boxOn); show(CI.big.box, boxOn); show(CI.cap.box, boxOn);
+    if (boxOn == CLI.wide) clIdleLayout(!boxOn);
+  }
+  moveSlot(CLI.stat, 14, CG.W - 28);
   char lab[24] = "", cap[48] = "";
   uint32_t lc = accentRGB(d);                         // CLEAR in the detector's color
-  bool scanOn = false;
-  if (!v.linkOn) { strcpy(lab, "LINK OFF"); lc = COL_GREY; }
-  else if (!v.connected) { strcpy(lab, "SEARCHING"); lc = COL_GREY; }
-  else if (v.mode == M_NODATA) { strcpy(lab, "NO DATA"); lc = COL_GREY; snprintf(cap, sizeof cap, "ok:%u bad:%u", (unsigned)v.pktOk, (unsigned)v.pktBad); }
+  bool scanOn = false, sensText = false;              // sensText: the caption is the sensitivity mode
+  gIdleCity = (s.connected && d.valid && !ds1Now() && !gV1Active && !gEscActive) ? d.cityMode : -1;   // for the long press
+  if (!v.linkOn || !v.connected) { char mdl[16]; lt::model(mdl, sizeof mdl, gModelTxt); lt::idle(lab, sizeof lab, cap, sizeof cap, v.linkOn, v.connected, false, gLinkPhase, mdl, v.dataAgeS); lc = COL_GREY; cap[0] = 0; }
+  else if (v.mode == M_NODATA) {                      // linked, but the detector sends nothing: say so in plain words
+    char mdl[16]; lt::model(mdl, sizeof mdl, gModelTxt); lt::idle(lab, sizeof lab, cap, sizeof cap, true, true, true, gLinkPhase, mdl, v.dataAgeS, v.upAgeS);
+    lc = CL_AMBER;
+  }
   else {
     scanOn = true;
     const bool own = gColSrc != 0;
     if (own && gArrowCol[AB_CLEAR] >= AC_N) lab[0] = 0;                // "Clear text" turned off in the colors page
     else { strcpy(lab, "CLEAR"); if (own) lc = r8::ARROW_PALETTE[gArrowCol[AB_CLEAR] % 7]; }
     // the detector's sensitivity mode when its display shows it (Auto, Highway ...), else the CYD's "SCANNING"
-    if (d.displayMode == r8::DM_SCAN || d.displayMode == r8::DM_TIME || ds1Now()) strcpy(cap, "SCANNING");
-    else snprintf(cap, sizeof cap, "%s", r8::CITY_NAMES[d.cityMode & 3]);
+    // Escort: its sensitivity (setting 01, esc::sensName; Cobra: esc::cobraSensName) where a Uniden shows its mode;
+    // SCANNING until read or when the value has no name yet (logged as "[esc] setting 01 = n")
+    if (gEscActive) { const char* sn = esc::sensNameFor(gEscSens, gEscCobra); strlcpy(cap, sn ? sn : "SCANNING", sizeof cap); sensText = sn != nullptr; }
+    else if (d.displayMode == r8::DM_SCAN || d.displayMode == r8::DM_TIME || ds1Now()) strcpy(cap, "SCANNING");
+    else { snprintf(cap, sizeof cap, "%s", r8::CITY_NAMES[d.cityMode & 3]); sensText = true; }
   }
+  gIdleShowsSens = sensText;                          // long press: no toast when the caption shows the change
   setColor(CLI.label.l, lc);
   slotText(CLI.label, lab, &font_mont_b56, &font_mont_b32);
   show(CLI.label.l, lab[0] != 0);
@@ -257,6 +294,7 @@ struct ClAlert {
   Slot band, state, freq, unit, stat;
   Slot rowDir[2], rowBand[2], rowFreq[2];
   lv_obj_t *arrow = nullptr, *bar = nullptr, *div = nullptr;
+  int statW = 186;                                     // the strip text's full width
   lv_obj_t *btnMute = nullptr, *btnLock = nullptr, *lblMute = nullptr, *lblLock = nullptr;
   int wide = -1, lockShown = -1, nRows = -1, barW = 0;
   bool hasBox = false, demoMenu = false;
@@ -282,7 +320,7 @@ static void clBtnStyle(lv_obj_t* b, lv_obj_t* l, const char* txt, uint32_t col, 
   setColor(l, filled ? 0x000000 : col);
 }
 
-static void clBuildAlert(lv_obj_t* scr, const r8::DetSettings&) {
+static void clBuildAlert(lv_obj_t* scr, const r8::DetSettings& d) {
   A = AlertUi();
   CLA = ClAlert();
   clGeo(true);
@@ -327,6 +365,14 @@ static void clBuildAlert(lv_obj_t* scr, const r8::DetSettings&) {
   show(A.toast.box, false);
 }
 
+// The band's height: with a mute / jammer state to show (MUTED, JAMMING ...) its own line under the band; most alerts have
+// none, and then the band takes that line's room too. The band uses the 100 px font either way where the name fits
+// (Ka, K, X: its 73 px line fits the 76 px band), so muting never shrinks it.
+static void clBandRoom(bool state) {
+  const ClGeo& g = CG;
+  setSlotH(CLA.band, state ? g.bandH : g.stateY + g.stateH - g.bandY);
+}
+
 // Positions that depend on the alert: arrow column or not, LOCK OUT button or not, number of rows.
 static void clLayoutAlert(bool arrow, bool lock, int nRows) {
   const ClGeo& g = CG;
@@ -354,6 +400,7 @@ static void clLayoutAlert(bool arrow, bool lock, int nRows) {
     lv_obj_set_user_data(CLA.lblMute, nullptr); lv_obj_set_user_data(CLA.lblLock, nullptr);
     // the strip text keeps to the left of the buttons (landscape); portrait has the buttons on their own row
     const int tw = g.por ? g.W - 28 : (lock ? lx : mx) - 14 - 10;
+    CLA.statW = tw;
     moveSlot(CLA.stat, 14, tw);
     for (int r = 0; r < 2; r++) {
       const int fx = g.por ? 132 : 132;
@@ -374,10 +421,13 @@ static void clUpdateAlert(const View& v, const Snap& s) {
   const ClGeo& g = CG;
   if (A.toastMs && millis() - A.toastMs > 3500) { show(A.toast.box, false); A.toastMs = 0; }
   clInfoUpdate(v, s);
+  moveSlot(CLA.stat, 14, CLA.statW);
   char stt[96];
   if (v.mode == M_CAM) {
-    const char* k = v.camKind == "SPEEDCAM" ? "SPEED CAM" : v.camKind == "REDLIGHT" ? "RED LIGHT" : "CAMERA";
+    const std::string camLbl = r8::camLabel(v.camKind);   // known kinds in words, any other kind as sent
+    const char* k = camLbl.c_str();
     setColor(CLA.band.l, arrowRGB(d, r8::BG_GATSO, 'F'));
+    clBandRoom(true);
     slotText(CLA.band, k, &font_mont_b56, &font_mont_b32);
     char b[16] = "";
     if (v.camDist >= 0) snprintf(b, sizeof b, "%d", v.camDist);
@@ -391,6 +441,7 @@ static void clUpdateAlert(const View& v, const Snap& s) {
     clArrow(CLA.arrow, g.aw, g.ah, 0, 0);
     show(CLA.bar, false);
     setColor(CLA.state.l, COL_TEXT);
+    setSlotH(CLA.state, g.stateH);                     // a laser before may have left it at the bar's height
     slotText(CLA.state, lim, &lv_font_montserrat_32, &lv_font_montserrat_20);
     lv_obj_set_y(CLA.state.box, g.barY);
     clStatusText(stt, sizeof stt, v, true, 0);
@@ -421,15 +472,19 @@ static void clUpdateAlert(const View& v, const Snap& s) {
       else lockedF[hit] = 0;
     }
   }
+  // Escort family: locked out on the detector (its band byte has bit 5 clear: escAlertLocked): grey and LOCKED
+  const bool escLocked = escAlertLocked(a);
+  if (escLocked) lockedOut = true;
   const uint32_t arrowC = lockedOut ? CL_LOCK : muted ? dim(arrowRGB(d, bg, a.dir), 45) : arrowRGB(d, bg, a.dir);
   const uint32_t bandC = lockedOut ? CL_LOCK : muted ? dim(bandRGB(d, bg, a.dir, a.strength), 55) : bandRGB(d, bg, a.dir, a.strength);
   const bool arrow = a.dir == 'F' || a.dir == 'R' || a.dir == 'S';
-  show(CLA.bar, true);
+  // Laser from any detector (laserNoBar): no strength bar. The state (JAMMING, DISARMED, MUTED) moves down into the bar's place in a
+  // bigger font, as the camera LIMIT does, and the band takes the state line's room.
+  const bool noBar = laserNoBar(a);
+  show(CLA.bar, !noBar);
   clArrow(CLA.arrow, g.aw, g.ah, a.dir, arrowC);
-  std::string bn = r8::prettyBand(a.band);
-  if (bg == r8::BG_GATSO) bn = "GATSO " + a.band;
+  std::string bn = r8::alertLabel(a);               // "GATSO RT4"; Escort / DS1 "GATSO" stays one word; Cobra LASER (its rate goes below)
   setColor(CLA.band.l, bandC);
-  slotText(CLA.band, bn.c_str(), &font_mont_b56, &font_mont_b32);
   const bool jam = bg == r8::BG_LASER && a.hasRcv;
   bool jamming = jam && a.alertId == 2;
   if (jamming && gDisarmMs && millis() - gDisarmMs < 3000) jamming = false;
@@ -440,9 +495,13 @@ static void clUpdateAlert(const View& v, const Snap& s) {
     else if (a.rcv == -1) strcpy(st, "RECEIVE ONLY");
     else strcpy(st, "DISARMED");
     if (muted) strlcat(st, " - MUTED", sizeof st);
-  } else strlcpy(st, muteName(a.muteVal), sizeof st);
+  } else strlcpy(st, escLocked ? "LOCKED OUT" : muteName(a.muteVal), sizeof st);
+  clBandRoom(st[0] != 0 && !noBar);                  // no state line: the band takes its room too
+  slotText(CLA.band, bn.c_str(), &font_mont_b100, &font_mont_b32);   // big with or without the state line
   setColor(CLA.state.l, jamming ? 0xFF3B30 : lockedOut ? 0x9A9A9A : CL_AMBER);
-  slotText(CLA.state, st, &lv_font_montserrat_28, F_MIN);
+  setSlotH(CLA.state, noBar ? g.barH : g.stateH);
+  lv_obj_set_y(CLA.state.box, noBar ? g.barY : g.stateY);
+  slotText(CLA.state, st, noBar ? &font_mont_b48 : &lv_font_montserrat_28, F_MIN);
   char f[24] = "";
   if (a.hasFreq) snprintf(f, sizeof f, "%.3f", a.freqGhz);
   static const char* const guns[20] = {"Generic laser", "LTI 20/20", "Stalker", "RIEGL", "Laser Ally", "Kustom", "Atlanta",
@@ -450,6 +509,7 @@ static void clUpdateAlert(const View& v, const Snap& s) {
       "DragonEye", "PoliScan", "Traffistar S350", "Vitronic PoliScan"};
   const bool gun = bg == r8::BG_LASER && d.laserGunId && a.laserId >= 0 && a.laserId < 20;
   if (gun) strlcpy(f, guns[a.laserId], sizeof f);
+  if (!f[0]) strlcpy(f, r8::laserRateText(a).c_str(), sizeof f);   // Cobra laser: "100 PPS" on its own line
   setColor(CLA.freq.l, lockedOut ? CL_LOCK : muted ? CL_DIMAMBER : CL_AMBER);
   slotText(CLA.freq, f, &font_mont_b100, &font_mont_b32);
   setColor(CLA.unit.l, lockedOut ? CL_LOCK : muted ? CL_DIMAMBER : CL_AMBER);
@@ -464,11 +524,11 @@ static void clUpdateAlert(const View& v, const Snap& s) {
     const r8::Alert& x = s.alerts.alerts[others[r]];
     char t[16];
     if (x.hasFreq) snprintf(t, sizeof t, "%.3f", x.freqGhz); else t[0] = 0;
-    const bool xl = x.muteVal == 3 || x.muteVal == 4;
+    const bool xl = x.muteVal == 3 || x.muteVal == 4 || escAlertLocked(x);
     const uint32_t rc = xl ? CL_LOCK : 0xC8C8C8;
     setColor(CLA.rowDir[r].l, rc); setColor(CLA.rowBand[r].l, rc); setColor(CLA.rowFreq[r].l, rc);
     slotText(CLA.rowDir[r], dirSym(x.dir), &lv_font_montserrat_24);
-    slotText(CLA.rowBand[r], r8::prettyBand(x.band).c_str(), &lv_font_montserrat_24, &lv_font_montserrat_16);
+    slotText(CLA.rowBand[r], r8::alertLabel(x, true).c_str(), &lv_font_montserrat_24, &lv_font_montserrat_16);
     slotText(CLA.rowFreq[r], t, &lv_font_montserrat_24, &lv_font_montserrat_16);
   }
   clStatusText(stt, sizeof stt, v, true, more);
@@ -481,10 +541,13 @@ static void clUpdateAlert(const View& v, const Snap& s) {
     else isMuted = gMutePend == 1;
   }
   strcpy(A.muteCmd, isMuted ? "BTreqMUTE:0" : "BTreqMUTE:1");
-  const bool locked = a.muteVal == 3 || a.muteVal == 4;
-  const bool lockable = locked || r8::canLockOut(d, a.band);
+  const bool escMuted = gEscActive && !gEscToggle && isMuted;   // Redline / MaxCam: no unmute command, the button just says Muted (a Cobra: UNMUTE sends 9E 00)
+  if (escMuted) A.muteCmd[0] = 0;
+  const bool locked = a.muteVal == 3 || a.muteVal == 4 || escAlertLocked(a);
+  const bool lockable = !gV1Active && !gEscActive && (locked || r8::canLockOut(d, a.band));   // Escort: no Uniden lock-out
   std::string code = lockable ? r8::lockoutCode(a.band, a.freqStr) : std::string();
   if (!code.empty()) snprintf(A.lockCmd, sizeof A.lockCmd, "BTreqMMEM:%d,%s", locked ? 0 : 1, code.c_str());
+  else if (escLockButton(a)) { snprintf(A.lockCmd, sizeof A.lockCmd, "ESCreqLOCK:%d", locked ? 0 : 1); code = A.lockCmd; }   // Cobra X / K, or locked out
   else A.lockCmd[0] = 0;
   bool lock = !code.empty();
   if (jam) {
@@ -493,7 +556,7 @@ static void clUpdateAlert(const View& v, const Snap& s) {
   }
   clLayoutAlert(arrow, lock, nr);
   if (jamming) clBtnStyle(CLA.btnMute, CLA.lblMute, "DISARM", CL_RED, true);
-  else clBtnStyle(CLA.btnMute, CLA.lblMute, isMuted ? "UNMUTE" : "MUTE", CL_AMBER, !isMuted);
+  else clBtnStyle(CLA.btnMute, CLA.lblMute, escMuted ? "Muted" : isMuted ? "UNMUTE" : "MUTE", CL_AMBER, !isMuted);
   if (lock) clBtnStyle(CLA.btnLock, CLA.lblLock, locked ? "UNLOCK" : "LOCK OUT", CL_AMBER, false);
 }
 

@@ -2,8 +2,8 @@
 
 ## What you need
 
-- A **radar detector** from the supported list: a Uniden that works with the R/Tach app (R4, R4W, R8, R8W, R9, or R9W), or a **Radenso DS1** (T4-S3
-  and CYD, early support). More brands are on the way. All but the R9 have been tested on a T4-S3; the DS1 on the CYD has not been tested yet.
+- A **radar detector** from the supported list: a Uniden that works with the R/Tach app (R4, R4W, R8, R8W, R9, or R9W), a **Radenso DS1** (T4-S3
+  and CYD, early support), a **Valentine 1 Gen2**, an **Escort** Redline 360c, MaxCam 360c, or Max 4, or a **Cobra RAD 700i** or **RAD 490i** (tested on the T4-S3). More brands are on the way. All the Unidens but the R9 have been tested on a T4-S3. The DS1 on the CYD has not been tested yet.
 - **One display board**, either of these:
   - **LilyGO T4-S3** (2.41" AMOLED, the sharper and brighter screen). Sold by LilyGO's official store and by the usual
     online electronics shops. Search for "LilyGO T4-S3 2.41 AMOLED".
@@ -96,6 +96,41 @@ phone relay with a V1 (the display shows up as "V1G2 Display" for V1 apps). Plea
 Pair the DS1 like a Uniden: BT pairing mode on the DS1, then pick it in Menu > Detector. The display shows up as
 "DS1@Display" in the Radenso Nexus app. Laser alerts, mute, and the Nexus app connection have been tested. Radar alerts,
 LOCK OUT, and changing settings from Nexus have not. The CYD build has the same DS1 support (added in this version) but has not been tried with a DS1 yet. Changing DS1 settings from the display is off on both boards.
+
+## Cobra RAD 700i
+
+Turn off Bluetooth on any phone that runs the Cobra Drive Smarter app (the RAD 700i takes one Bluetooth connection at a
+time), then pick "RAD 700i" in Menu > Detector. What works:
+
+- **Alerts:** band, frequency, and signal strength. Laser alerts show the gun's pulse rate (for example "LASER 125 PPS").
+  The RAD 700i has no arrows.
+- **MUTE and UNMUTE.**
+- **LOCK OUT** on X and K alerts, **UNLOCK** on a locked-out alert. The Cobra saves a lockout by GPS location and uses it
+  the next time you pass that spot, so the alert on screen keeps going and the display says "Locks out next time". Next
+  time, that alert shows grey with LOCKED OUT. The detector needs a GPS fix for lockouts.
+- **Sensitivity** on the idle screen. A long press steps Auto, Low, Medium, High, Extreme.
+- **Menu > Detector > Cobra Settings:** Sensitivity, Quiet Drive, Auto Mute, Laser, K, Ka Super Wide, MultaRadar, and
+  Display Color. Each tile shows what the detector reports. Tap a tile to change it. The new value shows once the
+  detector confirms it.
+
+Tested with a real RAD 700i: alerts, laser pulse rate, mute, and lockouts made with the detector's own buttons. Unmute,
+lock out, unlock, and the settings are sent exactly the way the Cobra app sends them, but haven't been tried from the
+display yet. Please report what you see. The CYD build has the same Escort and Cobra link but hasn't been tried with them
+yet. There is no phone app connection through the display for Escort or Cobra detectors.
+
+## Escort Max 4 and Cobra RAD 490i
+
+Turn off Bluetooth on the phone that runs Drive Smarter, then pick "Max 4" or "RAD 490i" in Menu > Detector.
+
+- **Max 4:** alerts with band, frequency, and signal strength (no arrows, the Max 4 has none), MUTE, and the sensitivity
+  on the idle screen (a long press steps through the detector's own list). There is no UNMUTE, same as the Redline and
+  MaxCam.
+- **RAD 490i:** the same as the RAD 700i above (alerts, MUTE and UNMUTE, sensitivity, Cobra Settings) except two things.
+  It has no GPS, so its alerts get no LOCK OUT or UNLOCK. It has no display color setting, so Cobra Settings has no
+  Display Color tile.
+
+The **Escort M2** dash cam shows up in Bluetooth scans like a Cobra, but it is a camera, not a detector. The display never
+lists it and never connects to it.
 
 ## Switching to a different detector
 

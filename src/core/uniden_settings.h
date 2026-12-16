@@ -20,6 +20,8 @@ enum : uint16_t {
   S_SCAN_ICON = 65,       // Off, On
   S_LEFT_DISPLAY = 66,    // Speed, Speed + Compass, Compass, Voltage, Altitude
   S_SPEED_UNIT = 68,      // mph, km/h
+  S_GMT = 91,             // time zone for the detector's clock: 0..24 = GMT-12..GMT+12 (R/Tach "GMT", every model)
+  S_DST = 92,             // Daylight Saving Time: Off, On
   S_LASER_ARROW_F = 126,  // Front Laser Arrow Color
   S_LASER_ARROW_R = 127,  // Rear Laser Arrow Color
   S_REAR_ARROW_X = 128,   // 128..132 rear arrow colour: X, K, MRCD, Gatso, Ka
@@ -56,6 +58,7 @@ struct DetSettings {
   bool gps = true;                  // GPS on: needed for lock-outs (mute memory)
   bool lockKa = false;              // Mute Memory Option = X & K & Ka: Ka and MRCD can be locked out too
   bool laserGunId = false;          // show the laser gun's name
+  int8_t gmt = -1, dst = -1;        // the detector's clock zone (S_GMT index 0..24, S_DST 0/1), -1 = not reported
 };
 
 inline bool setByte(const std::string& s, size_t i, uint8_t limit, uint8_t& out) {
@@ -88,6 +91,8 @@ inline DetSettings parseSettings1(const std::string& s) {
   if (setByte(s, S_GPS, 2, v)) d.gps = v == 1;
   if (setByte(s, S_MUTE_MEM_OPT, 2, v)) d.lockKa = v == 1;
   if (setByte(s, S_LASER_GUN_ID, 2, v)) d.laserGunId = v == 1;
+  if (setByte(s, S_GMT, 25, v)) d.gmt = (int8_t)v;
+  if (setByte(s, S_DST, 2, v)) d.dst = (int8_t)v;
   return d;
 }
 
@@ -97,9 +102,13 @@ inline BandGrp bandGroup(const std::string& b) {
   if (b == "K" || b == "K POP") return BG_K;
   if (b == "KA" || b == "KA POP") return BG_KA;
   if (b == "MRCD" || b == "MRCT") return BG_MRCD;
+  if (b == "DS3D" || b == "DS3D HD" || b == "HALO" || b == "NK7" || b == "EKIN") return BG_MRCD;   // V1 photo types (K band)
+  if (b.compare(0, 5, "PHOTO") == 0) return BG_MRCD;                               // V1 photo type it doesn't name
   if (b == "RT3" || b == "RT4") return BG_GATSO;
+  if (b == "KU") return BG_K;                                                     // Escort bands
+  if (b == "GATSO" || b == "STRELKA" || b == "VG2" || b == "ROBOT") return BG_GATSO;
   if (b == "LASER") return BG_LASER;
-  return BG_X;
+  return BG_X;                                     // unknown code (shown as sent): X colours, never locked out
 }
 
 // Can this band be locked out (mute memory) with the detector's current settings? Lock-outs are GPS based; X and K
@@ -107,7 +116,9 @@ inline BandGrp bandGroup(const std::string& b) {
 inline bool canLockOut(const DetSettings& d, const std::string& band) {
   if (!d.gps) return false;
   BandGrp g = bandGroup(band);
-  if (g == BG_X || g == BG_K) return true;
+  if (g == BG_X && band != "X") return false;      // a band code we don't know: no lock-out command for it
+  if (g == BG_K) return band == "K" || band == "K POP";   // not Ku or anything else grouped with K
+  if (g == BG_X) return true;
   if (g == BG_KA || band == "MRCD") return d.lockKa;
   return false;
 }

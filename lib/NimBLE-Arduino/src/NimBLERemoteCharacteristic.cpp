@@ -245,6 +245,7 @@ bool NimBLERemoteCharacteristic::retrieveDescriptors(const NimBLEUUID *uuid_filt
     // If we don't know the end handle of this characteristic retrieve the next one in the service
     // The end handle is the next characteristic definition handle -1.
     if (m_endHandle == 0) {
+        nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
         rc = ble_gattc_disc_all_chrs(getRemoteService()->getClient()->getConnId(),
                                      m_handle,
                                      getRemoteService()->getEndHandle(),
@@ -255,10 +256,6 @@ bool NimBLERemoteCharacteristic::retrieveDescriptors(const NimBLEUUID *uuid_filt
             return false;
         }
 
-#ifdef ulTaskNotifyValueClear
-        // Clear the task notification value to ensure we block
-        ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
         nimbleBoundedWait(m_pRemoteService->getClient()->getConnId(), NIMBLE_DISC_WAIT_MS);
 
         if (taskData.rc != 0) {
@@ -273,6 +270,7 @@ bool NimBLERemoteCharacteristic::retrieveDescriptors(const NimBLEUUID *uuid_filt
 
     desc_filter_t filter = {uuid_filter, &taskData};
 
+    nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
     rc = ble_gattc_disc_all_dscs(getRemoteService()->getClient()->getConnId(),
                                  m_handle,
                                  m_endHandle,
@@ -284,10 +282,6 @@ bool NimBLERemoteCharacteristic::retrieveDescriptors(const NimBLEUUID *uuid_filt
         return false;
     }
 
-#ifdef ulTaskNotifyValueClear
-    // Clear the task notification value to ensure we block
-    ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
     nimbleBoundedWait(m_pRemoteService->getClient()->getConnId(), NIMBLE_DISC_WAIT_MS);
 
     if (taskData.rc != 0) {
@@ -506,6 +500,7 @@ NimBLEAttValue NimBLERemoteCharacteristic::readValue(time_t *timestamp) {
     ble_task_data_t taskData = {this, cur_task, 0, &value};
 
     do {
+        nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
         rc = ble_gattc_read_long(pClient->getConnId(), m_handle, 0,
                                  NimBLERemoteCharacteristic::onReadCB,
                                  &taskData);
@@ -515,10 +510,6 @@ NimBLEAttValue NimBLERemoteCharacteristic::readValue(time_t *timestamp) {
             return value;
         }
 
-#ifdef ulTaskNotifyValueClear
-        // Clear the task notification value to ensure we block
-        ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
         nimbleBoundedWait(m_pRemoteService->getClient()->getConnId(), NIMBLE_GATT_WAIT_MS);
         rc = taskData.rc;
 
@@ -788,6 +779,7 @@ bool NimBLERemoteCharacteristic::writeValue(const uint8_t* data, size_t length, 
     ble_task_data_t taskData = {this, cur_task, 0, nullptr};
 
     do {
+        nimbleWaitPrep();   // Local change (EasyScreen): clear before the procedure starts (lost wake-up)
         if(length > mtu) {
             NIMBLE_LOGI(LOG_TAG,"long write %d bytes", length);
             os_mbuf *om = ble_hs_mbuf_from_flat(data, length);
@@ -805,10 +797,6 @@ bool NimBLERemoteCharacteristic::writeValue(const uint8_t* data, size_t length, 
             return false;
         }
 
-#ifdef ulTaskNotifyValueClear
-        // Clear the task notification value to ensure we block
-        ulTaskNotifyValueClear(cur_task, ULONG_MAX);
-#endif
         nimbleBoundedWait(m_pRemoteService->getClient()->getConnId(), NIMBLE_GATT_WAIT_MS);
         rc = taskData.rc;
 
