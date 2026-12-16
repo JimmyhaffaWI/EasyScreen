@@ -1,7 +1,10 @@
 // board.h - EasyScreen on the ESP32-2432S028R "Cheap Yellow Display" (CYD): 2.8" ILI9341 320x240, resistive touch (XPT2046).
 // Per-board constants and capabilities. The core reads these; see docs/BOARDS.md for what each one means.
 #pragma once
-#if CYD_MONOLITH
+#if CYD_NEXUS
+#define BOARD_NAME "cyd_nexus"
+#define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Nexus theme"
+#elif CYD_MONOLITH
 #define BOARD_NAME "cyd_monolith"
 #define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Monolith theme"
 #elif CYD_VALENTINE

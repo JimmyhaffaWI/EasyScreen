@@ -185,6 +185,13 @@
      "Portrait dashboard (host render)"
     ]
    ]
+  },
+  {
+   "name": "Nexus",
+   "by": "Jimmyhaffa",
+   "desc": "Brand-free violet cockpit layout, circular speed readout, independent Bluetooth and phone status, and geometric detector-reported direction indicators.",
+   "real": "t4s3/dist/t4s3_nexus-full-0x0.bin",
+   "demo": "t4s3/dist/t4s3_nexus_demo-full-0x0.bin"
   }
  ]
 }

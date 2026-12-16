@@ -1,0 +1,94 @@
+# Regenerate Nexus's installer screenshots from the candidate UI before firmware release.
+name: Nexus installer previews
+on:
+  workflow_dispatch:
+  push:
+    branches: [nexus-theme]
+    paths:
+      - '.github/workflows/nexus-previews.yml'
+      - 'tools/register_nexus_previews.py'
+      - 'src/boards/**'
+      - 'test/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-installer-previews
+  cancel-in-progress: false
+
+jobs:
+  render:
+    if: github.ref == 'refs/heads/nexus-theme'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [cyd, t4s3]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "platformio==6.2.0"
+      - name: Fetch the simulator's actual graphics dependencies
+        run: pio run -e ${{ matrix.board }}_demo
+      - name: Render CYD dashboard and settings
+        if: matrix.board == 'cyd'
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          SIM_ALL=1 TMPDIR="$RUNNER_TEMP" bash test/cyd_classic_sim/build.sh nexus "$RUNNER_TEMP/cyd-output"
+          cp "$RUNNER_TEMP/cyd_nexus_sim/idle.png" preview/idle.png
+          cp "$RUNNER_TEMP/cyd_nexus_sim/connecting.png" preview/connecting.png
+          cp "$RUNNER_TEMP/cyd_nexus_sim/10_alert_k.png" preview/alert.png
+          cp "$RUNNER_TEMP/cyd_nexus_sim/20_menu.png" preview/menu.png
+      - name: Render T4-S3 dashboard and settings in both orientations
+        if: matrix.board == 't4s3'
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          out="$RUNNER_TEMP/t4s3-nexus"
+          bash test/t4s3_ui_sim/build.sh "$out" nexus land
+          bash test/t4s3_ui_sim/build.sh "$out" nexus port
+          cp "$out/nexus-landscape-01_idle.png" preview/landscape-idle.png
+          cp "$out/nexus-landscape-03_connecting.png" preview/landscape-connecting.png
+          cp "$out/nexus-landscape-12_k_lockout.png" preview/landscape-alert.png
+          cp "$out/nexus-landscape-30_menu.png" preview/landscape-menu.png
+          cp "$out/nexus-landscape-31_colors.png" preview/landscape-colors.png
+          cp "$out/nexus-portrait-01_idle.png" preview/portrait-idle.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexus-${{ matrix.board }}
+          path: preview/*.png
+          if-no-files-found: error
+
+  publish:
+    needs: render
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Confirm candidate branch is unchanged
+        run: test "$(git ls-remote origin refs/heads/nexus-theme | cut -f1)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexus-cyd
+          path: preview/cyd
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexus-t4s3
+          path: preview/t4s3
+      - name: Register screenshots for the upcoming release
+        run: |
+          python3 tools/register_nexus_previews.py preview
+      - name: Commit preview gallery to staging branch
+        run: |
+          set -euo pipefail
+          git config user.name "JimmyhaffaWI"
+          git config user.email "367130246+JimmyhaffaWI@users.noreply.github.com"
+          git add -- docs/images/cyd-nexus-theme docs/images/t4s3-nexus-theme cyd/tools/board.json t4s3/tools/board.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Add Nexus simulator screenshots to the installer"
+          git push origin HEAD:refs/heads/nexus-theme

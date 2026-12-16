@@ -10,6 +10,12 @@
 #include "net_update.h"
 #include "FreeSansBold32pt7b.h"     // big band label (tools/make_gfxfont.py)
 
+#ifndef CYD_NEXUS
+#define CYD_NEXUS 0
+#endif
+#if CYD_NEXUS
+#include "../nexus_layout.h"
+#endif
 #ifndef CYD_MONOLITH
 #define CYD_MONOLITH 0
 #endif
@@ -212,6 +218,9 @@ static int abOf(r8::BandGrp b) {
 }
 static uint32_t segRGB(int i) { return i == 0 ? 0x3CE65A : i <= 4 ? 0xFFD700 : i == 5 ? 0xFF8C00 : 0xFF1E14; }
 static uint32_t accentRGB(const r8::DetSettings& d) {
+#if CYD_NEXUS
+  if (!gColSrc) return 0xA855F7;
+#endif
 #if CYD_MONOLITH
   if (!gColSrc) return 0xFFAC19;
 #endif
@@ -295,6 +304,15 @@ static void bar8(int x, int y, int w, int h, int strength, bool locked, bool mut
 }
 static void arrowShape(int x, int y, int w, int h, char dir, uint16_t col) {
   tft.fillRect(x, y, w, h, K_BLACK);
+#if CYD_NEXUS
+  for(int i=0;i<4;i++){
+    const auto a=nexus::arrow({x,y,w,h},i); const uint16_t c=nexus::active(dir,i)?col:RGB(74,74,78);
+    tft.fillTriangle(a.a.x,a.a.y,a.b.x,a.b.y,a.c.x,a.c.y,c);
+    tft.fillRect(a.tail.x,a.tail.y,a.tail.w,a.tail.h,c);
+  }
+  tft.fillCircle(x+w/2,y+h/2,3,K_WHITE);
+  return;
+#endif
   if (dir != 'F' && dir != 'R' && dir != 'S') return;
   const int cx = x + w / 2;
   if (dir == 'S') {                                                   // side: double-headed horizontal arrow
@@ -323,8 +341,9 @@ static void frameBox(int x, int y, int w, int h, int r, int t, uint16_t col) {
 }
 // a rounded tile: dark body, coloured frame, optional pressed/selected fill
 static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = false, int t = 2) {
-  tft.fillRoundRect(x, y, w, h, 8, selected ? dim565(frame, 35) : K_TILE);
-  frameBox(x, y, w, h, 8, selected ? t + 1 : t, frame);
+  const int radius = CYD_NEXUS ? 5 : 8;
+  tft.fillRoundRect(x, y, w, h, radius, selected ? dim565(frame, 35) : K_TILE);
+  frameBox(x, y, w, h, radius, selected ? t + 1 : t, frame);
 }
 static void phoneIcon(int x, int cy, uint16_t col) {
   tft.drawRoundRect(x, cy - 8, 9, 16, 2, col); tft.drawRoundRect(x + 1, cy - 7, 7, 14, 2, col);
@@ -697,7 +716,7 @@ static void alertScreen(const View& v, const Snap& s) {
   for (int k = 0; k < n && nr < maxRows; k++) if (k != p) others[nr++] = k;
 
   // main block
-  const int colX = arrow ? 86 : 8, colW = arrow ? 226 : 304;
+  const int colX = arrow ? (CYD_NEXUS ? 116 : 86) : 8, colW = 312-colX;
   // Main-block layout: with other alerts listed below it fits above them (to y 134); alone it spreads down to the buttons.
   // No status line (a plain alert): the band label gets that space too.
   struct { int bottom, arrowY, arrowH, bandY, bandH, stY, stH, freqY, freqH, barY, barH; } ML;
@@ -716,7 +735,7 @@ static void alertScreen(const View& v, const Snap& s) {
   const bool mainRepainted = chg(15, key);
   if (mainRepainted) { tft.fillRect(0, TOP_H, 320, ML.bottom - TOP_H, K_BLACK); for (int i = 16; i < 20; i++) ck[i][0] = 0; }
   snprintf(key, sizeof key, "%c|%u|%d|%d", a.dir, (unsigned)arrow565, ML.arrowY, ML.arrowH);
-  if (chg(16, key) && arrow) { tft.fillRect(0, TOP_H, 84, ML.bottom - TOP_H, K_BLACK); arrowShape(8, ML.arrowY, 70, ML.arrowH, a.dir, arrow565); }
+  if (chg(16, key) && arrow) { tft.fillRect(0, TOP_H, colX-2, ML.bottom - TOP_H, K_BLACK); arrowShape(8, ML.arrowY, CYD_NEXUS ? 102 : 70, ML.arrowH, a.dir, arrow565); }
   // Stacked boxes with clear space between them, so band, status and frequency never touch (ink is fitted to each
   // box by textBox). The band label is as big as its box allows.
   static const Fnt* const L_BAND[] = {&FB32, &FB24, &FB18, &FB12, &FB9};
@@ -778,6 +797,9 @@ static void alertScreen(const View& v, const Snap& s) {
 #endif
 #if CYD_REDLINE
 #include "cyd_redline.h"       // the Redline idle and alert screens (redlineIdle / redlineAlert), used by loop() below
+#endif
+#if CYD_NEXUS
+#include "cyd_nexus.h"
 #endif
 #if CYD_MONOLITH
 #include "cyd_monolith.h"
@@ -1820,6 +1842,10 @@ static void loop(const View& v) {
 #elif CYD_REDLINE
       if (v.mode == M_ALERT || v.mode == M_CAM) redlineAlert(v, s);
       else redlineIdle(v, s);
+#elif CYD_NEXUS
+      if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
+      else if (!gInfoMatch && gInfo >= IB_LOGO1) { if (!nHits) hitAdd(320 - 46, 1, 42, 28, A_MENU); idleScreen(v, s); }
+      else nexusIdle(v,s);
 #elif CYD_MONOLITH
       if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
       else monolithIdle(v, s);
