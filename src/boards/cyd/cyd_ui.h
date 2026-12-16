@@ -440,8 +440,7 @@ static const uint16_t* brandPixels(int k) {
   have = k; return buf;
 }
 #endif
-static void drawLogo(int which) {
-  const int cx = 75, cy = 118;
+static void drawLogoAt(int which, int cx, int cy) {                // a logo or car brand (Menu > Info Box), centred on cx, cy
   const uint16_t* data = nullptr; int w = 0, h = 0;
 #ifdef HAVE_BRANDS
   if (which >= IB_N && which - IB_N < NBRANDS) { const BrandImg& b = BRANDS[which - IB_N]; data = brandPixels(which - IB_N); w = b.w; h = b.h; }
@@ -460,6 +459,7 @@ static void drawLogo(int which) {
   tft.pushImage(cx - w / 2, cy - h / 2, w, h, data);
   tft.setSwapBytes(false);
 }
+static void drawLogo(int which) { drawLogoAt(which, 75, 118); }       // the Uniden look's left box
 
 // ------------------------------------------------------------------ main: idle
 static void idleScreen(const View& v, const Snap& s) {
@@ -1876,8 +1876,7 @@ static void loop(const View& v) {
       else redlineIdle(v, s);
 #elif CYD_NEXUS
       if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
-      else if (!gInfoMatch && gInfo >= IB_LOGO1) { if (!nHits) hitAdd(320 - 46, 1, 42, 28, A_MENU); idleScreen(v, s); }
-      else nexusIdle(v,s);
+      else nexusIdle(v,s);                                             // a logo or car brand goes inside the Nexus gauge
 #elif CYD_MONOLITH
       if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
       else monolithIdle(v, s);
