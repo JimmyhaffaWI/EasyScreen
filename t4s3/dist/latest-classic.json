@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 16 2026 03:36:25",
+ "build_real": "Dec 16 2026 04:32:57",
  "file_real": "t4s3_classic-update.bin",
  "size_real": 2031296,
- "md5_real": "ef5708247efa61f79d2e4ab9aab961b2",
- "sha256_real": "aedc6dfb637fad10b8fbe968e571f007deb73bbec8c13183d42ddb0fe65fcd25",
- "build_demo": "Dec 16 2026 03:37:23",
+ "md5_real": "666b282e21e508f1a9962d37955cde13",
+ "sha256_real": "435417b591b1a8fda543ddf0418d0556efa693f3e9e5cba8cba1348223477821",
+ "build_demo": "Dec 16 2026 04:34:33",
  "file_demo": "t4s3_classic_demo-update.bin",
  "size_demo": 1786832,
- "md5_demo": "68c98288d31be2d85a70c1b0dce7f2c6",
- "sha256_demo": "70d363ed6d4141365ad4470277ad86a09d8f7062a8c268905511a13f7537bfd1"
+ "md5_demo": "8883febac109ce971384af91d2d50285",
+ "sha256_demo": "32e975d1878a6e8f800fb3250ca2409ccc4bf14d8ca64a98566d439719563fef"
 }

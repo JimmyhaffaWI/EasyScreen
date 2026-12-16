@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 16 2026 03:38:15",
+ "build_real": "Dec 16 2026 04:34:27",
  "file_real": "cyd_horizon-update.bin",
  "size_real": 1870864,
- "md5_real": "d9722b934c62724e9ba3454b10e114e2",
- "sha256_real": "a64129bb64bedd056574176428a2121b9ddb3e3eecd366683543ab0e21c8035b",
- "build_demo": "Dec 16 2026 03:37:36",
+ "md5_real": "9e7c0d9987477245e8515a110fae787d",
+ "sha256_real": "c90b619fd1b9d022f9f39981ceb3c014479afe16c3c1e0b8d8fb45844b93458f",
+ "build_demo": "Dec 16 2026 04:34:18",
  "file_demo": "cyd_horizon_demo-update.bin",
  "size_demo": 1568656,
- "md5_demo": "5b0a4e7c3af40e2e2eef532383a6966b",
- "sha256_demo": "09d770d7f4a8d46fe12ab36feb94ea95170ae0910e230c758cfe0a085d76f266"
+ "md5_demo": "6384c94b90cccb9db1aa7bcb637efedc",
+ "sha256_demo": "d74b4b3ea1996490887706376423c43ed7f1b0e6ad63b45d1f0a145b28e0a200"
 }
