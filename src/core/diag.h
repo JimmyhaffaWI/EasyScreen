@@ -12,6 +12,7 @@
 #include <esp_system.h>
 #include <esp_core_dump.h>
 #include "board.h"
+#include "link_policy.h"       // lk::bootReason
 
 #define FW_BUILD __DATE__ " " __TIME__
 #ifndef FW_VERSION
@@ -28,6 +29,13 @@ RTC_NOINIT_ATTR static uint32_t rMagic;
 RTC_NOINIT_ATTR static uint16_t rBoot;
 RTC_NOINIT_ATTR static uint32_t rCount;            // total lines ever written
 RTC_NOINIT_ATTR static LogLine rLog[LOG_N];
+// Why the display restarted itself (gracefulRestart, an update): set just before the restart, logged on the boot line.
+RTC_NOINIT_ATTR static uint32_t rWhyMagic;
+RTC_NOINIT_ATTR static char rWhy[40];
+static void restartWhy(const char* why, bool keep = false) {
+  if (keep && rWhyMagic == 0x52535731u && rWhy[0]) return;   // a reason given earlier on this path stays
+  snprintf(rWhy, sizeof rWhy, "%s", why ? why : ""); rWhyMagic = 0x52535731u;
+}
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t seq = 0;                   // bumps on every new line (screens use it to redraw)
 
@@ -66,6 +74,7 @@ namespace dg {
 static const size_t DL_BUF = 8192, DL_MAX = 1400000;
 static char dlBuf[DL_BUF]; static size_t dlLen = 0; static uint32_t dlDropped = 0;
 static bool dlOn = false; static uint32_t dlSession = 0;
+static volatile bool flushReq = false;   // any task: write the buffer out on the next loop pass (link summary lines)
 static void dlAppend(char tag, const char* msg) {
   char l[200];
   int n = snprintf(l, sizeof l, "%lu.%01lu %c %s\n", (unsigned long)(millis() / 1000), (unsigned long)((millis() % 1000) / 100), tag, msg);
@@ -77,8 +86,8 @@ static void dlAppend(char tag, const char* msg) {
 static void driveFlush(bool force = false) {
   static uint32_t last = 0;
   if (!dlOn) return;
-  if (!force && millis() - last < 5000 && dlLen < DL_BUF * 3 / 4) return;
-  last = millis();
+  if (!force && !flushReq && millis() - last < 5000 && dlLen < DL_BUF * 3 / 4) return;
+  last = millis(); flushReq = false;
   static char out[DL_BUF]; size_t n; uint32_t drop;
   portENTER_CRITICAL(&mux);
   n = dlLen; memcpy(out, dlBuf, n); dlLen = 0; drop = dlDropped; dlDropped = 0;
@@ -96,7 +105,11 @@ static void driveBegin() {
   Preferences p; p.begin("dlog", false); dlSession = p.getUInt("n", 0) + 1; p.putUInt("n", dlSession); p.end();
   dlOn = true;
   File f = LittleFS.open("/drive.log", "a");
-  if (f) { f.printf("\n===== power-up session %u, build %s =====\n", (unsigned)dlSession, FW_BUILD); f.close(); }
+  // The clock is only known here after a software restart (it survives one). UTC here: the time zone isn't loaded yet.
+  char clk[40] = "clock not set yet";
+  { time_t now = time(nullptr); struct tm t;
+    if (now > 1700000000) { gmtime_r(&now, &t); strftime(clk, sizeof clk, "%Y-%m-%d %H:%M:%S UTC", &t); } }
+  if (f) { f.printf("\n===== power-up session %u, build %s, %s =====\n", (unsigned)dlSession, FW_BUILD, clk); f.close(); }
 }
 static void driveDump() {   // print both files over USB (old first); paced so fewer bytes drop
   driveFlush(true);
@@ -116,6 +129,7 @@ static void driveDump() {   // print both files over USB (old first); paced so f
   Serial.println("\n@END");
 }
 #else
+static volatile bool flushReq = false;
 static inline void dlAppend(char, const char*) {}
 static inline void driveFlush(bool = false) {}
 #endif
@@ -153,11 +167,14 @@ static bool line(int i, char* out, size_t n, bool withTime = true) {
   return ok;
 }
 
-static void raw(char tag, const std::string& s) {
+// persist = false: kept in the RAM list below only, not written to the drive log (per-frame data while not tracing).
+static void raw(char tag, const std::string& s, bool persist = true) {
 #if DRIVE_LOG
-  { static std::string lastA, lastT; static uint32_t tA = 0, tT = 0;   // skip repeats (alerts repeat several times a second)
+  if (persist) { static std::string lastA, lastT; static uint32_t tA = 0, tT = 0;   // skip repeats (alerts repeat several times a second)
     std::string& last = tag == 'A' ? lastA : lastT; uint32_t& t = tag == 'A' ? tA : tT;
     if (s != last || millis() - t > 10000) { last = s; t = millis(); dlAppend(tag, s.c_str()); } }
+#else
+  (void)persist;
 #endif
   portENTER_CRITICAL(&mux);
   Raw& r = raws[rawHead]; r.ms = millis(); r.tag = tag; strlcpy(r.s, s.c_str(), sizeof r.s);
@@ -350,10 +367,15 @@ static void begin() {
   const bool fresh = (rMagic != 0xD1A60001u);
   if (fresh) { rMagic = 0xD1A60001u; rBoot = 0; rCount = 0; memset(rLog, 0, sizeof rLog); }
   rBoot++;
+  char why[40] = "";
+  if (!fresh && rWhyMagic == 0x52535731u) { memcpy(why, rWhy, sizeof why); why[sizeof why - 1] = 0; }
+  rWhyMagic = 0; rWhy[0] = 0;
 #if DRIVE_LOG
   driveBegin();
 #endif
-  log("=== boot #%u: reset=%s v%s build %s", rBoot, resetName(esp_reset_reason()), FW_VERSION, FW_BUILD);
+  const esp_reset_reason_t rr = esp_reset_reason();
+  char rs[64]; lk::bootReason(rs, sizeof rs, resetName(rr), why, rr == ESP_RST_SW);
+  log("=== boot #%u: reset=%s v%s build %s", rBoot, rs, FW_VERSION, FW_BUILD);
   if (fresh) log("(log was empty: power was removed)");
   // A crash leaves a core dump in flash. Log its summary (task, PC, backtrace) so the cause can be found from the log
   // alone, also after a drive with no USB: decode with xtensa-esp32s3-elf-addr2line -e firmware.elf <addresses>.

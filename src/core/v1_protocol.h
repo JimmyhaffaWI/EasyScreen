@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -36,7 +37,7 @@ static const char* const UUID_WRITE_LONG   = "92a0b8d2-9e05-11e2-aa59-f23c91aec0
 enum : uint8_t {
   SOF = 0xAA, EOFB = 0xAB,
   DEST_V1_CHECKSUM = 0xDA, ORIG_CLIENT = 0xE4,
-  PK_REQ_VERSION = 0x01, PK_RESP_VERSION = 0x02, PK_DISPLAY = 0x31, PK_MUTE_ON = 0x34, PK_MUTE_OFF = 0x35,
+  PK_REQ_VERSION = 0x01, PK_RESP_VERSION = 0x02, PK_DISPLAY = 0x31, PK_MUTE_ON = 0x34, PK_MUTE_OFF = 0x35, PK_CHANGE_MODE = 0x36,
   PK_START_ALERTS = 0x41, PK_STOP_ALERTS = 0x42, PK_ALERT = 0x43,
   PK_REQ_BATTERY = 0x62, PK_RESP_BATTERY = 0x63,
   B_LASER = 0x01, B_KA = 0x02, B_K = 0x04, B_X = 0x08, B_KU = 0x10, A_FRONT = 0x20, A_SIDE = 0x40, A_REAR = 0x80,
@@ -121,11 +122,14 @@ class Decoder {
 
 // ---------------------------------------------------------------- decoded packets
 struct Display {
-  bool muted = false;
+  bool muted = false;                      // soft mute OR the V1's own mute LED (auto/rear/K mutes light only the LED)
+  bool softMute = false, muteLed = false;
+  uint8_t bandArrow = 0;                   // image 1 | image 2 (for the drive log)
   bool laser = false;
   char laserDir = 'N';
   uint8_t bars = 0;                        // d2 bar mask
   uint8_t mode = 0;                        // aux1 bits 2-3: 1 All Bogeys, 2 Logic, 3 Advanced Logic, 0 unknown
+  uint8_t bogey1 = 0, bogey2 = 0;          // bogey counter 7-segment image (bit 0 a .. bit 6 g, bit 7 dp); 2 = blink phase
 };
 // The V1's sweep mode as its own display spells it out.
 inline const char* modeName(uint8_t m) {
@@ -139,6 +143,7 @@ struct Row {
   int front = 0, rear = 0;                 // 0..8 bars
   char dir = 'N';
   bool priority = false, junked = false;
+  int photo = 0;                           // photo radar type (V1 4.1037+): byte 6 bits 0-3, 0 = not photo
 };
 
 inline int rawToBars(int raw) {
@@ -165,10 +170,16 @@ inline int bandOf(int b) {
 inline bool parseDisplay(const std::vector<uint8_t>& p, Display& d) {
   if (p.size() < 8) return false;
   d = Display();
-  d.muted = (p[5] & 0x01) != 0;
+  // Mute: aux0 bit 0 is the soft mute (button or ESP request). The V1's automatic mutes (rear mute, K muting, low-speed
+  // logic) only light the MUTE LED, bit 4 of the band/arrow image, so read both or an auto-muted alert shows unmuted.
+  d.softMute = (p[5] & 0x01) != 0;
+  d.muteLed = (p[3] & 0x10) != 0;
+  d.muted = d.softMute || d.muteLed;
+  d.bandArrow = p[3] | p[4];
   d.mode = (p[6] >> 2) & 0x03;
   d.bars = p[2];
-  int ba = p[3] | p[4];
+  d.bogey1 = p[0]; d.bogey2 = p[1];
+  int ba = (p[3] | p[4]) & ~0x10;        // bit 4 here is the MUTE LED, not Ku
   d.laser = (ba & B_LASER) != 0;
   d.laserDir = arrowDir(ba);
   return true;
@@ -182,7 +193,21 @@ inline bool parseAlertRow(const std::vector<uint8_t>& p, Row& r) {
   r.front = rawToBars(p[3]); r.rear = rawToBars(p[4]);
   r.band = bandOf(p[5]); r.dir = arrowDir(p[5]);
   r.priority = (p[6] & 0x80) != 0; r.junked = (p[6] & 0x40) != 0;
+  r.photo = p[6] & 0x0F;
   return true;
+}
+
+// Photo radar type as the V1 reports it (ESP: 1 MRCT, 2 DriveSafe 3D, 3 DriveSafe 3DHD, 4 Redflex Halo, 5 Redflex NK7,
+// 6 Ekin, 7 Gatso RT4). Short names so they fit where the band goes, like the Uniden's own MRCT / RT4.
+inline const char* photoName(int t) {
+  switch (t) { case 1: return "MRCT"; case 2: return "DS3D"; case 3: return "DS3D HD"; case 4: return "HALO";
+               case 5: return "NK7"; case 6: return "EKIN"; case 7: return "RT4"; default: return nullptr; }
+}
+// Photo types exist from V1 firmware 4.1037 (as JBV1 checks); an unknown version is trusted (the bits are 0 when unused).
+inline bool photoAvailable(const std::string& ver) {
+  size_t i = ver.find_first_of("0123456789");
+  if (i == std::string::npos) return true;
+  return atof(ver.c_str() + i) >= 4.1037 - 1e-6;
 }
 
 inline std::string parseVersion(const std::vector<uint8_t>& p) {
@@ -211,7 +236,8 @@ class State {
       Display d;
       if (!parseDisplay(f.payload, d)) return false;
       displays++;
-      bool ch = !haveDisp || d.muted != disp.muted || d.laser != disp.laser || d.laserDir != disp.laserDir || d.mode != disp.mode;
+      bool ch = !haveDisp || d.muted != disp.muted || d.laser != disp.laser || d.laserDir != disp.laserDir || d.mode != disp.mode ||
+                d.bogey1 != disp.bogey1 || d.bogey2 != disp.bogey2;
       disp = d; haveDisp = true;
       return ch;
     }
@@ -261,6 +287,11 @@ class State {
           case B_KA: a.band = "KA"; break;
           case B_K: case B_KU: a.band = "K"; break;
           default: a.band = "X"; break;
+        }
+        if (r.band != B_LASER && r.photo && photoAvailable(version)) {
+          // shown where the band goes, frequency below; a type number we have no name for shows as "PHOTO <n>"
+          if (const char* pn = photoName(r.photo)) a.band = pn;
+          else { char pb[12]; snprintf(pb, sizeof pb, "PHOTO %d", r.photo); a.band = pb; }
         }
         if (r.band != B_LASER && r.mhz > 1000) {
           a.hasFreq = true; a.freqGhz = r.mhz / 1000.0f;

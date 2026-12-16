@@ -10,7 +10,9 @@
 //       1,<id>,<type>,<strength>,<raw>,<freq>,<dir F/S/R>,<mute: 1 = audible, other = muted>
 //       type (expected): X K KA Laser POP MRCD MRCT GT3 GT4
 //   Telemetry (Setting5 6c290d2e...): the Uniden form ("13.4&0&W,27,364,C&0&19&C&D"), and a variant with an
-//       integer voltage in 0.1 V that is also accepted.
+//       integer voltage in 0.1 V that is also accepted. Its tokens (Nexus DS1 library, Etc_Data): voltage, POI type,
+//       POI distance, POI limit, heading, speed, altitude, GPS (C = fix), warning (OVERSPEED / LOWBATT), scan count.
+//       The shortened form drops POI distance and limit.
 #pragma once
 
 #include <cstdio>
@@ -27,6 +29,26 @@ inline bool nameIsDs1(const std::string& n) {
 
 // Firmware/model string from the Device Information service ("DS1/..."): same model prefix.
 inline bool versionIsDs1(const std::string& v) { return nameIsDs1(v); }
+
+// GATT ids the DS1 shares with the Uniden layout, as Radenso's Nexus DS1 library uses them. Nexus subscribes to Response
+// first (right after the MTU exchange), then Setting1, and to Alerts only when its alert screen opens.
+static const char* const UUID_CMD_SERVICE = "1842467c-7cbc-11e9-8f9e-2a86e4085a59";
+static const char* const UUID_COMMAND     = "2c86686a-53dc-25b3-0c4a-f0e10c8dee20";   // write: BTreq... text
+static const char* const UUID_RESPONSE    = "5987b4ef-3bfa-76a8-e642-92933c31434f";   // notify: RDrespACK, RDrespNAK, ...
+static const char* const UUID_SETTING1    = "2d86686a-53dc-25b3-0c4a-f0e10c8dee20";   // read, notify: 81-byte settings
+
+// Setting1 (81 bytes) in the Nexus layout: BTreqSETC:<n>=<v> writes byte n. The bytes that make a DS1 mute on its own:
+// 3 low speed mute, 72 MRCD low speed mute, 79 Ka low speed mute (0 = off, else a speed in the units of byte 59:
+// 0 mph, 1 km/h), 61 to 63 auto mute (on, start - 1, volume / 10), 67 K notch (3 = mute all). Raw byte values,
+// "-" for a byte the blob doesn't reach.
+inline std::string settingsLine(const std::string& v) {
+  auto b = [&](size_t i) { return i < v.size() ? std::to_string((uint8_t)v[i]) : std::string("-"); };
+  return "lsm=" + b(3) + " mrcd_lsm=" + b(72) + " ka_lsm=" + b(79) + " automute=" + b(61) + "," + b(62) + "," + b(63) +
+         " knotch=" + b(67) + " units=" + b(59);
+}
+// DS1 settings writes (DS1 numbers, never the Uniden ones): low speed mute off (general, MRCD, Ka) and auto mute off.
+static const char* const LSM_OFF[] = {"BTreqSETC:3=0", "BTreqSETC:72=0", "BTreqSETC:79=0"};
+static const char* const AUTOMUTE_OFF[] = {"BTreqSETC:61=0"};
 
 // Rewrites one DS1 alert slot into the Uniden form r8::parseAlerts understands.
 inline std::string normalizeSlot(const std::string& seg) {
@@ -48,7 +70,9 @@ inline std::string normalizeSlot(const std::string& seg) {
     char h[4]; snprintf(h, sizeof h, "%02x", v); f[1] = h;
   }
 
-  if (f.size() > 7 && r8::toInt(f[7], v) && v != 1 && !(v >= 2 && v <= 6)) f[7] = "2";   // anything but 1 = muted
+  // Mute: 1 = audible, any other value = muted (Nexus DS1 library, RD_Alert). A DS1 has no Uniden lock-out or Quiet
+  // Ride values here, so 3..6 are plain muted too.
+  if (f.size() > 7 && !(r8::toInt(f[7], v) && v == 1)) f[7] = "2";
 
   std::string out;
   for (size_t i = 0; i < f.size(); i++) { if (i) out.push_back(','); out += f[i]; }
@@ -100,6 +124,9 @@ inline bool parseTelemetry(const std::string& raw, r8::Telemetry& t) {
   if (t.gpsLocked && r8::isCompass(k[base])) { t.hasHeading = true; t.heading = k[base]; }
   if (t.gpsLocked && r8::toInt(k[base + 1], sp) && sp >= 0 && sp < 300) { t.hasSpeed = true; t.speed = sp; }
   if (t.gpsLocked && r8::toInt(k[base + 2], al) && al > -2000 && al < 30000) { t.hasAltitude = true; t.altitude = al; }
+  if (k.size() > base + 4) t.warn = k[base + 4] == "OVERSPEED" ? 1 : k[base + 4] == "LOWBATT" ? 2 : 0;
+  int sc;
+  if (k.size() > base + 5 && r8::toInt(k[base + 5], sc) && sc >= 0) t.scanCount = sc;
   return true;
 }
 
