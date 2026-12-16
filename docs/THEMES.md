@@ -1,6 +1,6 @@
 # Theme preview
 
-Two displays, several looks. The default look on both is **Uniden** (by Vortex Radar; called "Vortex" before), next to Classic, Scope, Redline and Valentine One.
+Two displays, several looks. The default look on both is **Uniden** (by Vortex Radar; called "Vortex" before), next to Classic, Scope, Redline, Valentine One and Horizon.
 The T4-S3 shots are captured from the display over USB; the CYD shots below are rendered from the real drawing code on a PC
 (see [CYD themes](#cyd-themes)), not photographed.
 
@@ -167,3 +167,26 @@ Text is Share Tech Mono (SIL Open Font License 1.1), made into GFX fonts with `t
 | Scope settings. | Cyan phosphor. |
 
 Rendered with `test/cyd_classic_sim/build.sh scope`.
+
+## Horizon (CYD and T4-S3)
+
+An ambient "dashboard" look: a night sky over three layers of hills, a soft moon and a road, with your speed big in the
+middle, a **Detector** card and a **Phone** card beside it, a status pill ("No active radar alerts") and a status bar along
+the bottom (detector, phone, GPS, mode, menu). An alert turns the screen into one rounded panel: amber for radar and
+cameras, red for laser and jamming, grey when muted or locked out. It shows the band (or the camera distance), the
+frequency (or the laser gun, or the camera limit), a round direction badge and 8 strength bars, with MUTE / LOCK OUT in
+the bottom bar; a tap anywhere else mutes. **Menu > Horizon Settings** picks one of four scenes: Twilight, Desert, Forest,
+Midnight (preference key `hzscene`). Text is FreeSans (GNU FreeFont).
+
+| Board | Env | Drawing code |
+|---|---|---|
+| CYD (320 x 240) | `cyd_horizon`, `cyd_horizon_demo` (Wi-Fi updates from `cyd_horizon/dist/`) | `src/boards/cyd/cyd_horizon.h` (flag `-DCYD_HORIZON=1`) |
+| T4-S3 (600 x 450, 450 x 600) | `t4s3_horizon`, `t4s3_horizon_demo` (`t4s3/dist/latest-horizon.json`) | `src/boards/t4s3/t4s3_horizon.h` (flag `-DTHEME_HORIZON=1`) |
+
+The scene is drawn from the 480 x 320 design at one scale (the screen's height), so the moon stays round in portrait.
+
+| | |
+|---|---|
+| ![Horizon idle on the T4-S3](images/t4s3-horizon-theme/landscape-01_idle.png) | ![Horizon Ka on the T4-S3](images/t4s3-horizon-theme/landscape-10_ka_multi.png) |
+| ![Horizon laser on the T4-S3](images/t4s3-horizon-theme/landscape-15_laser.png) | ![Horizon portrait](images/t4s3-horizon-theme/portrait-01_idle.png) |
+| ![Horizon idle on the CYD](images/cyd-horizon-theme/idle.png) | ![Horizon Ka on the CYD](images/cyd-horizon-theme/ka-multi-alert.png) |

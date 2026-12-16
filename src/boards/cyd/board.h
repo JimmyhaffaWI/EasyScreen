@@ -4,6 +4,9 @@
 #if CYD_VALENTINE
 #define BOARD_NAME "cyd_valentine"              // own Wi-Fi update folder (cyd_valentine/dist/): a Valentine-look display never pulls another look's image
 #define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Valentine One theme"
+#elif CYD_HORIZON
+#define BOARD_NAME "cyd_horizon"                // own Wi-Fi update folder (cyd_horizon/dist/): a Horizon-look display never pulls another look's image
+#define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Horizon theme"
 #elif CYD_SCOPE
 #define BOARD_NAME "cyd_scope"                  // own Wi-Fi update folder (cyd_scope/dist/): a Scope-look display never pulls another look's image
 #define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Scope theme"
