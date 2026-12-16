@@ -83,7 +83,7 @@ template<class D> void draw(D& g,const Data& d,unsigned acc) {
   else if(p==BRAND_LINKS){
     g.text(8,36,304,38,brands[brand(d.brand)],white,1);
     const char* ns[]={"Radar","Phone","Bluetooth"};const bool bs[]={d.radar&&d.fresh,d.phone,d.bt};
-    for(int i=0;i<3;i++){g.text(10,80+i*37,135,32,ns[i],white,0);g.dot(152,96+i*37,4,bs[i]?lime:grey);g.text(164,80+i*37,147,32,bs[i]?"Connected":"Disconnected",white,0);}
+    for(int i=0;i<3;i++){g.text(10,80+i*37,135,32,ns[i],white,0);g.dot(152,96+i*37,4,bs[i]?lime:grey);g.text(164,80+i*37,147,32,i==2?(bs[i]?"Enabled":"Disabled"):(bs[i]?"Connected":"Disconnected"),white,0);}
   }else{
     const bool withBrand=p==BRAND_HEADING, logo=p==BRAND_COMPASS;
     if(withBrand)g.text(8,34,304,32,brands[brand(d.brand)],white,1);

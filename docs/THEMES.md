@@ -246,4 +246,6 @@ Clock displays UTC only when the system clock is set; missing or stale readings 
 The existing common alert, mute, lockout, camera and settings screens are retained.
 Main has no persistent Pi or laser accessory link telemetry: no speculative status rows
 are rendered. Accessory integration can be added when a validated main-branch link API exists.
-The installer previews are generated from the actual shared center-panel geometry with host fonts.
+The installer previews are rendered by the native CYD/T4-S3 host UI simulators, with simulated telemetry, including alert and settings examples.
+
+The release version is in src/core/fw_version.h, included by all PlatformIO builds.
