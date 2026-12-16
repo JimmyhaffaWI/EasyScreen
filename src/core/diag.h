@@ -15,7 +15,7 @@
 
 #define FW_BUILD __DATE__ " " __TIME__
 #ifndef FW_VERSION
-#define FW_VERSION "1.4.0"   // THE version number (installer page: 1.3.0 = EasyScreen 1.03). Raise it with tools/bump_version.py
+#define FW_VERSION "1.4.1"   // THE version number (installer page: 1.3.0 = EasyScreen 1.03). Raise it with tools/bump_version.py
                               // (patch = small update, minor = big one); a push to main then publishes the release. FW_BUILD (compile date and time) is what the update manifest compares
 #endif
 
