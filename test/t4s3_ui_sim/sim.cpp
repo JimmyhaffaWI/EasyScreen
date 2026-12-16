@@ -237,7 +237,7 @@ static void setSnap(const std::vector<r8::Alert>& v) { r8::AlertSnapshot s; s.ok
 int main(int argc, char** argv) {
   const char* dir = argc > 1 ? argv[1] : ".";
   const bool por = argc > 2 && !strcmp(argv[2], "port");
-  const char* th = THEME_CLASSIC ? "classic" : THEME_SCOPE ? "scope" : THEME_REDLINE ? "redline" : THEME_VALENTINE ? "valentine" : THEME_HORIZON ? "horizon" : THEME_STRATA ? "strata" : THEME_NEXUS ? "nexus" : THEME_MONOLITH ? "monolith" : "vortex";
+  const char* th = THEME_CLASSIC ? "classic" : THEME_SCOPE ? "scope" : THEME_REDLINE ? "redline" : THEME_VALENTINE ? "valentine" : THEME_HORIZON ? "horizon" : THEME_STRATA ? "strata" : THEME_NEXUS ? "nexus" : "vortex";
   char nm[96];
   #define SHOT(n) do { snprintf(nm, sizeof nm, "%s-%s-%s", th, por ? "portrait" : "landscape", n); dump(dir, nm); } while (0)
   gShot = true;                                       // like the device screenshots: model + phone shown, steady speed
@@ -247,7 +247,7 @@ int main(int argc, char** argv) {
   setTel("62.0&0&NW,62,193,C&0&12&D&D"); g.tel.hasSpeed = true; g.tel.speed = 62; g.tel.hasHeading = true; g.tel.heading = "NW"; g.tel.hasVoltage = true; g.tel.voltage = 12.1f;
   g.upMs = simMs;
   settle(); SHOT("01_idle");
-#if THEME_MONOLITH || THEME_NEXUS || THEME_STRATA
+#if THEME_NEXUS || THEME_STRATA
   gShot = false; gPhone = 0; g.connected = false; settle(); SHOT("03_connecting");
   gShot = true; gPhone = 1; g.connected = true; g.telMs = simMs; settle();
 #endif
