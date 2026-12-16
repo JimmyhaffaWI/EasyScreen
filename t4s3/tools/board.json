@@ -236,6 +236,14 @@
     [
      "docs/images/t4s3-strata-theme/menu.png",
      "Home panel settings"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/vehicle-settings.png",
+     "Vehicle logo and model settings"
+    ],
+    [
+     "docs/images/t4s3-strata-theme/clock-settings.png",
+     "Local clock settings"
     ]
    ]
   }

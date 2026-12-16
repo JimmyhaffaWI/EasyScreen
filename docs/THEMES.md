@@ -215,12 +215,12 @@ The gallery is rendered by the existing host simulators using the native UI:
 
 ### Strata
 Native horizontal status rails and a shared center-panel layout for CYD and T4-S3.
-Tap the idle middle to cycle seven panels: arc speed, compass, UTC clock, brand + compass,
+Tap the idle middle to cycle seven panels: arc speed, compass, local clock, brand + compass,
 brand + heading, brand + connections and brand only. Choose a panel and brand under
 Info Box (CYD) or Home panel (T4-S3); preferences persist separately from other looks.
-Vehicle marks use lightweight text treatments rather than duplicated logo bitmaps.
+Vehicle setup offers make, editable model, make logo, text-only and the existing Dodge / R/T custom logo choices. The compressed logo library is shared across both boards, with one decoded logo cached in RAM.
 Heading comes from the current detector's cardinal report (not an invented exact degree).
-Clock displays UTC only when the system clock is set; missing or stale readings are unknown.
+Clock settings offers time zone (US, UTC and selected international presets), 12/24 hour format, and automatic daylight saving for zones that observe it. Enter local date/time in YYYYMMDDHHMM 24-hour form (for example, 202612161430 for December 16, 2026 at 2:30 PM), or set up Wi-Fi and tap Sync / restart while parked; this temporarily pauses Bluetooth, synchronizes time, and restarts without checking for or installing firmware. Zone and format are saved. The ESP32 clock cannot track elapsed time across a complete power loss without an independent RTC, so set/sync again when the clock is unset. No Pi or phone is required.
 The existing common alert, mute, lockout, camera and settings screens are retained.
 Main has no persistent Pi or laser accessory link telemetry: no speculative status rows
 are rendered. Accessory integration can be added when a validated main-branch link API exists.

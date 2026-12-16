@@ -24,6 +24,6 @@ for f in "$ROOT"/src/boards/t4s3/fonts/font_mont_b*.c "$ROOT"/src/boards/t4s3/fo
 wait
 T="-DTHEME_CLASSIC=0"
 case "$THEME" in classic) T="-DTHEME_CLASSIC=1";; scope) T="-DTHEME_SCOPE=1";; redline) T="-DTHEME_REDLINE=1";; valentine) T="-DTHEME_VALENTINE=1";; horizon) T="-DTHEME_HORIZON=1";; nexus) T="-DTHEME_NEXUS=1";; strata) T="-DTHEME_STRATA=1";; esac
-c++ -std=c++17 "${FLAGS[@]}" $T "$HERE/sim.cpp" "$OBJ"/*.o -o "$OUT/sim-$THEME"
+c++ -std=c++17 "${FLAGS[@]}" $T "$HERE/sim.cpp" "$OBJ"/*.o -o "$OUT/sim-$THEME" -lz
 (cd "$OUT" && ./sim-$THEME "$OUT" "$ORI")
 python3 -I "$HERE/ppm2png.py" "$OUT"

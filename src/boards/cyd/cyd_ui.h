@@ -15,6 +15,7 @@
 #endif
 #if CYD_STRATA
 #include "../strata_layout.h"
+#include "../strata_logo.h"
 #endif
 #ifndef CYD_NEXUS
 #define CYD_NEXUS 0
@@ -25,7 +26,9 @@
 
 namespace ui {
 #if CYD_STRATA
-static int gStrataPanel=0,gStrataBrand=0;
+static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
+static bool gStrata12h=true,gStrataClockSync=false;
+static char gStrataClockMsg[90]="";
 static char gStrataModel[24]="";
 #include "../strata_data.h"
 #endif
@@ -97,7 +100,7 @@ static void buildPickList() {
 static char wifiSsid[40] = "", wifiPass[72] = "";   // home Wi-Fi for software updates (prefs "ssid"/"pass", same keys as the Wi-Fi log page)
 static char updMsg[110] = "";
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_LAYOUT, PG_INFO, PG_BRAND, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_LAYOUT, PG_INFO, PG_BRAND, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_STVEH, PG_STCLOCK };
 static Page page = PG_MAIN;
 static Page drawn = (Page)255;
 static bool needRepaint = true;
@@ -988,7 +991,12 @@ static void savePrefs() {
 enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_EXIT, I_N };
 static void openPage(Page p) { page = p; }
 static void calibrateAndRepaint();
-static void goBack() { page = (page == PG_BRAND) ? PG_INFO : (page == PG_WIFI || page == PG_KEYS) ? PG_UPDATE : PG_MENU; }
+static void goBack() {
+#if CYD_STRATA
+  if(page==PG_BRAND){page=PG_STVEH;return;}
+  if(page==PG_STVEH||page==PG_STCLOCK){page=PG_INFO;return;}
+#endif
+  page = (page == PG_BRAND) ? PG_INFO : (page == PG_WIFI || page == PG_KEYS) ? PG_UPDATE : PG_MENU; }
 
 static void menuItemTap(int i) {
   switch (i) {
@@ -1086,9 +1094,9 @@ static void infoScreen(const r8::DetSettings& d) {
     int x=4+(i%2)*158,y=32+(i/2)*39;
     drawTile(x,y,154,35,strata::panels[i],"",acc,i==gStrataPanel);hitAdd(x,y,154,35,A_OPT,i);
   }
-  drawTile(162,149,154,35,"Vehicle brand",strata::brands[gStrataBrand],acc);hitAdd(162,149,154,35,A_OPT,7);
+  drawTile(162,149,154,35,"Vehicle setup",strata::brands[gStrataBrand],acc);hitAdd(162,149,154,35,A_OPT,7);
   drawTile(4,193,154,40,"BACK","",acc);hitAdd(4,193,154,40,A_BACK);
-  drawTile(162,193,154,40,"Model name",gStrataModel,acc);hitAdd(162,193,154,40,A_OPT,8);
+  drawTile(162,193,154,40,"Clock settings","",acc);hitAdd(162,193,154,40,A_OPT,8);
   return; }
 #endif
   const uint16_t acc = u565(accentRGB(d));
@@ -1102,10 +1110,35 @@ static void infoScreen(const r8::DetSettings& d) {
 #endif
   optionScreen("INFO BOX", nm, n, cur, acc, "");
 }
+#if CYD_STRATA
+static void strataVehicleScreen(const r8::DetSettings& d){
+ const uint16_t a=u565(accentRGB(d));char k[100];snprintf(k,sizeof k,"veh|%d|%d|%s|%u",gStrataBrand,gStrataLogo,gStrataModel,(unsigned)a);
+ if(!chg(0,k))return;
+ tft.fillScreen(K_BLACK);pageTitle("VEHICLE SETUP",a);hitClear();
+ drawTile(4,34,312,44,"Vehicle make",strata::brands[gStrataBrand],a);hitAdd(4,34,312,44,A_OPT,20);
+ drawTile(4,83,312,44,"Model name",gStrataModel[0]?gStrataModel:"Tap to enter",a);hitAdd(4,83,312,44,A_OPT,21);
+ drawTile(4,132,312,44,"Logo style",strata::logoStyles[gStrataLogo],a);hitAdd(4,132,312,44,A_OPT,22);
+ drawTile(4,181,312,44,"BACK","",a);hitAdd(4,181,312,44,A_BACK);
+}
+static void strataClockScreen(const r8::DetSettings& d){
+ const uint16_t a=u565(accentRGB(d));char k[140];snprintf(k,sizeof k,"clock|%d|%d|%s|%u",gStrataZone,gStrata12h,gStrataClockMsg,(unsigned)a);
+ if(!chg(0,k))return;
+ tft.fillScreen(K_BLACK);pageTitle("CLOCK SETTINGS",a);hitClear();
+ drawTile(4,34,154,43,"Time zone",strata::zones[gStrataZone].name,a);hitAdd(4,34,154,43,A_OPT,30);
+ drawTile(162,34,154,43,"Format",gStrata12h?"12-hour":"24-hour",a);hitAdd(162,34,154,43,A_OPT,31);
+ drawTile(4,82,154,43,"Set date/time","YYYYMMDDHHMM",a);hitAdd(4,82,154,43,A_OPT,32);
+ drawTile(162,82,154,43,"Sync via Wi-Fi","Pauses/restarts",a);hitAdd(162,82,154,43,A_OPT,33);
+ drawTile(4,130,154,40,"Wi-Fi setup","",a);hitAdd(4,130,154,40,A_OPT,34);
+ drawTile(162,130,154,40,"BACK","",a);hitAdd(162,130,154,40,A_BACK);
+ char line[90];strlcpy(line,gStrataClockMsg[0]?gStrataClockMsg:"Choose your local zone; DST is automatic.",sizeof line);
+ textBox(4,175,312,28,line,K_GREY,L_TINY,3,MC_DATUM,K_BLACK);
+ textBox(4,205,312,28,"Set/sync after full power loss.",K_GREY,L_TINY,3,MC_DATUM,K_BLACK);
+}
+#endif
 static void infoPick(int i) {
 #if CYD_STRATA
-  if(i==8){kbStart(2,"");return;}
-  if(i==7){brandPage=0;openPage(PG_BRAND);}
+  if(i==8){openPage(PG_STCLOCK);return;}
+  if(i==7){openPage(PG_STVEH);return;}
   else if(i>=0&&i<strata::PANEL_COUNT){gStrataPanel=i;prefs.putUChar("stpanel",i);page=PG_MAIN;}
   needRepaint=true;resetKeys();return;
 #endif
@@ -1146,7 +1179,7 @@ static void brandScreen(const r8::DetSettings& d) {
 }
 static void brandPick(int idx) {
 #if CYD_STRATA
-  if(idx>=0&&idx<strata::MAKE_COUNT){gStrataBrand=idx;prefs.putUChar("stbrand",idx);page=PG_INFO;needRepaint=true;}return;
+  if(idx>=0&&idx<strata::MAKE_COUNT){gStrataBrand=idx;prefs.putUChar("stbrand",idx);page=PG_STVEH;needRepaint=true;}return;
 #endif
   if (idx < 0 || idx >= NPICK) return;
   gInfo = pickList[idx]; gInfoMatch = false; prefs.putUChar("ibox", (uint8_t)gInfo); savePrefs();
@@ -1471,7 +1504,13 @@ static void upSay(const char* m) {                                    // status 
 static void upProgress(int pct) { if (dg::updDraw) dg::updDraw(pct); }
 static void runUpdateBody() {                                         // always ends with a restart
   tft.setRotation(TFT_ROT); tft.fillScreen(K_BLACK);
-  drawT("SOFTWARE UPDATE", 160, 28, MC_DATUM, K_AMBER, FB12);
+  const bool clockOnly =
+#if CYD_STRATA
+    gStrataClockSync;
+#else
+    false;
+#endif
+  drawT(clockOnly?"SYNC CLOCK":"SOFTWARE UPDATE", 160, 28, MC_DATUM, K_AMBER, FB12);
   drawT("BOOT button = cancel", 160, 222, MC_DATUM, K_GREY, F2);
   gLinkEnabled = false;
 #if !DEMO_MODE
@@ -1499,7 +1538,8 @@ static void runUpdateBody() {                                         // always 
   String err; bool ok = false, newer = false; net::Manifest m;
   if (!wifiSsid[0]) err = "no Wi-Fi network set up";
   else if (!net::join(wifiSsid, wifiPass, upSay)) err = net::cancelled() ? String("cancelled") : String("could not join ") + wifiSsid + " (check the password)";
-  else if (!net::syncClock(upSay)) err = "could not set the clock (no internet?)";
+  else if (!net::syncClock(upSay,clockOnly)) err = "could not set the clock (no internet?)";
+  else if(clockOnly){ok=true;}
   else if (net::fetchManifest(m, DEMO_MODE, upSay, err)) {
     if (m.build == FW_BUILD) { upSay("Already up to date"); }
     else {
@@ -1511,13 +1551,13 @@ static void runUpdateBody() {                                         // always 
   }
   WiFi.disconnect(true); WiFi.mode(WIFI_OFF);
   tft.fillRect(0, 70, 320, 150, K_BLACK);
-  if (ok) drawT("Updated. Restarting...", 160, 110, MC_DATUM, RGB(60, 230, 90), FB12);
+  if (ok) drawT(clockOnly?"Clock synced. Restarting...":"Updated. Restarting...", 160, 110, MC_DATUM, RGB(60, 230, 90), FB12);
   else if (!newer && !err.length()) drawT("You have the latest version", 160, 110, MC_DATUM, RGB(60, 230, 90), FB12);
-  else { drawT("Update failed", 160, 90, MC_DATUM, K_RED, FB12); char t[110]; strlcpy(t, err.c_str(), sizeof t);
+  else { drawT(clockOnly?"Clock sync failed":"Update failed", 160, 90, MC_DATUM, K_RED, FB12); char t[110]; strlcpy(t, err.c_str(), sizeof t);
          const Fnt& f = pick(t, 312, L_TINY, 3); cut(t, f, 312); drawT(t, 160, 130, MC_DATUM, K_WHITE, f); }
   drawT("The display restarts in a moment", 160, 190, MC_DATUM, K_GREY, F2);
   Serial.printf("[update] %s\n", ok ? "installed" : (err.length() ? err.c_str() : "up to date"));
-  upNote(ok ? "installed OK" : err.length() ? (String("failed: ") + err).c_str() : "already up to date");
+  upNote(ok ? (clockOnly?"clock synced":"installed OK") : err.length() ? (String("failed: ") + err).c_str() : "already up to date");
   delay(ok ? 1500 : 4500);
   ESP.restart();
 }
@@ -1602,7 +1642,12 @@ static const char* const KB_ROWS[4][3] = {
   {"1234567890", "!@#$%^&*()", "-_=+.,/"}, {"[]{}<>\\|;:", "'\"~`?/", "-_=+.,"}};
 enum { KS_SHIFT = 1001, KS_BKSP, KS_MODE, KS_SHOW, KS_OK, KS_CANCEL };
 static void kbStart(int target, const char* ssid) {
-  kbTarget = target; kbLen = 0; kbBuf[0] = 0; kbMode = 0; kbShow = false; strlcpy(kbSsid, ssid, sizeof kbSsid); page = PG_KEYS; resetKeys();
+  kbTarget = target; kbLen = 0; kbBuf[0] = 0; kbMode = 0; kbShow = false; strlcpy(kbSsid, ssid, sizeof kbSsid);
+#if CYD_STRATA
+  if(target==2){strlcpy(kbBuf,gStrataModel,sizeof kbBuf);kbLen=strlen(kbBuf);}
+  if(target==3){kbMode=2;kbShow=true;}
+#endif
+  page = PG_KEYS; resetKeys();
 }
 static void kbKey(int x, int y, int w, int h, const char* label, int code, uint16_t acc, bool hi = false) {
   tft.fillRoundRect(x + 1, y + 1, w - 2, h - 2, 5, hi ? dim565(acc, 45) : RGB(40, 40, 40));
@@ -1616,7 +1661,7 @@ static void keysScreen(const r8::DetSettings& d) {
   const bool layout = chg(0, key);
   if (layout) {
     tft.fillScreen(K_BLACK); hitClear();
-    char t[60]; if (kbTarget == 2) strcpy(t,"Vehicle model"); else if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
+    char t[60]; if (kbTarget == 3) strcpy(t,"Local YYYYMMDDHHMM"); else if (kbTarget == 2) strcpy(t,"Vehicle model"); else if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
     char tt[60]; strlcpy(tt, t, sizeof tt); cut(tt, F2, 262); drawT(tt, 6, 12, ML_DATUM, acc, F2);
     kbKey(278, 2, 40, 22, "X", KS_CANCEL, acc);
     const int KH = 38;
@@ -1647,15 +1692,16 @@ static void keysScreen(const r8::DetSettings& d) {
   }
 }
 static void kbPress(int code) {
-  const int maxLen = kbTarget == 2 ? 23 : kbTarget == 0 ? 32 : 63;
+  const int maxLen = kbTarget == 3 ? 12 : kbTarget == 2 ? 23 : kbTarget == 0 ? 32 : 63;
   if (code == KS_SHIFT) { kbMode = kbMode == 0 ? 1 : kbMode == 1 ? 0 : kbMode == 2 ? 3 : 2; ck[0][0] = 0; }
   else if (code == KS_MODE) { kbMode = kbMode >= 2 ? 0 : 2; ck[0][0] = 0; }
   else if (code == KS_SHOW) { kbShow = !kbShow; ck[0][0] = 0; }
   else if (code == KS_BKSP) { if (kbLen) kbBuf[--kbLen] = 0; }
-  else if (code == KS_CANCEL) { page = kbTarget==2?PG_INFO:PG_UPDATE; resetKeys(); }
+  else if (code == KS_CANCEL) { page = kbTarget==3?PG_STCLOCK:kbTarget==2?PG_STVEH:PG_UPDATE; resetKeys(); }
   else if (code == KS_OK) {
 #if CYD_STRATA
-    if(kbTarget==2){strlcpy(gStrataModel,kbBuf,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);page=PG_INFO;resetKeys();return;}
+    if(kbTarget==3){bool ok=strata::setLocalClock(kbBuf,gStrataZone);strlcpy(gStrataClockMsg,ok?"Clock set.":"Invalid date/time (YYYYMMDDHHMM).",sizeof gStrataClockMsg);page=PG_STCLOCK;resetKeys();return;}
+    if(kbTarget==2){strlcpy(gStrataModel,kbBuf,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);page=PG_STVEH;resetKeys();return;}
 #endif
     if (kbTarget == 0) { if (kbLen) kbStart(1, kbBuf); }                 // typed network name: now its password
     else {
@@ -1664,7 +1710,7 @@ static void kbPress(int code) {
       snprintf(updMsg, sizeof updMsg, "Saved. Tap Install to update."); page = PG_UPDATE; resetKeys();
     }
   }
-  else if (code >= 32 && code < 127 && kbLen < maxLen) { kbBuf[kbLen++] = (char)code; kbBuf[kbLen] = 0; if (kbMode == 1) { kbMode = 0; ck[0][0] = 0; } }
+  else if (code >= 32 && code < 127 && (kbTarget!=3||(code>='0'&&code<='9')) && kbLen < maxLen) { kbBuf[kbLen++] = (char)code; kbBuf[kbLen] = 0; if (kbMode == 1) { kbMode = 0; ck[0][0] = 0; } }
 }
 
 // ------------------------------------------------------------------ touch calibration
@@ -1742,6 +1788,19 @@ static void act(const Hit& h) {
       if (page == PG_LAYOUT) layoutPick(h.arg);
       else if (page == PG_INFO) infoPick(h.arg);
       else if (page == PG_COLORS) colorsPick(h.arg);
+#if CYD_STRATA
+      else if(page==PG_STVEH){
+        if(h.arg==20){brandPage=0;openPage(PG_BRAND);}
+        else if(h.arg==21)kbStart(2,"");
+        else if(h.arg==22){gStrataLogo=(gStrataLogo+1)%strata::LOGO_STYLE_COUNT;prefs.putUChar("stlogo",gStrataLogo);resetKeys();}
+      }else if(page==PG_STCLOCK){
+        if(h.arg==30){gStrataZone=(gStrataZone+1)%strata::ZONE_COUNT;prefs.putUChar("stzone",gStrataZone);resetKeys();}
+        else if(h.arg==31){gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);resetKeys();}
+        else if(h.arg==32)kbStart(3,"");
+        else if(h.arg==33){if(wifiSsid[0]){gStrataClockSync=true;runUpdate();gStrataClockSync=false;}else{strlcpy(gStrataClockMsg,"Set up Wi-Fi first.",sizeof gStrataClockMsg);resetKeys();}}
+        else if(h.arg==34)openPage(PG_UPDATE);
+      }
+#endif
       break;
     case A_PGUP: if (brandPage > 0) brandPage--; resetKeys(); break;
     case A_PGDN: brandPage++; resetKeys(); break;
@@ -1753,7 +1812,11 @@ static void act(const Hit& h) {
     case A_WIFI: if (dg::wifiOn) dg::wifiStop(); else dg::wifiStart(prefs); dSeq = 0xFFFFFFFF; ck[1][0] = 0; break;
     case A_FORGET: forgetNow(); break;
     case A_KEY: kbPress(h.arg); return;                                // keeps the keyboard's own redraw keys
-    case A_UPDGO: runUpdate(); break;
+    case A_UPDGO:
+#if CYD_STRATA
+      gStrataClockSync=false;
+#endif
+      runUpdate();break;
     case A_NETS: needScan = true; page = PG_WIFI; break;
     case A_RESCAN: needScan = true; break;
     case A_OTHER: kbStart(0, ""); return;
@@ -1803,6 +1866,7 @@ static void begin() {
 #if CYD_STRATA
   gStrataPanel=strata::panel(prefs.getUChar("stpanel",0));gStrataBrand=strata::brand(prefs.getUChar("stbrand",0));
   strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
+  gStrataLogo=strata::logoStyle(prefs.getUChar("stlogo",0)); gStrataZone=strata::zone(prefs.getUChar("stzone",0)); gStrata12h=prefs.getUChar("st12h",1)!=0;
 #endif
   { uint8_t t[6]; if (prefs.getBytes("v1col", t, 6) == 6) for (int i = 0; i < 6; i++) gV1Col[i] = t[i] & 7; }
   { uint8_t t[6]; if (prefs.getBytes("rlcol", t, 6) == 6) for (int i = 0; i < 6; i++) gRlCol[i] = t[i] & 7; }
@@ -1949,6 +2013,10 @@ static void loop(const View& v) {
         case PG_MENU: menuScreen(v, s.det); break;
         case PG_LAYOUT: layoutScreen(s.det); break;
         case PG_INFO: infoScreen(s.det); break;
+#if CYD_STRATA
+        case PG_STVEH: strataVehicleScreen(s.det);break;
+        case PG_STCLOCK: strataClockScreen(s.det);break;
+#endif
         case PG_BRAND: brandScreen(s.det); break;
         case PG_COLORS: colorsScreen(s.det); break;
         case PG_DIAG: diagScreen(v, s.det); break;

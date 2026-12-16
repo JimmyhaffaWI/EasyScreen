@@ -1,5 +1,5 @@
 """Render the actual shared Strata geometry using host fonts (not device screenshots).
-Requires C++11, Pillow and DejaVu Sans Bold. No radio hardware or network.
+Requires C++11, zlib, Pillow and DejaVu Sans Bold. No radio hardware or network.
 """
 import pathlib, subprocess, tempfile
 from PIL import Image, ImageDraw, ImageFont
@@ -29,7 +29,7 @@ def render(exe, panel, disconnected=False):
     return im
 with tempfile.TemporaryDirectory() as tmp:
     exe=pathlib.Path(tmp)/"strata-preview"
-    subprocess.run(["c++","-std=c++11",str(ROOT/"test/strata_preview.cpp"),"-o",str(exe)],check=True)
+    subprocess.run(["c++","-std=c++11",str(ROOT/"test/strata_preview.cpp"),"-o",str(exe),"-lz"],check=True)
     out=ROOT/"docs/images/strata-theme";out.mkdir(parents=True,exist_ok=True)
     for i,name in enumerate(["idle","compass","clock","brand-compass","brand-heading","brand-links","brand-only"]):
         render(exe,i).save(out/(name+".png"))
