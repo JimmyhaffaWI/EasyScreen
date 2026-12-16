@@ -22,12 +22,6 @@
 #if CYD_NEXUS
 #include "../nexus_layout.h"
 #endif
-#ifndef CYD_MONOLITH
-#define CYD_MONOLITH 0
-#endif
-#if CYD_MONOLITH
-#include "../monolith_status.h"
-#endif
 
 namespace ui {
 #if CYD_STRATA
@@ -83,7 +77,7 @@ static uint8_t pickList[NBRANDS + 2];
 static int NPICK = 0;
 static void buildPickList() {
   NPICK = 0;
-#if CYD_REDLINE || CYD_SCOPE || CYD_HORIZON || CYD_MONOLITH          // the Redline, Scope, Horizon and Monolith looks: no logos or car brands
+#if CYD_REDLINE || CYD_SCOPE || CYD_HORIZON          // the Redline, Scope and Horizon looks: no logos or car brands
   return;
 #endif
 #ifdef HAVE_LOGO1
@@ -234,9 +228,6 @@ static uint32_t accentRGB(const r8::DetSettings& d) {
 #endif
 #if CYD_NEXUS
   if (!gColSrc) return 0xA855F7;
-#endif
-#if CYD_MONOLITH
-  if (!gColSrc) return 0xFFAC19;
 #endif
 #if CYD_HORIZON
   (void)d; return HZ_ACC[gHzScene & 3];                                 // the Horizon look: menus in the scene's light colour
@@ -849,9 +840,6 @@ static void alertScreen(const View& v, const Snap& s) {
 #endif
 #if CYD_NEXUS
 #include "cyd_nexus.h"
-#endif
-#if CYD_MONOLITH
-#include "cyd_monolith.h"
 #endif
 #if CYD_HORIZON
 #include "cyd_horizon.h"       // the Horizon idle and alert screens (horizonIdle / horizonAlert), used by loop() below
@@ -1945,9 +1933,6 @@ static void loop(const View& v) {
 #elif CYD_NEXUS
       if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
       else nexusIdle(v,s);                                             // a logo or car brand goes inside the Nexus gauge
-#elif CYD_MONOLITH
-      if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);
-      else monolithIdle(v, s);
 #elif CYD_HORIZON
       if (v.mode == M_ALERT || v.mode == M_CAM) horizonAlert(v, s);
       else horizonIdle(v, s);

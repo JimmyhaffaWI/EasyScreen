@@ -20,9 +20,8 @@ one() {
   [ "$theme" = scope ] && def="$def -DCYD_SCOPE=1"
   [ "$theme" = strata ] && def="$def -DCYD_STRATA=1 -DBOARD_NO_LOGOS=1 -DLOAD_FONT6=1"
   [ "$theme" = nexus ] && def="$def -DCYD_NEXUS=1 -DLOAD_FONT6=1"
-  [ "$theme" = monolith ] && def="$def -DCYD_MONOLITH=1 -DLOAD_FONT6=1"
   [ "$theme" = horizon ] && def="$def -DCYD_HORIZON=1"
-  [ -n "$dest" ] || case "$theme" in classic) dest="$ROOT/docs/images/classic-theme";; valentine) dest="$ROOT/docs/images/cyd-valentine-theme";; redline) dest="$ROOT/docs/images/cyd-redline-theme";; scope) dest="$ROOT/docs/images/cyd-scope-theme";; horizon) dest="$ROOT/docs/images/cyd-horizon-theme";; strata) dest="$ROOT/docs/images/cyd-strata-theme";; nexus) dest="$ROOT/docs/images/cyd-nexus-theme";; monolith) dest="$ROOT/docs/images/cyd-monolith-theme";; *) dest="$ROOT/docs/images/cyd-vortex-theme";; esac
+  [ -n "$dest" ] || case "$theme" in classic) dest="$ROOT/docs/images/classic-theme";; valentine) dest="$ROOT/docs/images/cyd-valentine-theme";; redline) dest="$ROOT/docs/images/cyd-redline-theme";; scope) dest="$ROOT/docs/images/cyd-scope-theme";; horizon) dest="$ROOT/docs/images/cyd-horizon-theme";; strata) dest="$ROOT/docs/images/cyd-strata-theme";; nexus) dest="$ROOT/docs/images/cyd-nexus-theme";; *) dest="$ROOT/docs/images/cyd-vortex-theme";; esac
   mkdir -p "$out"
   # the real core headers, except diag.h (Wi-Fi log page) and net_update.h (Wi-Fi updater), which are replaced by host stand-ins
   rm -rf "$out/core"; mkdir -p "$out/core"; cp "$ROOT"/src/core/*.h "$out/core/"
@@ -46,7 +45,6 @@ case "${1:-both}" in
   horizon) one horizon "$2" ;;
   strata) one strata "$2" ;;
   nexus) one nexus "$2" ;;
-  monolith) one monolith "$2" ;;
   both)    one classic; one vortex ;;
-  *) echo "usage: build.sh [classic|vortex|valentine|redline|scope|horizon|monolith|nexus] [dest]"; exit 1 ;;
+  *) echo "usage: build.sh [classic|vortex|valentine|redline|scope|horizon|nexus] [dest]"; exit 1 ;;
 esac

@@ -1,0 +1,34 @@
+# Rebuild the self-contained installer for the already-published main firmware
+# when only its board/Look catalog changes; do not publish a new firmware version.
+name: Refresh published installer
+on:
+  push:
+    branches: [main]
+    paths: ['cyd/tools/board.json', 't4s3/tools/board.json', '.github/workflows/installer-refresh.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: installer-refresh-main
+  cancel-in-progress: true
+jobs:
+  installer:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Regenerate the existing release installer
+        run: |
+          set -euo pipefail
+          # Skip a pending release: the release workflow will build its firmware and installer.
+          version=$(sed -n 's/^#define FW_VERSION "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' src/core/fw_version.h)
+          git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null || exit 0
+          python3 tools/make_tool.py
+          git fetch origin main
+          [ "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" ] || exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A dist index.html
+          git diff --cached --quiet && exit 0
+          git commit -m 'Refresh self-contained installer from published firmware'
+          git push origin HEAD:main
