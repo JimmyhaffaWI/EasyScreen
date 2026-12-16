@@ -8,3 +8,5 @@ This branch combines the latest main display and detector code with the test bra
 - CrowPanel (320x240) and its Horizon/demo variants are experimental PlatformIO environments. Their images are packaged separately; use the correct board environment, not another board's installer image. USB and touchscreen behavior need physical validation.
 - Before promotion: verify both supported screens standalone and with Pi/Spotter, detector + phone + optional accessory reconnect behavior, alert priority, touch/menu layout, Wi-Fi updates, flash headroom and Pi setup/rollback on actual hardware. Run the existing release workflow from the production source only after acceptance.
 - Pi community export should be reviewed before sharing; it is pseudonymous, not anonymous. Raw personal Wi-Fi/Bluetooth names should stay local.
+
+The retired Monolith look is excluded from this branch's installer, build matrix and candidate packaging. The main-only release workflow still contains its previous Monolith build entries; reconcile it with main's updated workflow before promoting this branch. Do not use the old release workflow to publish this candidate.

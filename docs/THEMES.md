@@ -196,28 +196,6 @@ The scene is drawn from the 480 x 320 design at one scale (the screen's height),
 | ![Horizon laser on the T4-S3](images/t4s3-horizon-theme/landscape-15_laser.png) | ![Horizon portrait](images/t4s3-horizon-theme/portrait-01_idle.png) |
 | ![Horizon idle on the CYD](images/cyd-horizon-theme/idle.png) | ![Horizon Ka on the CYD](images/cyd-horizon-theme/ka-multi-alert.png) |
 
-## Monolith (CYD and T4-S3)
-
-An original industrial look: warm ivory on black, amber connection indicators,
-large speed (or voltage when selected), and a dedicated Settings button. The
-three segments indicate display readiness, link, and received data; they are
-not a signal-strength reading. No-data and disconnected states show a dash
-instead of stale speed. The menus and notifications continue to use shared
-controls with the Monolith accent; existing alert layouts and communications
-are unchanged. Colors uses the existing display-only frame preference.
-
-| Display | Firmware env | Drawing code |
-|---|---|---|
-| CYD (320 x 240) | `cyd_monolith`, `cyd_monolith_demo` | `src/boards/cyd/cyd_monolith.h` |
-| T4-S3 (600 x 450 / 450 x 600) | `t4s3_monolith`, `t4s3_monolith_demo` | `src/boards/t4s3/t4s3_monolith.h` |
-
-After a versioned release, the installer offers Monolith as a Look, with its
-own update manifest (`cyd_monolith/dist/latest.json` or
-`t4s3/dist/latest-monolith.json`). To render host previews after downloading
-the PlatformIO libraries: `test/cyd_classic_sim/build.sh monolith` and
-`test/t4s3_ui_sim/build.sh /tmp/monolith monolith land` (or `port`).
-CrowPanel is not yet supported on main; this does not change board drivers.
-
 ## Nexus (CYD and T4-S3)
 
 Nexus is a brand-free violet cockpit dashboard with a circular metric,

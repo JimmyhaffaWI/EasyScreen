@@ -4,9 +4,6 @@
 #if CYD_NEXUS
 #define BOARD_NAME "cyd_nexus"
 #define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Nexus theme"
-#elif CYD_MONOLITH
-#define BOARD_NAME "cyd_monolith"
-#define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Monolith theme"
 #elif CYD_VALENTINE
 #define BOARD_NAME "cyd_valentine"              // own Wi-Fi update folder (cyd_valentine/dist/): a Valentine-look display never pulls another look's image
 #define BOARD_TITLE "CYD 2.8\" (ESP32-2432S028R), Valentine One theme"
@@ -40,10 +37,9 @@
 #define BOARD_WIFI_AP_PASS "update123"
 
 // Pictures for the Info Box (the CYD's own: made by tools/make_logo.py and tools/make_brands.py)
-// The Redline, Scope, Horizon and Monolith looks never show logos or car brands (no Info Box pictures), so they leave
+// The Redline, Scope and Horizon looks never show logos or car brands (no Info Box pictures), so they leave
 // them out: about 160 KB of flash back on those builds.
-#if (defined(CYD_REDLINE) && CYD_REDLINE) || (defined(CYD_SCOPE) && CYD_SCOPE) || (defined(CYD_HORIZON) && CYD_HORIZON) || \
-    (defined(CYD_MONOLITH) && CYD_MONOLITH)
+#if (defined(CYD_REDLINE) && CYD_REDLINE) || (defined(CYD_SCOPE) && CYD_SCOPE) || (defined(CYD_HORIZON) && CYD_HORIZON)
 #define BOARD_NO_LOGOS 1
 #endif
 #if !defined(BOARD_NO_LOGOS) && __has_include("custom_logo1.h")
