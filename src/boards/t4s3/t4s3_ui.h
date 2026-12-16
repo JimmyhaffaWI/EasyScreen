@@ -28,6 +28,12 @@
 #ifndef THEME_HORIZON
 #define THEME_HORIZON 0      // 1 = the Horizon look (ambient dashboard: sky, hills, road): t4s3_horizon.h
 #endif
+#ifndef THEME_MONOLITH
+#define THEME_MONOLITH 0
+#endif
+#if THEME_MONOLITH
+#include "../monolith_status.h"
+#endif
 #define THEME_GFX (THEME_SCOPE || THEME_REDLINE || THEME_VALENTINE || THEME_HORIZON)
 #if THEME_SCOPE                // Share Tech Mono for the Scope look (fonts/font_stm*.c), declared outside namespace ui
 LV_FONT_DECLARE(font_stm20) LV_FONT_DECLARE(font_stm26) LV_FONT_DECLARE(font_stm34) LV_FONT_DECLARE(font_stm44) LV_FONT_DECLARE(font_stm58)
@@ -68,7 +74,7 @@ static lv_color_t C(uint32_t rgb) { return lv_color_hex(rgb); }
 static uint32_t dim(uint32_t c, int pct) {
   return (((c >> 16 & 255) * pct / 100) << 16) | (((c >> 8 & 255) * pct / 100) << 8) | ((c & 255) * pct / 100);
 }
-static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE = 0x1C1C1C, COL_TEXT = 0xFFFFFF;
+static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE = THEME_MONOLITH ? 0x141414 : 0x1C1C1C, COL_TEXT = THEME_MONOLITH ? 0xF4EFE3 : 0xFFFFFF;
 
 static uint32_t segRGB(int i) {           // signal bar segment i (0..7), like the detector: green, yellow, orange, red
   if (!gColSrc && gV1Active) return 0xFF2A1E;      // a Valentine 1's bar graph is red
@@ -94,7 +100,9 @@ static void thLoad();                     // the look's own settings from prefer
 #endif
 static uint32_t accentRGB(const r8::DetSettings& d) {
   const uint32_t c = v1Look() ? V1_RED : r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7];
-#if THEME_GFX
+#if THEME_MONOLITH
+  return gColSrc ? c : 0xFFAC19;
+#elif THEME_GFX
   return thAccent(c);
 #else
   return c;
@@ -340,7 +348,7 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
   lv_obj_set_style_bg_color(t.btn, C(dim(accent, 45)), LV_STATE_PRESSED);
   lv_obj_set_style_border_color(t.btn, C(dim(accent, 70)), 0);
   lv_obj_set_style_border_width(t.btn, border, 0);
-  lv_obj_set_style_radius(t.btn, 16, 0);
+  lv_obj_set_style_radius(t.btn, THEME_MONOLITH ? 8 : 16, 0);
   lv_obj_set_style_shadow_width(t.btn, 0, 0);
   lv_obj_set_style_pad_all(t.btn, pad, 0);
   lv_obj_set_style_pad_row(t.btn, TILE_GAP, 0);
@@ -1712,6 +1720,8 @@ static const char* const LOOK_NAME = "Scope";
 static const char* const LOOK_NAME = "Redline";
 #elif THEME_VALENTINE
 static const char* const LOOK_NAME = "Valentine One";
+#elif THEME_MONOLITH
+static const char* const LOOK_NAME = "Monolith";
 #elif THEME_HORIZON
 static const char* const LOOK_NAME = "Horizon";
 #else
@@ -1970,6 +1980,10 @@ static void upRunShow(const upd::Status& us) {
 #endif
 #endif
 
+#if THEME_MONOLITH
+#include "t4s3_monolith.h"
+#endif
+
 // ------------------------------------------------------------------ screen switching
 static void build(Kind k, const Snap& s) {
   lv_obj_t* old = lv_scr_act();
@@ -1982,7 +1996,13 @@ static void build(Kind k, const Snap& s) {
     case K_IDLE:   thBuildIdle(scr, s.det); break;
     case K_ALERT:  thBuildAlert(scr, s.det); break;
 #else
-    case K_IDLE:   buildIdle(scr, s.det); break;
+    case K_IDLE:
+#if THEME_MONOLITH
+      mnBuildIdle(scr, s.det);
+#else
+      buildIdle(scr, s.det);
+#endif
+      break;
     case K_ALERT:  buildAlert(scr, s.det); break;
 #endif
     case K_MENU:   buildMenu(scr, s.det); break;
@@ -2142,7 +2162,13 @@ static void loop(const View& vIn) {
     case K_IDLE:   thUpdateIdle(v, s); break;
     case K_ALERT:  thUpdateAlert(v, s); break;
 #else
-    case K_IDLE:   updateIdle(v, s); break;
+    case K_IDLE:
+#if THEME_MONOLITH
+      mnUpdateIdle(v, s);
+#else
+      updateIdle(v, s);
+#endif
+      break;
     case K_ALERT:  updateAlert(v, s); break;
 #endif
     case K_MENU:   updateMenu(v); break;
