@@ -160,7 +160,21 @@
    "by": "Jimmyhaffa",
    "desc": "Minimal black and amber instrument dashboard, live connection status, large speed readout and existing shared menus.",
    "real": "cyd_monolith/dist/cyd_monolith-full-0x0.bin",
-   "demo": "cyd_monolith/dist/cyd_monolith_demo-full-0x0.bin"
+   "demo": "cyd_monolith/dist/cyd_monolith_demo-full-0x0.bin",
+   "shots": [
+    [
+     "docs/images/cyd-monolith-theme/idle.png",
+     "Dashboard (host render)"
+    ],
+    [
+     "docs/images/cyd-monolith-theme/connecting.png",
+     "Connecting (host render)"
+    ],
+    [
+     "docs/images/cyd-monolith-theme/menu.png",
+     "Settings menu (host render)"
+    ]
+   ]
   }
  ]
 }
