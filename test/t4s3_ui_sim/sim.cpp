@@ -19,6 +19,9 @@
 #ifndef THEME_VALENTINE
 #define THEME_VALENTINE 0
 #endif
+#ifndef THEME_HORIZON
+#define THEME_HORIZON 0
+#endif
 #define MENU_CLOSE_ON_ALERT 1
 #define BOARD_BOOT_PIN 0
 #define TEST_HOOKS 0
@@ -163,7 +166,7 @@ static void setTel(const char* raw) { r8::Telemetry t; r8::parseTelemetry(raw, t
 int main(int argc, char** argv) {
   const char* dir = argc > 1 ? argv[1] : ".";
   const bool por = argc > 2 && !strcmp(argv[2], "port");
-  const char* th = THEME_CLASSIC ? "classic" : THEME_SCOPE ? "scope" : THEME_REDLINE ? "redline" : THEME_VALENTINE ? "valentine" : "vortex";
+  const char* th = THEME_CLASSIC ? "classic" : THEME_SCOPE ? "scope" : THEME_REDLINE ? "redline" : THEME_VALENTINE ? "valentine" : THEME_HORIZON ? "horizon" : "vortex";
   char nm[96];
   #define SHOT(n) do { snprintf(nm, sizeof nm, "%s-%s-%s", th, por ? "portrait" : "landscape", n); dump(dir, nm); } while (0)
   gShot = true;                                       // like the device screenshots: model + phone shown, steady speed

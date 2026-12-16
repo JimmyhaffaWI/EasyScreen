@@ -25,9 +25,15 @@
 #ifndef THEME_VALENTINE
 #define THEME_VALENTINE 0    // 1 = the Valentine One look (V1 Gen2 front panel): t4s3_valentine.h
 #endif
-#define THEME_GFX (THEME_SCOPE || THEME_REDLINE || THEME_VALENTINE)
+#ifndef THEME_HORIZON
+#define THEME_HORIZON 0      // 1 = the Horizon look (ambient dashboard: sky, hills, road): t4s3_horizon.h
+#endif
+#define THEME_GFX (THEME_SCOPE || THEME_REDLINE || THEME_VALENTINE || THEME_HORIZON)
 #if THEME_SCOPE                // Share Tech Mono for the Scope look (fonts/font_stm*.c), declared outside namespace ui
 LV_FONT_DECLARE(font_stm20) LV_FONT_DECLARE(font_stm26) LV_FONT_DECLARE(font_stm34) LV_FONT_DECLARE(font_stm44) LV_FONT_DECLARE(font_stm58)
+#endif
+#if THEME_HORIZON              // FreeSans for the Horizon look (fonts/font_hz*.c)
+LV_FONT_DECLARE(font_hz130) LV_FONT_DECLARE(font_hz104) LV_FONT_DECLARE(font_hz30) LV_FONT_DECLARE(font_hz22)
 #endif
 
 namespace ui {
@@ -1706,6 +1712,8 @@ static const char* const LOOK_NAME = "Scope";
 static const char* const LOOK_NAME = "Redline";
 #elif THEME_VALENTINE
 static const char* const LOOK_NAME = "Valentine One";
+#elif THEME_HORIZON
+static const char* const LOOK_NAME = "Horizon";
 #else
 static const char* const LOOK_NAME = "Uniden";   // the default look (by Vortex Radar; it was called Vortex before)
 #endif
@@ -1955,6 +1963,8 @@ static void upRunShow(const upd::Status& us) {
 #include "t4s3_scope.h"
 #elif THEME_REDLINE
 #include "t4s3_redline.h"
+#elif THEME_HORIZON
+#include "t4s3_horizon.h"
 #else
 #include "t4s3_valentine.h"
 #endif
