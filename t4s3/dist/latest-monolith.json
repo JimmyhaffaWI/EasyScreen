@@ -1,0 +1,12 @@
+{
+ "build_real": "Dec 16 2026 03:37:16",
+ "file_real": "t4s3_monolith-update.bin",
+ "size_real": 2032912,
+ "md5_real": "708291ca6f299b90a5e0ab44b8fe4d9f",
+ "sha256_real": "a5ce77c6ac8ead9472f04844f8d77f86b50be64fce4b298e3b46edd20639bd47",
+ "build_demo": "Dec 16 2026 03:38:19",
+ "file_demo": "t4s3_monolith_demo-update.bin",
+ "size_demo": 1787680,
+ "md5_demo": "2055b5293760135f3ff068a79a24ace6",
+ "sha256_demo": "391ba4a98e1f06b2a030f7ea6b78efa4f96e617555f80632d884b8b0bca2f5e4"
+}
