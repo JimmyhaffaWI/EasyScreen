@@ -191,7 +191,33 @@
    "by": "Jimmyhaffa",
    "desc": "Brand-free violet cockpit layout, circular speed readout, independent Bluetooth and phone status, and geometric detector-reported direction indicators.",
    "real": "t4s3/dist/t4s3_nexus-full-0x0.bin",
-   "demo": "t4s3/dist/t4s3_nexus_demo-full-0x0.bin"
+   "demo": "t4s3/dist/t4s3_nexus_demo-full-0x0.bin",
+   "shots": [
+    [
+     "docs/images/t4s3-nexus-theme/landscape-idle.png",
+     "Landscape dashboard (host render)"
+    ],
+    [
+     "docs/images/t4s3-nexus-theme/landscape-connecting.png",
+     "Connecting (host render)"
+    ],
+    [
+     "docs/images/t4s3-nexus-theme/landscape-alert.png",
+     "Radar alert (synthetic host render)"
+    ],
+    [
+     "docs/images/t4s3-nexus-theme/landscape-menu.png",
+     "Settings menu (host render)"
+    ],
+    [
+     "docs/images/t4s3-nexus-theme/landscape-colors.png",
+     "Color settings (host render)"
+    ],
+    [
+     "docs/images/t4s3-nexus-theme/portrait-idle.png",
+     "Portrait dashboard (host render)"
+    ]
+   ]
   }
  ]
 }
