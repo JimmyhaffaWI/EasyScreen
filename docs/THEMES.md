@@ -234,3 +234,16 @@ Nexus has its own firmware/update manifest:
 The gallery is rendered by the existing host simulators using the native UI:
 `test/cyd_classic_sim/build.sh nexus` and
 `test/t4s3_ui_sim/build.sh /tmp/nexus nexus land` (or `port`).
+
+### Strata
+Native horizontal status rails and a shared center-panel layout for CYD and T4-S3.
+Tap the idle middle to cycle seven panels: arc speed, compass, UTC clock, brand + compass,
+brand + heading, brand + connections and brand only. Choose a panel and brand under
+Info Box (CYD) or Home panel (T4-S3); preferences persist separately from other looks.
+Vehicle marks use lightweight text treatments rather than duplicated logo bitmaps.
+Heading comes from the current detector's cardinal report (not an invented exact degree).
+Clock displays UTC only when the system clock is set; missing or stale readings are unknown.
+The existing common alert, mute, lockout, camera and settings screens are retained.
+Main has no persistent Pi or laser accessory link telemetry: no speculative status rows
+are rendered. Accessory integration can be added when a validated main-branch link API exists.
+The installer previews are generated from the actual shared center-panel geometry with host fonts.

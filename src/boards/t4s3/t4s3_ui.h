@@ -28,6 +28,12 @@
 #ifndef THEME_HORIZON
 #define THEME_HORIZON 0      // 1 = the Horizon look (ambient dashboard: sky, hills, road): t4s3_horizon.h
 #endif
+#ifndef THEME_STRATA
+#define THEME_STRATA 0
+#endif
+#if THEME_STRATA
+#include "../strata_layout.h"
+#endif
 #ifndef THEME_NEXUS
 #define THEME_NEXUS 0
 #endif
@@ -49,6 +55,11 @@ LV_FONT_DECLARE(font_hz130) LV_FONT_DECLARE(font_hz104) LV_FONT_DECLARE(font_hz3
 #endif
 
 namespace ui {
+#if THEME_STRATA
+static int gStrataPanel=0,gStrataBrand=0;
+static char gStrataModel[24]="";
+#include "../strata_data.h"
+#endif
 
 // ------------------------------------------------------------------ settings (Preferences namespace "r8cyd")
 static t4::Orient gOrient = t4::O_LAND;    // "orient"
@@ -56,8 +67,8 @@ static bool gHud = false;                  // "hud": mirror left-right for a win
 static int gColSrc = 0;                    // "colsrc": 0 = match the detector, 1 = manual (per band, "acol" + "frame")
 static int gFrameCol = 5;                  // "frame": manual frame/accent colour, index into r8::BG_PALETTE
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_COBRA };
-enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN, K_COBRA };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_COBRA, PG_STRATA };
+enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN, K_COBRA, K_STRATA };
 static Page page = PG_MAIN;
 static Kind cur = K_NONE;
 static bool rebuild = false;
@@ -112,6 +123,9 @@ static const char* thMenuValue();
 static void thLoad();                     // the look's own settings from preferences
 #endif
 static uint32_t accentRGB(const r8::DetSettings& d) {
+#if THEME_STRATA
+  if(!gColSrc)return strata::lime;
+#endif
   const uint32_t c = v1Look() ? V1_RED : r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7];
 #if THEME_NEXUS
   return gColSrc ? c : 0xA855F7;
@@ -1659,7 +1673,7 @@ static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
   // tiles: landscape 3 columns x 3 rows (Detector | Software Update | EXIT on the last row), portrait 2 x 5 with EXIT
   // across the last row
   const int y0 = por ? by + 104 : by + 56;
-  const int cols = por ? 2 : 3, rows = por ? 5 : 3;
+  const int cols = por ? 2 : 3, rows = THEME_STRATA ? (por?5:4) : (por ? 5 : 3);
   auto at = [&](int i) { return cell(i % cols, i / cols, cols, rows, y0); };
   Cell c;
   c = at(0); mOrient = tile(scr, c.x, c.y, c.w, c.h, "Orientation", acc); onTap(mOrient.btn, "Orientation", goPage, PG_ORIENT);
@@ -1678,7 +1692,12 @@ static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
   onTap(mUpd.btn, "Software Update", openUpdate);
   Tile* const ts[] = {&mOrient, &mColors, &mLink, &mDiag, &mPair, &mForget, &mDet, &mUpd};
   uniformTitles(ts, 8);
+#if THEME_STRATA
+  c=at(8);Tile st=tile(scr,c.x,c.y,c.w,c.h,"Home panel",acc);onTap(st.btn,"Home panel",goPage,PG_STRATA);
+  backTile(scr,at(9),"EXIT",acc,PG_MAIN,&font_mont_b32);
+#else
   backTile(scr, por ? cell(0, rows - 1, cols, rows, y0, cols) : cell(2, 2, cols, rows, y0), "EXIT", acc, PG_MAIN, &font_mont_b56);
+#endif
 }
 static void updateMenu(const View& v) {
   tileValue(mDet, v.connected && gModelTxt[0] ? gModelTxt : "Find new");
@@ -2287,6 +2306,8 @@ static const char* const LOOK_NAME = "Scope";
 static const char* const LOOK_NAME = "Redline";
 #elif THEME_VALENTINE
 static const char* const LOOK_NAME = "Valentine One";
+#elif THEME_STRATA
+static const char* const LOOK_NAME = "Strata";
 #elif THEME_NEXUS
 static const char* const LOOK_NAME = "Nexus";
 #elif THEME_MONOLITH
@@ -2431,9 +2452,12 @@ static void kbToggleShow(intptr_t) {
 }
 static void kbEvent(lv_event_t* e) {
   const lv_event_code_t code = lv_event_get_code(e);
-  if (code == LV_EVENT_CANCEL) { page = kbTarget == 0 ? PG_WIFI : PG_UPDATE; return; }
+  if (code == LV_EVENT_CANCEL) { page = kbTarget == 2 ? PG_STRATA : kbTarget == 0 ? PG_WIFI : PG_UPDATE; return; }
   if (code != LV_EVENT_READY || !kTa) return;
   const char* t = lv_textarea_get_text(kTa);
+#if THEME_STRATA
+  if(kbTarget==2){strlcpy(gStrataModel,t,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);page=PG_STRATA;return;}
+#endif
   if (kbTarget == 0) { if (t[0]) kbStart(1, t); return; }          // a typed network name: now its password
   saveWifi(kbSsid, t);
   strlcpy(gUpMsg, "Saved. Tap Install to update.", sizeof gUpMsg);
@@ -2443,15 +2467,15 @@ static void buildKeys(lv_obj_t* scr, const r8::DetSettings& d) {
   const int W = t4::width(), H = t4::height();
   const uint32_t acc = accentRGB(d);
   char t[60];
-  if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
+  if(kbTarget==2)strcpy(t,"Vehicle model");else if (kbTarget == 0) strcpy(t, "Network name"); else snprintf(t, sizeof t, "Password for %s", kbSsid);
   const int sw = 130;
   Slot ttl = slot(scr, 16, 4, W - 32, 48, acc, LV_ALIGN_LEFT_MID);
   slotText(ttl, t, &font_mont_b32, &lv_font_montserrat_20);
   kTa = lv_textarea_create(scr);
   lv_textarea_set_one_line(kTa, true);
-  lv_textarea_set_max_length(kTa, kbTarget == 0 ? 32 : 63);
+  lv_textarea_set_max_length(kTa, kbTarget == 2 ? 23 : kbTarget == 0 ? 32 : 63);
   lv_textarea_set_password_mode(kTa, kbTarget == 1 && !kbShow);
-  lv_textarea_set_placeholder_text(kTa, kbTarget == 0 ? "type the network name" : "type the password");
+  lv_textarea_set_placeholder_text(kTa, kbTarget == 2 ? "type the vehicle model" : kbTarget == 0 ? "type the network name" : "type the password");
   lv_obj_set_style_text_font(kTa, &lv_font_montserrat_28, 0);
   lv_obj_set_style_bg_color(kTa, C(COL_TILE), 0);
   lv_obj_set_style_text_color(kTa, C(COL_TEXT), 0);
@@ -2549,6 +2573,10 @@ static void upRunShow(const upd::Status& us) {
 #endif
 #endif
 
+#if THEME_STRATA
+#include "t4s3_gfx.h"
+#include "t4s3_strata.h"
+#endif
 #if THEME_NEXUS
 #include "t4s3_nexus.h"
 #endif
@@ -2569,7 +2597,9 @@ static void build(Kind k, const Snap& s) {
     case K_ALERT:  thBuildAlert(scr, s.det); break;
 #else
     case K_IDLE:
-#if THEME_NEXUS
+#if THEME_STRATA
+      stBuildIdle(scr,s.det);
+#elif THEME_NEXUS
       nxBuildIdle(scr, s.det);
 #elif THEME_MONOLITH
       mnBuildIdle(scr, s.det);
@@ -2594,6 +2624,9 @@ static void build(Kind k, const Snap& s) {
     case K_KEYS:   buildKeys(scr, s.det); break;
     case K_UPRUN:  buildUpRun(scr); break;
     case K_COBRA:  buildCobra(scr, s.det); break;
+#if THEME_STRATA
+    case K_STRATA: stSettings(scr,s.det);break;
+#endif
     default: break;
   }
   lv_scr_load(scr);
@@ -2604,7 +2637,7 @@ static void build(Kind k, const Snap& s) {
   switchedMs = millis();
   rebuild = false;
   static const char* const nm[] = {"none", "idle", "alert", "menu", "orientation", "colors", "diagnostics", "forget",
-                                   "detector", "update", "wifi", "keyboard", "updating", "cobra"};
+                                   "detector", "update", "wifi", "keyboard", "updating", "cobra", "strata"};
   if (t4::touchLog) Serial.printf("[ui] screen: %s (%dx%d)\n", nm[k], t4::width(), t4::height());
 }
 
@@ -2653,6 +2686,10 @@ static void begin() {
     gHud = prefs.getBool("hud", false);
   }
   gColSrc = prefs.getUChar("colsrc", 0) ? 1 : 0;
+#if THEME_STRATA
+  gStrataPanel=strata::panel(prefs.getUChar("stpanel",0));gStrataBrand=strata::brand(prefs.getUChar("stbrand",0));
+  strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
+#endif
   gFrameCol = prefs.getUChar("frame", 5) & 7;
   strlcpy(gWifiSsid, prefs.getString("ssid", "").c_str(), sizeof gWifiSsid);
   strlcpy(gWifiPass, prefs.getString("pass", "").c_str(), sizeof gWifiPass);
@@ -2736,6 +2773,9 @@ static void loop(const View& vIn) {
     case PG_WIFI:   want = K_WIFI; break;
     case PG_KEYS:   want = K_KEYS; break;
     case PG_COBRA:  want = K_COBRA; break;
+#if THEME_STRATA
+    case PG_STRATA: want=K_STRATA;break;
+#endif
     default:        want = warn ? K_ALERT : K_IDLE;
   }
   // Any page follows the linked detector's colors: rebuild when its frame color changes (switching from a blue DS1 to a
@@ -2754,7 +2794,9 @@ static void loop(const View& vIn) {
     case K_ALERT:  thUpdateAlert(v, s); break;
 #else
     case K_IDLE:
-#if THEME_NEXUS
+#if THEME_STRATA
+      stUpdateIdle(v,s);
+#elif THEME_NEXUS
       nxUpdateIdle(v, s);
 #elif THEME_MONOLITH
       mnUpdateIdle(v, s);
