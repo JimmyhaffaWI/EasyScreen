@@ -40,9 +40,10 @@
 #define BOARD_WIFI_AP_PASS "update123"
 
 // Pictures for the Info Box (the CYD's own: made by tools/make_logo.py and tools/make_brands.py)
-// The Redline, Scope and Horizon looks never show logos or car brands (no Info Box pictures), so they leave them out:
-// about 160 KB of flash back on those builds.
-#if (defined(CYD_REDLINE) && CYD_REDLINE) || (defined(CYD_SCOPE) && CYD_SCOPE) || (defined(CYD_HORIZON) && CYD_HORIZON)
+// The Redline, Scope, Horizon and Monolith looks never show logos or car brands (no Info Box pictures), so they leave
+// them out: about 160 KB of flash back on those builds.
+#if (defined(CYD_REDLINE) && CYD_REDLINE) || (defined(CYD_SCOPE) && CYD_SCOPE) || (defined(CYD_HORIZON) && CYD_HORIZON) || \
+    (defined(CYD_MONOLITH) && CYD_MONOLITH)
 #define BOARD_NO_LOGOS 1
 #endif
 #if !defined(BOARD_NO_LOGOS) && __has_include("custom_logo1.h")
