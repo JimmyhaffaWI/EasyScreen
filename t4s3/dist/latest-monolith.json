@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 16 2026 04:35:20",
+ "build_real": "Dec 16 2026 13:19:39",
  "file_real": "t4s3_monolith-update.bin",
- "size_real": 2032912,
- "md5_real": "9816ae6329da7496afab2d7f10589c42",
- "sha256_real": "114e0318158ae06246ff2062e4e57cc8865f35cd810794b72f31fe5780cbbd26",
- "build_demo": "Dec 16 2026 04:33:44",
+ "size_real": 2287296,
+ "md5_real": "f3766999acd88823d20ca7acd7e02dde",
+ "sha256_real": "e3edc5fea3585ad0eb8f7a3df8939339b67880617886122b9446aa806b4a9215",
+ "build_demo": "Dec 16 2026 13:21:47",
  "file_demo": "t4s3_monolith_demo-update.bin",
- "size_demo": 1787680,
- "md5_demo": "82a214cbfad3527456b95aeb8cf20c6e",
- "sha256_demo": "c866374194a47df4734220cf324231f9a924319baa05594d91f064a7fee5bdf8"
+ "size_demo": 1992224,
+ "md5_demo": "1c3211fafc352b2f99dff451ae709277",
+ "sha256_demo": "c92236204cf2413182bb0e9a14a01b6c0038dfe5f352e86eed446fb557ef8a42"
 }
