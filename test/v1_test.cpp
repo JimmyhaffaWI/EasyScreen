@@ -1,6 +1,7 @@
 // Host tests for v1_protocol.h:  g++ -std=c++17 -I../src v1_test.cpp -o v1_test && ./v1_test
 #include <cstdio>
 #include "v1_protocol.h"
+#include "uniden_settings.h"
 static int fails = 0, total = 0;
 #define CHECK(c) do { total++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 using namespace v1;
@@ -78,6 +79,28 @@ int main() {
   { Decoder dd; B cap = {0xaa,0xd8,0xea,0x31,0x09,0x98,0x98,0x00,0x00,0x00,0x2c,0xc8,0x33,0xfd,0xab};
     std::vector<Frame> fr = dd.feed(cap.data(), cap.size()); CHECK(fr.size() == 1);
     Display dp; CHECK(parseDisplay(fr[0].payload, dp)); CHECK(dp.mode == 2); CHECK(std::string(modeName(dp.mode)) == "LOGIC"); CHECK(!dp.muted); }
+  // V1 auto mute (rear mute, K muting): only the MUTE LED (band/arrow image bit 4) is lit, soft mute stays 0
+  { Display dp; CHECK(parseDisplay(B{0x06,0x06,0x0F,0x84,0x84,0x00,0x08,0x00}, dp)); CHECK(!dp.muted && !dp.muteLed && !dp.softMute); }
+  { Display dp; CHECK(parseDisplay(B{0x06,0x06,0x0F,0x94,0x94,0x00,0x08,0x00}, dp)); CHECK(dp.muted && dp.muteLed && !dp.softMute && dp.laserDir == 'R'); }
+  { Display dp; CHECK(parseDisplay(B{0x06,0x06,0x0F,0x84,0x84,0x01,0x08,0x00}, dp)); CHECK(dp.muted && dp.softMute && !dp.muteLed); }
+  { Display dp; CHECK(parseDisplay(B{0x06,0x06,0x0F,0x81,0x81,0x00,0x08,0x00}, dp)); CHECK(!dp.muted && dp.laser && dp.laserDir == 'R'); }
+  { State m; Frame f; f.id = PK_DISPLAY; f.payload = B{0x06,0x06,0x0F,0x91,0x91,0x00,0x08,0x00}; m.onFrame(f);   // rear laser, V1 muted it
+    r8::AlertSnapshot sn = m.snapshot(); CHECK(sn.alerts.size() == 1 && sn.alerts[0].band == "LASER" && sn.alerts[0].muted && sn.alerts[0].muteVal == 2); }
+  // photo radar (V1 4.1037+, alert byte 6 bits 0-3): named types, an unnamed type shown by its number, older firmware ignores it
+  { State m; Frame v; v.id = PK_RESP_VERSION; v.payload = B{'V', '4', '.', '1', '0', '3', '7', 0}; m.onFrame(v);
+    Decoder dd;
+    auto push = [&](const B& b) { for (const Frame& f : dd.feed(b.data(), b.size())) m.onFrame(f); };
+    push(alertRow(1, 3, 24160, 200, 0, B_K | A_FRONT, 0x80 | 1));       // MRCT, priority
+    push(alertRow(2, 3, 24125, 120, 0, B_K | A_REAR, 7));               // Gatso RT4
+    push(alertRow(3, 3, 24125, 90, 0, B_K | A_FRONT, 0x0B));            // type 11: no name known
+    r8::AlertSnapshot s = m.snapshot();
+    CHECK(s.alerts.size() == 3 && s.alerts[0].band == "MRCT" && s.alerts[0].hasFreq && s.alerts[0].dir == 'F');
+    CHECK(s.alerts[1].band == "RT4" && r8::bandLabel(s.alerts[1].band) == "GATSO RT4" && s.alerts[2].band == "PHOTO 11");
+    CHECK(r8::bandGroup(s.alerts[0].band) == r8::BG_MRCD && r8::bandGroup(s.alerts[1].band) == r8::BG_GATSO && r8::bandGroup(s.alerts[2].band) == r8::BG_MRCD);
+    push(display(B_K | A_FRONT, 0, 1));                                 // muted on the V1: photo alerts show muted too
+    s = m.snapshot(); CHECK(s.alerts[0].muted && s.alerts[2].muted);
+    Frame o; o.id = PK_RESP_VERSION; o.payload = B{'V', '4', '.', '1', '0', '2', '8', 0}; m.onFrame(o);
+    s = m.snapshot(); CHECK(s.alerts[0].band == "K" && s.alerts[2].band == "K"); }   // before 4.1037 the bits mean nothing
   // names
   CHECK(nameIsV1("V1connection LE") && nameIsV1("V1C-1234") && nameIsV1("Valentine One") && nameIsV1("V1") && nameIsV1("V1 Gen2"));
   CHECK(!nameIsV1("R8W@3A") && !nameIsV1("DS1@D3") && !nameIsV1("") && !nameIsV1("V10"));
