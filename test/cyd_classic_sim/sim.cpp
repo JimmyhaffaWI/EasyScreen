@@ -78,7 +78,7 @@ int main() {
   ui::page = ui::PG_INFO; ui::resetKeys(); settle(); dump("info-menu"); ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
   gInfo = IB_SPEED; ui::gInfoMatch = true; ui::resetKeys();
 #endif
-#if !CYD_REDLINE && !CYD_SCOPE && !CYD_HORIZON
+#if !CYD_REDLINE && !CYD_SCOPE && !CYD_HORIZON && !CYD_MONOLITH
   // car-brand logos in the Info Box (stored compressed in brands.h, unpacked when shown)
   g.alerts = r8::AlertSnapshot(); ui::gInfoMatch = false;
   gInfo = IB_N + 2; ui::resetKeys(); settle(); dump("brand-2");

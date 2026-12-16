@@ -72,7 +72,7 @@ static uint8_t pickList[NBRANDS + 2];
 static int NPICK = 0;
 static void buildPickList() {
   NPICK = 0;
-#if CYD_REDLINE || CYD_SCOPE || CYD_HORIZON                          // the Redline, Scope and Horizon looks: no logos or car brands
+#if CYD_REDLINE || CYD_SCOPE || CYD_HORIZON || CYD_MONOLITH          // the Redline, Scope, Horizon and Monolith looks: no logos or car brands
   return;
 #endif
 #ifdef HAVE_LOGO1
