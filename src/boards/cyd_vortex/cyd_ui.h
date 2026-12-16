@@ -1323,20 +1323,24 @@ static void updateDiag(const View& v) {
   const int by = H - 48 - 6;
   if (lv_obj_get_y(dLog) != ly) { lv_obj_set_pos(dLog, 6, ly); lv_obj_set_height(dLog, by - ly - 2); }
   const int maxShow = (by - ly - 2) / lv_font_montserrat_14.line_height;
-  // newest entries last, each cut to the width
-  static char lg[1400];
-  static char lines[8][104];
+  // Newest entries last, each cut to the width. Backfill one bounded buffer
+  // instead of reserving a second array: the no-PSRAM CYD needs the static DRAM.
+  static char lg[8 * 100 + 1];
+  char* start = lg + sizeof lg - 1;
+  *start = '\0';
   int nd = 0;
   for (int i = dg::lineCount() - 1; i >= 0 && nd < maxShow && nd < 8; i--) {
     char l[100];
     if (!dg::line(i, l, sizeof l, true)) continue;
     for (int k2 = (int)strlen(l); k2 > 0 && textW(l, &lv_font_montserrat_14) > w; ) l[--k2] = 0;
-    strlcpy(lines[nd++], l, sizeof lines[0]);
+    const size_t n = strlen(l);
+    if (n + 1 > (size_t)(start - lg)) break;
+    *--start = '\n';
+    start -= n;
+    memcpy(start, l, n);
+    ++nd;
   }
-  int k = 0;
-  for (int i = nd - 1; i >= 0 && k < (int)sizeof lg - 110; i--) k += snprintf(lg + k, sizeof lg - k, "%s\n", lines[i]);
-  lg[k] = 0;
-  setText(dLog, lg);
+  setText(dLog, start);
 }
 
 // ------------------------------------------------------------------ touch calibration (Menu > Calibrate touch)
