@@ -12,6 +12,10 @@ typedef struct { uint8_t* bitmap; GFXglyph* glyph; uint16_t first, last; uint8_t
 #include "Fonts/GFXFF/FreeSansBold12pt7b.h"
 #include "Fonts/GFXFF/FreeSansBold18pt7b.h"
 #include "Fonts/GFXFF/FreeSansBold24pt7b.h"
+#include "Fonts/GFXFF/FreeSans9pt7b.h"
+#include "Fonts/GFXFF/FreeSans12pt7b.h"
+#include "Fonts/GFXFF/FreeSans18pt7b.h"
+#include "Fonts/GFXFF/FreeSans24pt7b.h"
 
 #define TFT_BLACK 0x0000
 #define TFT_WHITE 0xFFFF

@@ -30,6 +30,13 @@ static const char* const V1_NAMES[8] = {"Red", "Orange", "Yellow", "Green", "Cya
 // Redline look: its own colours ("rlcol"): arrows, info box, frequency box, band badge, signal meter, text. Index into V1_PAL.
 static uint8_t gRlCol[6] = {0, 0, 0, 0, 0, 7};
 static const uint8_t RL_DEF[6] = {0, 0, 0, 0, 0, 7};
+#ifndef CYD_HORIZON
+#define CYD_HORIZON 0
+#endif
+// Horizon look (cyd_horizon.h): its scene ("hzscene": 0 Twilight, 1 Desert, 2 Forest, 3 Midnight).
+static uint8_t gHzScene = 0;
+static const char* const HZ_SCENE_NAMES[4] = {"Twilight", "Desert", "Forest", "Midnight"};
+static const uint32_t HZ_ACC[4] = {0xD5E8FF, 0xFFE1BC, 0xD7F9E7, 0xDFE3FF};
 #ifndef CYD_SCOPE
 #define CYD_SCOPE 0
 #endif
@@ -52,7 +59,7 @@ static uint8_t pickList[NBRANDS + 2];
 static int NPICK = 0;
 static void buildPickList() {
   NPICK = 0;
-#if CYD_REDLINE || CYD_SCOPE                                         // the Redline and Scope looks: no logos or car brands
+#if CYD_REDLINE || CYD_SCOPE || CYD_HORIZON                          // the Redline, Scope and Horizon looks: no logos or car brands
   return;
 #endif
 #ifdef HAVE_LOGO1
@@ -204,6 +211,9 @@ static int abOf(r8::BandGrp b) {
 }
 static uint32_t segRGB(int i) { return i == 0 ? 0x3CE65A : i <= 4 ? 0xFFD700 : i == 5 ? 0xFF8C00 : 0xFF1E14; }
 static uint32_t accentRGB(const r8::DetSettings& d) {
+#if CYD_HORIZON
+  (void)d; return HZ_ACC[gHzScene & 3];                                 // the Horizon look: menus in the scene's light colour
+#endif
 #if CYD_SCOPE
   (void)d; return SC_HI[gScPh & 3];                                     // the Scope look: menus in the phosphor colour
 #endif
@@ -787,6 +797,9 @@ static void alertScreen(const View& v, const Snap& s) {
 #if CYD_REDLINE
 #include "cyd_redline.h"       // the Redline idle and alert screens (redlineIdle / redlineAlert), used by loop() below
 #endif
+#if CYD_HORIZON
+#include "cyd_horizon.h"       // the Horizon idle and alert screens (horizonIdle / horizonAlert), used by loop() below
+#endif
 #if CYD_SCOPE
 #include "cyd_scope.h"         // the Scope idle and alert screens (scopeIdle / scopeAlert), used by loop() below
 #endif
@@ -969,8 +982,8 @@ static void menuItemTap(int i) {
 // Where menu item i sits in the grid, or -1 if this build hides it. Scope: Info Box is gone (speed and compass are on the
 // Scope Settings page), the tiles after it move up one place.
 static int menuSlot(int i) {
-  if (CYD_SCOPE && i == I_INFO) return -1;
-  return (CYD_SCOPE && i > I_INFO) ? i - 1 : i;
+  if ((CYD_SCOPE || CYD_HORIZON) && i == I_INFO) return -1;              // no Info Box on these looks
+  return ((CYD_SCOPE || CYD_HORIZON) && i > I_INFO) ? i - 1 : i;
 }
 static void menuScreen(const View& v, const r8::DetSettings& d) {
   // The accent colour is taken once, when the menu opens. It follows the detector's own setting, which is re-read every
@@ -981,7 +994,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   char val[I_N][28];
   snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
-  snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : CYD_SCOPE ? SC_PH_NAMES[gScPh & 3] : gColSrc ? "Display only" : "Match detector");
+  snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : CYD_SCOPE ? SC_PH_NAMES[gScPh & 3] : CYD_HORIZON ? HZ_SCENE_NAMES[gHzScene & 3] : gColSrc ? "Display only" : "Match detector");
   snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : (CYD_REDLINE && gInfo >= IB_LOGO1) ? IB_NAME[IB_SPEED] : infoName(gInfo));
   snprintf(val[I_LINK], 28, "%s", !gLinkEnabled ? "OFF" : (v.connected ? "ON - linked" : "ON - searching"));
   snprintf(val[I_BTNS], 28, "%s", gAlertBtns ? "ON" : "OFF");
@@ -991,7 +1004,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_DET], 28, "%s", v.connected && gModelTxt[0] ? gModelTxt : "Find new");
   if (wifiSsid[0]) snprintf(val[I_UPDATE], 28, "%s", wifiSsid); else strcpy(val[I_UPDATE], "set up Wi-Fi");
   strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], "");
-  static const char* const T[I_N] = {"Brightness", "Screen Layout", CYD_SCOPE ? "Scope Settings" : "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
+  static const char* const T[I_N] = {"Brightness", "Screen Layout", CYD_SCOPE ? "Scope Settings" : CYD_HORIZON ? "Horizon Settings" : "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
                                       "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
   // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
   // whole menu every time made the screen flicker.
@@ -1157,7 +1170,29 @@ static void scColorsPick(int i) {
   prefs.putUChar("scph", gScPh); prefs.putBool("scmph", gScMph); prefs.putBool("sccmp", gScCmp); resetKeys();
 }
 #endif
+#if CYD_HORIZON
+// Horizon settings: the scene. Tap a tile to pick it.
+static void hzColorsScreen(const r8::DetSettings& d) {
+  const uint16_t acc = u565(accentRGB(d));
+  char key[24]; snprintf(key, sizeof key, "hzcol|%d", gHzScene);
+  if (!chg(0, key)) return;
+  tft.fillScreen(K_BLACK); pageTitle("HORIZON SETTINGS", acc); hitClear();
+  int x, y;
+  for (int i = 0; i < 4; i++) {
+    tileAt(i, 3, x, y);
+    drawTile(x, y, TILE_W, TILE_H, "Scene", HZ_SCENE_NAMES[i], u565(HZ_ACC[i]), i == gHzScene, true, u565(HZ_ACC[i]));
+    hitAdd(x, y, TILE_W, TILE_H, A_OPT, i);
+  }
+  drawT("The sky, the hills and the light colour", 8, 142, ML_DATUM, K_GREY, F2);
+  drawT("of the text. Alerts stay amber, laser red.", 8, 158, ML_DATUM, K_GREY, F2);
+  tileAt(11, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "BACK", "", acc); hitAdd(x, y, TILE_W, TILE_H, A_BACK);
+}
+static void hzColorsPick(int i) { gHzScene = (uint8_t)(i & 3); prefs.putUChar("hzscene", gHzScene); resetKeys(); }
+#endif
 static void colorsScreen(const r8::DetSettings& d) {
+#if CYD_HORIZON
+  hzColorsScreen(d); return;
+#endif
 #if CYD_SCOPE
   scColorsScreen(d); return;
 #endif
@@ -1192,6 +1227,9 @@ static void colorsScreen(const r8::DetSettings& d) {
   tileAt(11, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "BACK", "", acc); hitAdd(x, y, TILE_W, TILE_H, A_BACK);
 }
 static void colorsPick(int i) {
+#if CYD_HORIZON
+  hzColorsPick(i); return;
+#endif
 #if CYD_SCOPE
   scColorsPick(i); return;
 #endif
@@ -1721,6 +1759,7 @@ static void begin() {
   { uint8_t t[6]; if (prefs.getBytes("v1col", t, 6) == 6) for (int i = 0; i < 6; i++) gV1Col[i] = t[i] & 7; }
   { uint8_t t[6]; if (prefs.getBytes("rlcol", t, 6) == 6) for (int i = 0; i < 6; i++) gRlCol[i] = t[i] & 7; }
   gScPh = prefs.getUChar("scph", 0) & 3; gScMph = prefs.getBool("scmph", true); gScCmp = prefs.getBool("sccmp", true);
+  gHzScene = prefs.getUChar("hzscene", 0) & 3;
   gAlertBtns = prefs.getBool("btns", true);
   strlcpy(gUpLast, prefs.getString("updstep", "").c_str(), sizeof gUpLast);
   { const char* r = "power on"; switch (esp_reset_reason()) { case ESP_RST_SW: r = "software"; break; case ESP_RST_PANIC: r = "CRASH"; break; case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: r = "watchdog"; break;
@@ -1850,6 +1889,9 @@ static void loop(const View& v) {
 #elif CYD_REDLINE
       if (v.mode == M_ALERT || v.mode == M_CAM) redlineAlert(v, s);
       else redlineIdle(v, s);
+#elif CYD_HORIZON
+      if (v.mode == M_ALERT || v.mode == M_CAM) horizonAlert(v, s);
+      else horizonIdle(v, s);
 #elif CYD_SCOPE
       if (v.mode == M_ALERT || v.mode == M_CAM) scopeAlert(v, s);
       else scopeIdle(v, s);
