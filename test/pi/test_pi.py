@@ -1261,7 +1261,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(len(page.tabs), 10)
         self.assertEqual(page.active, ["status"])
         for key in ("healthrows", "networkrows", "spotrows", "sdrows", "displayrows",
-                    "hwrows", "healthmetrics", "overviewmetrics", "set", "navtoggle"):
+                    "hwrows", "healthmetrics", "overviewmetrics", "set", "navtoggle", "mapexpand"):
             self.assertIn(key, page.ids)
         for group in ("Hardware", "Area & GPS", "Radio receivers", "Learning & sharing", "Software updates"):
             self.assertIn(group, web.PAGE)
