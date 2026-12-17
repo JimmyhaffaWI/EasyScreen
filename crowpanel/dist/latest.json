@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 17 2026 02:09:37",
+ "build_real": "Dec 17 2026 02:41:00",
  "file_real": "crowpanel-update.bin",
  "size_real": 1646592,
- "md5_real": "127abd983586cf02d6dc7f5a3cfff362",
- "sha256_real": "c623ad6f5846358948255c56e741b38b3af25af09576524d325bf0dcf3328f8a",
- "build_demo": "Dec 17 2026 02:10:20",
+ "md5_real": "8f882141731a50a98db15b0d2525efdc",
+ "sha256_real": "32023f6a7ee1cd200ab65ec41f5baa4309cbb04e30ab1f8dfeaca0311b8ca3c3",
+ "build_demo": "Dec 17 2026 02:40:53",
  "file_demo": "crowpanel_demo-update.bin",
  "size_demo": 1350064,
- "md5_demo": "49c74f881ee64fc0d565d3188b8c6408",
- "sha256_demo": "1a0b8affc8286b1a0735d4e24e839f762a68ea8635780ceb021ef9b3ad7aa9a7"
+ "md5_demo": "6db092cb6a3ba15c9e053357e2a095c5",
+ "sha256_demo": "bb23014b1c1f6fe431509df0ece4f988a684272c5fdf05e8e3d4e519dd993eca"
 }
