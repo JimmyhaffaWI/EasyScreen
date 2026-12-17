@@ -187,6 +187,27 @@ class App:
         return {"message": "Saved as %s (%d things around counted). Thanks: that's how it learns." % (
             "police" if police else "not police", n)}
 
+    def automatic(self):
+        if not getattr(self.hub, "events", None):
+            return {"available":False,"message":"Automatic learning needs USB storage"}
+        return dict(self._events().automatic(), available=True)
+
+    def automatic_share(self):
+        # Separate from the older share payload, which includes month, state and box label.
+        report = self._events().evidence.report(public=True)
+        report["pi_version"] = VERSION
+        fw = self.hub.sp.get("fw","")
+        report["spotter_version"] = fw if re.fullmatch(r"\d+\.\d+\.\d+",fw) else "unknown"
+        return {"data":report, "email":self.cfg.share_email}
+
+    def automatic_review(self, source, signature, status):
+        self._events().evidence.review(source,signature,status)
+        return {"ok":True}
+
+    def clear_automatic(self):
+        self.call(lambda: self._events().clear_automatic())
+        return {"ok":True}
+
     def learn(self):
         return self._events().learn_table()
 

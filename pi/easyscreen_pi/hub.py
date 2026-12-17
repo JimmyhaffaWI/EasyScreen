@@ -19,7 +19,7 @@ Decisions:
     (approaching).
   - Only hits scoring SHOW_MIN or more go to the display (weaker ones still count towards combinations).
 """
-import json, logging, os, time
+import json, logging, math, os, time
 from collections import deque
 
 from . import SHORT, VERSION, protocol
@@ -234,6 +234,7 @@ class Hub:
     def _det_alerts(self, body):
         now = self.clock()
         seen = set()
+        current_alerts = []
         for part in filter(None, body.split(";")):
             p = part.split(",")
             if len(p) < 4:
@@ -242,6 +243,9 @@ class Hub:
                 band, ghz, strength, d = p[0].replace("_", " "), float(p[1]), int(p[2]), p[3][:1]
             except ValueError:
                 continue
+            if not math.isfinite(ghz) or not 0 <= ghz <= 100 or not 0 <= strength <= 8:
+                continue
+            current_alerts.append((band, ghz, strength, d))
             key = (band, round(ghz, 2))
             seen.add(key)
             a = self.det.get(key)
@@ -250,6 +254,8 @@ class Hub:
                 self._log("det", band, key="%s %.3f" % (band, ghz), label="%s %s" % (band, ("%.3f GHz" % ghz) if ghz else ""),
                           score=strength, info={"dir": d})
             a.strength, a.dir, a.last = max(a.strength, strength), d, now
+        if self.events:
+            self.events.auto_frame(current_alerts, now, self.position())
         for key in [k for k in self.det if k not in seen and now - self.det[k].last > 3]:
             del self.det[key]
         self._combo()
@@ -406,7 +412,7 @@ class Hub:
             log.info("community list: %d police gear patterns", len(self.community))
         return len(self.community)
 
-    def _features(self, proto, addr, pub, cid, u16, name, rule=None):
+    def _features(self, proto, addr, pub, cid, u16, name, rule=None, rssi=None):
         fs = features(proto, addr, pub, cid, u16, name) + ([("rule:" + rule, "rule \"%s\"" % rule)] if rule else [])
         for k, d in fs:
             self.descs[k] = d
@@ -415,7 +421,7 @@ class Hub:
         keys = [k for k, _ in fs]
         st = None
         if self.events:
-            self.events.seen(keys)
+            self.events.seen(keys, self.clock(), source=proto, value=rssi)
             st = self.events.status_of(keys)
         if st is None and self.community:              # your own choices first; then the community list
             for k in keys:
@@ -443,14 +449,14 @@ class Hub:
                 score, best, rssi = int(f[4]), int(f[5]), int(f[6])
             except ValueError:
                 return
-            fs, st = self._features(f[1], f[2], f[1] == "w", "-", "-", f[8], rule=f[7])
+            fs, st = self._features(f[1], f[2], f[1] == "w", "-", "-", f[8], rule=f[7], rssi=rssi)
             self._update(f[1], f[2], f[3], score, best, rssi, f[7], f[8], ignored=st == "ignore", keys=[k for k, _ in fs])
         elif kind == "U":
             try:
                 rssi = int(f[3])
             except ValueError:
                 return
-            fs, st = self._features(f[1], f[2], f[4] == "1", f[5], f[6], f[7])
+            fs, st = self._features(f[1], f[2], f[4] == "1", f[5], f[6], f[7], rssi=rssi)
             if st and st != "ignore":                  # a feature you approved as police gear, or the community list's
                 community = st.startswith("community:")
                 key = st.split(":", 1)[1] if community else st
@@ -482,7 +488,7 @@ class Hub:
                 log.info("SDR: %s +%d dB", det.b.rule, round(det.peak))
             k, f = protocol.parse(det.line())
             if self.events:
-                self.events.seen(["sdr:" + det.b.name])
+                self.events.seen(["sdr:" + det.b.name], self.clock(), source="r", value=det.peak)
                 self.descs["sdr:" + det.b.name] = det.b.rule
             self._update("r", f[2], f[3], int(f[4]), int(f[5]), int(f[6]), f[7], f[8], keys=["sdr:" + det.b.name])
         elif what == "gone" and key in self.hits:
@@ -491,6 +497,8 @@ class Hub:
 
     def tick(self):
         now = self.clock()
+        if self.events:
+            self.events.auto_tick(now)
         for key in [k for k, h in self.hits.items() if k != COMBO_KEY and now - h.last > HIT_STALE_S]:
             self._drop(key)
         for key in [k for k, a in self.det.items() if now - a.last > 5]:

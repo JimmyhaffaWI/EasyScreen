@@ -75,6 +75,9 @@ SETTINGS = [
     ("sdr", "gain", "text", 6, "SDR gain (dB, or auto)"),
     ("sdr", "threshold_db", "number", (4, 30), "SDR threshold (dB above usual)"),
     ("update", "branch", "choice", ["main", "test-branch", "merge-test"], "Updates from"),
+    ("learning", "enabled", "choice", ["yes", "no"], "Automatic radar encounter learning (local only)"),
+    ("learning", "min_strength", "choice", [str(i) for i in range(1,9)], "Radar learning minimum strength (out of 8)"),
+    ("learning", "k_tolerance_mhz", "choice", [str(i) for i in range(11)], "K 24.125 / 24.150 tolerance (MHz)"),
     ("share", "email", "email", None, "Share email (Learn tab: where \"Share what it learned\" goes)"),
 ]
 STATES = ("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH "
@@ -246,6 +249,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, self.app.compare(qs.get("drive", "last")))
         if path == "/api/learn":
             return self._send(200, self.app.learn())
+        if path == "/api/automatic":
+            return self._send(200, self.app.automatic())
+        if path == "/api/automatic/share":
+            return self._send(200, self.app.automatic_share())
         if path == "/api/share":
             return self._send(200, self.app.share())
         if path == "/api/accuracy":
@@ -290,6 +297,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, self.app.mark(bool(f.get("police"))))
             if path == "/api/learn":
                 return self._send(200, self.app.learn_set(f.get("key", ""), f.get("status", "")))
+            if path == "/api/automatic/review":
+                return self._send(200, self.app.automatic_review(f.get("source",""),f.get("signature",""),f.get("status","")))
+            if path == "/api/automatic/clear":
+                return self._send(200, self.app.clear_automatic())
             if path == "/api/action":
                 return self._send(200, self.app.action(f.get("do", "")))
             if path == "/logout":                       # the session ends on the Pi too, not only in the browser
@@ -381,7 +392,15 @@ button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:cente
 <div style="margin-top:6px">Filled: matched (a detector alert with a Pi hit within 30 s / 500 m, or the other way round). Hollow: only one of them saw it.</div></div>
 <div class="card"><h2>Without a place (no GPS fix)</h2><div id="nopos" class="mu">None.</div></div>
 <div class="card"><div class="btns"><a id="csv" class="btnl">Download CSV</a><a id="gpx" class="btnl">Download GPX</a></div><div class="mu" id="mapnote"></div></div></section>
-<section id="t-learn" hidden><div class="card"><h2>Learned from your marks</h2><div class="mu">The Pi notes which devices were around when you marked police or not police. Approve what looks right: police gear is then reported (and counts in combinations); ignored things never show.</div></div>
+<section id="t-learn" hidden>
+<div class="card"><h2>Automatic learning from radar encounters</h2>
+<p class="mu">Records scanner observations near strong Ka, laser and selected K-band alerts. These are unconfirmed associations, not proof of police presence. Review-only; no live alert rules are added automatically.</p>
+<div id="autostatus" class="mu"></div><div class="btns"><button id="autorefresh">Refresh</button><button id="autosettings">Recording settings</button><button id="autoclear">Clear automatic evidence</button></div>
+<details><summary>Recent encounters (local only)</summary><div id="autorecent"></div></details></div>
+<div class="card"><h2>Recurring signature candidates</h2><p class="mu">Encounter counts count each signature once per encounter. Background counts are 30-second observation windows outside captures. Manual marks are separate evidence. Approve/reject reviews the candidate only.</p><div id="autopatterns"></div></div>
+<div class="card"><h2>Share automatic learning — privacy filtered</h2><div class="mu">Only aggregate counts and repeated, allowed technical signatures. No maps, coordinates, times, state, device addresses, arbitrary names, Wi-Fi network names, device identifiers or individual encounters. Reports are cumulative. Nothing is sent automatically.</div>
+<div class="btns"><button id="autopreview">Preview report</button><button id="autodownload" hidden>Download report</button><button id="autoemail" hidden>Email report</button></div><div id="autosharemsg" class="mu"></div><pre id="autosharepreview" hidden></pre></div>
+<div class="card"><h2>Learned from your marks</h2><div class="mu">The Pi notes which devices were around when you marked police or not police. Approve what looks right: police gear is then reported (and counts in combinations); ignored things never show.</div></div>
 <div class="card"><h2>Looks like police gear</h2><div id="lsp" class="mu">Nothing yet: mark a few police cars.</div></div>
 <div class="card"><h2>Looks like not police</h2><div id="lsi" class="mu">Nothing yet.</div></div>
 <div class="card"><h2>Reported as police gear (approved)</h2><div id="lru" class="mu">None.</div></div>
@@ -413,7 +432,7 @@ async function api(p,b){const r=await fetch(p,b===undefined?{}:{method:"POST",he
  if(r.status===401){location.reload();throw new Error("log in")}const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
  document.querySelectorAll("main section").forEach(s=>s.hidden=s.id!=="t-"+b.dataset.t);if(b.dataset.t==="settings")loadSet();if(b.dataset.t==="wifi")loadNets();
- if(b.dataset.t==="setup")loadSetup(true);if(b.dataset.t==="health")loadHealth();if(b.dataset.t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(b.dataset.t==="learn")loadLearn();if(b.dataset.t==="acc")loadAcc();if(b.dataset.t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
+ if(b.dataset.t==="setup")loadSetup(true);if(b.dataset.t==="health")loadHealth();if(b.dataset.t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(b.dataset.t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(b.dataset.t==="acc")loadAcc();if(b.dataset.t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
 const nav=t=>document.querySelector('nav button[data-t="'+t+'"]').click();
 const HL={ok:["working","ok"],down:["not working","bad"],wait:["waiting",""],off:["not used",""]};
@@ -533,6 +552,22 @@ async function showDrive(){const v=$("drive").value;const c=await api("/api/comp
   L.circleMarker([e.lat,e.lon],{radius:r,color:col,weight:2,fillColor:col,fillOpacity:(e.src==="mark"||e.match)?0.85:0.1}).bindPopup(txt).addTo(layer);pts.push([e.lat,e.lon])});
  $("nopos").innerHTML=nopos.length?nopos.join(""):"None.";if(pts.length)lmap.fitBounds(pts,{padding:[30,30],maxZoom:15});setTimeout(()=>lmap.invalidateSize(),50)}
 function lrows(list,btns){return list.length?list.map(r=>`<div class="lr"><span>${esc(r.desc)} <span class="mu">+${r.pos} / −${r.neg}</span></span>${btns.map(b=>`<button data-k="${esc(r.key)}" data-s="${b[0]}">${b[1]}</button>`).join("")}</div>`).join(""):null}
+let autoShare=null;
+async function loadAutomatic(){
+ try{
+  const a=await api("/api/automatic");
+  if(!a.available){$("autostatus").textContent=a.message;$("autopatterns").textContent="USB drive required.";$("autorecent").textContent="";return}
+  $("autostatus").innerHTML=row("Recording",a.enabled?(a.active?"Capturing encounter":"Ready"):"Disabled",a.active?"ok":"")+row("Trigger",a.threshold+"/8 · K ±"+a.tolerance+" MHz")+row("Completed encounters",a.completed_encounters)+row("Partial encounters",a.partial_encounters)+row("Drive database (all logging)",(a.database_bytes/1048576).toFixed(1)+" MB");
+  $("autorecent").innerHTML=a.recent.map(e=>row(new Date(e.started*1000).toLocaleString(),Object.entries(e.triggers).map(([k,v])=>k+" "+v.peak+"/8").join(", ")+(e.complete?"":" · partial")+(e.limited?" · observation cap reached":""))).join("")||"No captured encounters.";
+  $("autopatterns").innerHTML=a.patterns.map((p,i)=>'<div class="tasktext" style="padding:8px 0;border-bottom:1px solid var(--line)"><strong>'+esc(p.signature)+'</strong> <span class="mu">'+esc({b:"BLE",w:"Wi-Fi",r:"SDR"}[p.source]||p.source)+'</span><div>'+p.encounters+' encounters · '+p.background_windows+' background windows · manual +'+p.manual_positive+' / −'+p.manual_negative+'</div><div class="mu">Ka '+p.ka+' · Laser '+p.laser+' · K24.125 '+p.k125+' · K24.150 '+p.k150+' · '+esc(p.review)+'</div><div class="mu">Peak before / during / after: '+[p.pre,p.during,p.after].map(n=>n==null?"—":n).join(" / ")+' '+(p.source==="r"?"dB rise":"dBm")+'</div><div class="btns"><button data-auto-i="'+i+'" data-auto-s="approved">Approve candidate</button><button data-auto-i="'+i+'" data-auto-s="rejected">Reject candidate</button><button data-auto-i="'+i+'" data-auto-s="candidate">Reset review</button></div></div>').join("")||"No completed encounter observations yet.";
+  $("autopatterns").querySelectorAll("[data-auto-i]").forEach(b=>b.onclick=async()=>{const p=a.patterns[+b.dataset.autoI];try{await api("/api/automatic/review",{source:p.source,signature:p.signature,status:b.dataset.autoS});loadAutomatic()}catch(e){$("autostatus").textContent=e.message}});
+ }catch(e){$("autostatus").textContent=e.message}
+}
+$("autorefresh").onclick=loadAutomatic;$("autosettings").onclick=()=>nav("settings");
+$("autoclear").onclick=async()=>{if(!confirm("Clear only automatic radar-learning evidence? Drive logs, maps and manual marks will be kept."))return;try{await api("/api/automatic/clear",{});autoShare=null;$("autosharepreview").hidden=$("autodownload").hidden=$("autoemail").hidden=true;loadAutomatic()}catch(e){$("autostatus").textContent=e.message}};
+$("autopreview").onclick=async()=>{try{autoShare=await api("/api/automatic/share");$("autosharepreview").textContent=JSON.stringify(autoShare.data,null,2);$("autosharepreview").hidden=false;$("autodownload").hidden=false;$("autoemail").hidden=!autoShare.email;$("autosharemsg").textContent=autoShare.data.patterns.length+" repeated shareable patterns. "+(autoShare.email?"Review before sending.":"Set the share email in Settings, or download and attach manually.")}catch(e){$("autosharemsg").textContent=e.message}};
+$("autodownload").onclick=()=>{if(!autoShare)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(autoShare.data,null,2)],{type:"application/json"}));a.download="easyscreen-radar-learning.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$("autoemail").onclick=()=>{if(!autoShare||!autoShare.email)return;$("autodownload").click();location.href="mailto:"+encodeURIComponent(autoShare.email)+"?subject="+encodeURIComponent("EasyScreen automatic learning report")+"&body="+encodeURIComponent("Attach easyscreen-radar-learning.json from Downloads. This is a cumulative privacy-filtered report.")};
 async function loadLearn(){const l=await api("/api/learn");
  $("lsp").innerHTML=lrows(l.suggest_police,[["rule","Police gear"],["ignore","Ignore"]])||"Nothing yet: mark a few police cars.";
  $("lsi").innerHTML=lrows(l.suggest_ignore,[["ignore","Ignore"],["rule","Police gear"]])||"Nothing yet.";

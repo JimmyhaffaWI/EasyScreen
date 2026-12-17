@@ -35,6 +35,32 @@ rule and stay with you all drive.
 - **Alerts never ride.** A squad car following you stays visible.
 - `sudo easyscreen-pi forget-rides` clears the list.
 
+## Automatic learning from the radar detector (Pi 0.3.7 test)
+
+With USB storage connected, the optional Pi records unconfirmed encounters when the detector reports a signal over half
+strength (5–8 of 8) on Ka or laser, or K at 24.125 GHz / 24.150 GHz within ±5 MHz. The threshold and tolerance can
+be changed in Settings, or automatic learning can be turned off. Laser requires the detector to report sufficient
+strength. K frequencies alone do not prove the source is police.
+
+- Capture begins with 30 seconds of recent scanner observations, continues through the qualifying alert (including
+  its weakening phase), and ends 30 seconds after it clears. The Pi records detector strength and direction, BLE and
+  Wi-Fi observations received from the Spotter, and configured SDR band activity. It cannot record transmissions the
+  hardware did not report (unknown Spotter sightings are rate-limited). GPS, when valid, is kept locally in the drive
+  database. Ambient background counts are delayed so the pre-encounter window is not counted as clear background.
+- Each signature counts once per completed encounter. Peaks before/during/after, comparisons with background windows,
+  and the existing manual mark counts help review candidates. The new automatic tables are separate from live rules;
+  accepting or rejecting a candidate does not change display alerts. Active captures are checkpointed (partial captures
+  aren't shared); observation buffers are bounded. The Learn tab offers a local review and clear action that preserves
+  the existing drive log and manual marks.
+- **Share automatic learning — privacy filtered** in the Learn tab previews a cumulative JSON report containing only
+  repeated allowlisted technical signatures, aggregate counts, mean phase peaks, and firmware versions. No individual
+  encounters, routes, location/state, timestamps, box IDs, full MACs, randomized prefixes, serials, arbitrary
+  advertised names, or Wi-Fi SSIDs are exported. The user decides whether to send; configure a recipient under
+  Settings > Share email. Email opens the user's mail app, and they attach the downloaded report.
+- For maintainer review, run `python3 tools/summarize_radar_learning.py report1.json report2.json` with one latest
+  report per contributor. Exact duplicates are ignored, but anonymous overlapping cumulative reports cannot be
+  deduplicated. Summary results are unconfirmed evidence and do not change community rules.
+
 ## Guided web setup (Pi 0.3.6 test)
 
 After the installer finishes, log in at http://easyscreen-pi.local using the password set in the SD-card setup. The Setup
