@@ -13,12 +13,23 @@ A standalone Bluetooth touchscreen display for your radar detector. See radar an
 
 ## Compatible hardware
 
-| Displays | Radar detectors |
-| --- | --- |
-| Cheap Yellow Display (CYD), ESP32-2432S028R, 2.8-inch | Uniden R4, R4W, R8, R8W, R9, R9W |
-| LilyGO T4-S3 | Radenso DS1, Valentine One Gen2 |
+### Displays
 
-Compatibility varies by model and firmware. R9 (non-W) remains untested; DS1 support is early and physically tested on T4-S3 only. V1 Gen2 alerts and mute have been tested on T4-S3, not CYD. Check the installer for the latest detector list and support status. CrowPanel support is experimental, not a stable installer target.
+| Display | Status |
+| --- | --- |
+| Cheap Yellow Display (CYD), ESP32-2432S028R, 2.8-inch | Supported |
+| LilyGO T4-S3 | Supported |
+| Elecrow CrowPanel Advance ESP32-S3, 3.5-inch IPS | Coming soon |
+
+### Radar detectors
+
+Both supported displays share the same detector protocol code and support the same detector models:
+
+- **Uniden:** R4, R4W, R8, R8W, R9 and R9W
+- **Radenso:** DS1
+- **Valentine One:** Gen2
+
+Some combinations still need physical testing. R9 (non-W) remains untested; DS1 support is early, and DS1 and V1 Gen2 have been physically tested on the T4-S3 but not yet on the CYD. Shared code does not mean every combination has been hardware-validated. Check the installer for current support details.
 
 ## Choose your look
 
