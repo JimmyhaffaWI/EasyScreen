@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <cstdint>
 #include "strata_clock.h"
 namespace strata {
 enum Panel { SPEED, COMPASS, CLOCK, BRAND_COMPASS, BRAND_HEADING, BRAND_LINKS, BRAND_ONLY, PANEL_COUNT };
@@ -139,7 +140,36 @@ template<class D> void vehicle(D& g,const Data& d,int panelId){
   }
   if(showModel)g.text(12,172,296,24,d.model,white,0);
 }
-template<class D> void header(D& g,const Data& d,unsigned acc) {
+// CYD idle refresh gate; unsigned subtraction handles millis() rollover.
+struct IdleRefresh {
+  uint32_t last=0;
+  bool active=false;
+  bool allow(uint32_t now,bool idle,bool invalidated){
+    if(!idle){active=false;return true;}
+    if(!active||invalidated||uint32_t(now-last)>=100){active=true;last=now;return true;}
+    return false;
+  }
+};
+template<class D> void header(D& g,const Data& d,unsigned acc,bool split=false) {
+  if(split){
+    // CYD only: labels/menu stay on screen; overwrite each dot in place.
+    const bool frame=g.changed(1,"header");
+    const char* names[]={"RADAR","PHONE","BT"};
+    const bool active[]={d.radar&&d.fresh,d.phone,d.bt};
+    const int xs[]={6,100,198}, keys[]={22,23,0};
+    if(frame){
+      g.rect(0,0,320,32,bg);
+      for(int i=0;i<3;i++)g.text(xs[i],6,i==2?44:70,19,names[i],white,0);
+      for(int i=0;i<3;i++)g.rect(286,9+i*6,24,2,white);
+      g.rect(5,31,310,1,white);
+    }
+    for(int i=0;i<3;i++){
+      const unsigned color=active[i]?acc:grey;
+      char dotKey[16];snprintf(dotKey,sizeof dotKey,"%u",color);
+      if(g.changed(keys[i],dotKey)||frame)g.dot(xs[i]+(i==2?49:77),16,4,color);
+    }
+    return;
+  }
   char key[48]; snprintf(key,sizeof key,"%d%d%d%d|%u",d.radar,d.phone,d.bt,d.fresh,acc);
   if(g.changed(1,key)) {
     g.rect(0,0,320,32,bg);
@@ -167,8 +197,8 @@ struct Warning {
   unsigned color=lime; bool bar=true;
   const char* mute="MUTE"; const char* lock="";
 };
-template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc){
-  header(g,d,acc);
+template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,bool splitHeader=false){
+  header(g,d,acc,splitHeader);
   char k[96];
   snprintf(k,sizeof k,"%s|%u",w.title,w.color);
   if(g.changed(4,k)){g.rect(4,39,312,36,w.color);g.textBg(8,39,304,36,w.title,contrast(w.color),1,w.color);}
@@ -199,9 +229,9 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc)
     else g.text(4,204,312,36,w.mute,white,1);
   }
 }
-template<class D> void draw(D& g,const Data& d,unsigned acc) {
+template<class D> void draw(D& g,const Data& d,unsigned acc,bool splitHeader=false) {
   char key[96],v[24],n[24];
-  header(g,d,acc);
+  header(g,d,acc,splitHeader);
   // Keep independent dirty keys for visible fields. Raw telemetry must never
   // invalidate the vehicle logo or a panel that does not display that value.
   const bool footer=g.changed(2,"footer");

@@ -55,7 +55,41 @@ static void dirtyTests(){
   g.zero();strcpy(d.hint,"Pi status");strata::draw(g,d,strata::lime);assert(g.center==0&&g.footer>0);
   g.zero();d.hint[0]=0;strata::draw(g,d,strata::lime);assert(g.center==0&&g.footer>0);
 }
+// Track split-header render operations (unchanged labels must never be cleared).
+struct HeaderSink : DirtySink {
+  int headerRects=0, headerTexts=0, headerDots=0;
+  void rect(int x,int y,int w,int h,unsigned c){DirtySink::rect(x,y,w,h,c);if(y<32)headerRects++;}
+  void text(int x,int y,int w,int h,const char* s,unsigned c,int size){DirtySink::text(x,y,w,h,s,c,size);if(y<32)headerTexts++;}
+  void dot(int x,int y,int r,unsigned c){DirtySink::dot(x,y,r,c);if(y<32)headerDots++;}
+};
+static void cydRefreshTests(){
+  strata::IdleRefresh gate;
+  assert(gate.allow(0,true,false));
+  assert(!gate.allow(99,true,false));
+  assert(gate.allow(100,true,false));
+  assert(gate.allow(101,false,false)); // alert/menu bypass
+  assert(gate.allow(102,false,false));
+  assert(gate.allow(103,true,false)); // return to idle immediately
+  assert(gate.allow(104,true,true)); // user panel and invalidation bypass
+  assert(gate.allow(0xfffffff0u,true,true));
+  assert(!gate.allow(0x10u,true,false));
+  assert(gate.allow(0x60u,true,false));
+  HeaderSink g;strata::Data d;d.panel=strata::BRAND_ONLY;
+  strata::draw(g,d,strata::lime,true);
+  assert(g.headerRects==5&&g.headerTexts==3&&g.headerDots==3);
+  g.headerRects=g.headerTexts=g.headerDots=0;
+  d.fresh=true;strata::draw(g,d,strata::lime,true); // radar remains disconnected
+  assert(g.headerRects==0&&g.headerTexts==0&&g.headerDots==0);
+  d.phone=true;strata::draw(g,d,strata::lime,true);
+  assert(g.headerRects==0&&g.headerTexts==0&&g.headerDots==1);
+  d.radar=true;strata::draw(g,d,strata::lime,true);
+  assert(g.headerRects==0&&g.headerTexts==0&&g.headerDots==2);
+  g.reset();g.headerRects=g.headerTexts=g.headerDots=0;
+  strata::Warning w;strata::warning(g,d,w,strata::lime,true);
+  assert(g.headerRects==5&&g.headerTexts==3&&g.headerDots==3);
+}
 int main(){
+  cydRefreshTests();
   dirtyTests();
   assert(crowstrata::x(320)==480 && crowstrata::y(240)==320);
   for(int x=0;x<320;x++)for(int p=crowstrata::x(x);p<crowstrata::x(x+1);p++)assert(crowstrata::logicalX(p)==x);
