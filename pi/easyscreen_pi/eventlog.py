@@ -120,6 +120,9 @@ class EventLog:
     def auto_frame(self, alerts, t, pos=None):
         self.auto_call(self.capture.frame, alerts, t, pos)
 
+    def manual_capture(self, t, pos=None):
+        self.auto_call(self.capture.manual, t, pos)
+
     def auto_tick(self, t):
         self.auto_call(self.capture.tick, t)
 
@@ -135,7 +138,7 @@ class EventLog:
         self.capture = Capture(self.evidence,self.capture.enabled,self.capture.threshold,self.capture.tolerance)
 
 
-    def mark(self, police, pos=None, t=None, descs=None):
+    def mark(self, police, pos=None, t=None, descs=None, info=None):
         """Your mark: everything seen around it counts for (police) or against (not police). Returns the keys counted."""
         t = self.clock() if t is None else t
         keys = {}
@@ -143,14 +146,14 @@ class EventLog:
             if t - MARK_BEFORE_S <= ts <= t + MARK_AFTER_S:
                 for k in ks:
                     keys[k] = (descs or {}).get(k, k)
-        return self._count(police, keys, pos, t)
+        return self._count(police, keys, pos, t, info=info)
 
     def mark_keys(self, police, keys, pos=None, t=None, descs=None):
         """A mark on one device (the display's LOCK OUT on a Pi alert): only its own feature keys count."""
         t = self.clock() if t is None else t
         return self._count(police, {k: (descs or {}).get(k, k) for k in keys}, pos, t)
 
-    def _count(self, police, keys, pos, t):
+    def _count(self, police, keys, pos, t, info=None):
         """The counts and the mark's own log entry go in ONE transaction: all of it is saved, or none of it."""
         col = "pos" if police else "neg"
         lat, lon = (pos or (None, None))[:2]
@@ -167,7 +170,7 @@ class EventLog:
                             ignored.append(k)
                 self.db.execute("INSERT INTO events (t, lat, lon, src, kind, key, label, score, rssi, info) VALUES (?,?,?,?,?,?,?,?,?,?)",
                                 (t, lat, lon, "mark", "police" if police else "not", "", "Police" if police else "Not police",
-                                 0, 0, json.dumps({"keys": len(keys)})))
+                                 0, 0, json.dumps(dict(info or {}, keys=len(keys)))))
                 self.db.commit()
             except Exception:
                 self.db.rollback()

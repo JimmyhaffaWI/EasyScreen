@@ -25,7 +25,7 @@ struct StrataTft {
 static void strataIdle(const View& v,const Snap& s){
   auto d=strataData(v,s,gPv);
   StrataTft g;strata::draw(g,d,accentRGB(s.det));
-  if(!nHits){hitAdd(272,0,48,32,A_MENU);hitAdd(0,32,320,174,A_STRATA);}
+  if(!nHits){hitAdd(272,0,48,32,A_MENU);hitAdd(0,32,320,174,A_STRATA);hitAdd(121,206,123,34,A_PIMARK);}
 }
 
 // Keep specialty alerts (cameras, laser/jammers and multi-threat lists) on the fully featured existing renderer.
@@ -49,9 +49,10 @@ static void strataWarning(const View& v,const Snap& s){
   if(locked||muted)snprintf(w.note,sizeof w.note,"%s",locked?"LOCKED OUT":"MUTED");
   w.mute=gAlertBtns?(muted?"UNMUTE":"MUTE"):"";w.lock=gAlertBtns&&lockCmd[0]?(locked?"UNLOCK":"LOCK OUT"):"";
   auto d=strataData(v,s,gPv);piMarkText(gPv,d.pi,sizeof d.pi,gStPiMode!=strata::MINIMAL);
+  if(gPv.link==1)piManualStatus(d.pi,sizeof d.pi,d.piColor);
   if(d.hint[0]&&!w.note[0])snprintf(w.note,sizeof w.note,"%s",d.hint);
   StrataTft g;strata::warning(g,d,w,acc);
-  char k[16];snprintf(k,sizeof k,"%d%d",gAlertBtns,!!lockCmd[0]);
+  char k[16];snprintf(k,sizeof k,"%d%d%d",gAlertBtns,!!lockCmd[0],gPv.link==1);
   if(chg(9,k)||!nHits){hitClear();if(gAlertBtns){hitAdd(0,32,320,170,A_MUTEANY);hitAdd(0,203,lockCmd[0]?160:320,37,A_MUTE);if(lockCmd[0])hitAdd(160,203,160,37,A_LOCK);}
-    hitAdd(272,0,48,32,A_MENU);}
+    hitAdd(272,0,48,32,A_MENU);if(gPv.link==1)hitAdd(216,183,104,19,A_PIMARK);}
 }

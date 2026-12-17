@@ -85,6 +85,10 @@ Wi-Fi credentials or device addresses. Internet tests measure endpoint reachabil
 This is a test candidate: real BlueZ pairing, hardware health, multi-state builds and the overlay reboot cycle must be
 checked on a Pi before release. Interrupted in-progress map extraction restarts that state; completed files remain.
 
+## Strata manual observations
+
+With the Pi linked, tap the bottom +PI indicator on the Strata home screen (or the Pi label on a single radar alert) to mark a confirmed observation without creating a fake radar alert. The display shows Logging, then Logged in green only after the Pi saves the manual mark; Not saved indicates no acknowledgement or unavailable storage. A ten-second cooldown limits repeated taps. The mark includes available GPS, detector speed, heading and radar context. When automatic learning is enabled, real sensor samples are captured from the same 30-second pre/post window; a currently open radar encounter is annotated rather than duplicated. The privacy-filtered learning report includes the manual encounter count, not individual locations. Use the touch control only when safe and lawful.
+
 ## The map, your marks, and learning
 
 Everything the Pi decides goes into a drive log on the **USB flash drive** (FAT32, exFAT or ext4; any size, plug it

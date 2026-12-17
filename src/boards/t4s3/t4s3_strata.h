@@ -24,10 +24,12 @@ struct StrataGfx {
   void rowText(int a,int b,int w,int h,const char* s,unsigned c,int size){static const lv_font_t* const fs[]={&font_mont_b32,&lv_font_montserrat_24,&lv_font_montserrat_20,&lv_font_montserrat_16};gxTextBox(x(a),y(b),x(a+w)-x(a),y(b+h)-y(b),s,c,fs,size?4:3,GX_ML,strata::bg);}
   void text(int a,int b,int w,int h,const char* s,unsigned c,int size){textBg(a,b,w,h,s,c,size,strata::bg);}
 };
+static void stManualMark(intptr_t){piManualMark(gPv);}
 static void stCycle(intptr_t){gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);}
 static void stBuildIdle(lv_obj_t* scr,const r8::DetSettings&){
   gxNewScreen(scr);StrataGfx g;gxHit(g.x(272),0,g.x(48),g.y(32),goPage,PG_MENU,"menu");
   gxHit(0,g.y(32),gxW,g.y(174),stCycle,0,"home panel");
+  gxHit(g.x(121),g.y(206),g.x(123),g.y(34),stManualMark,0,"Log observation");
 }
 static void stUpdateIdle(const View& v,const Snap& s){
   StrataGfx g;strata::draw(g,strataData(v,s,gPv),accentRGB(s.det));gxFlush();
@@ -102,13 +104,16 @@ static void stWarning(const View& v,const Snap& s){
   if(locked||muted)snprintf(w.note,sizeof w.note,"%s",locked?"LOCKED OUT":"MUTED");
   w.mute=muted?(A.muteCmd[0]?"UNMUTE":"MUTED"):"MUTE";w.lock=A.lockCmd[0]?(locked?"UNLOCK":"LOCK OUT"):"";
   auto d=strataData(v,s,gPv);piMarkText(gPv,d.pi,sizeof d.pi,gStPiMode!=strata::MINIMAL);
+  if(gPv.link==1)piManualStatus(d.pi,sizeof d.pi,d.piColor);
   if(d.hint[0]&&!w.note[0])snprintf(w.note,sizeof w.note,"%s",d.hint);
   StrataGfx g;strata::warning(g,d,w,acc);
-  if(gxChg(9,A.lockCmd[0]?"lock":"mute")){
+  char hitKey[8];snprintf(hitKey,sizeof hitKey,"%d%d",!!A.lockCmd[0],gPv.link==1);
+  if(gxChg(9,hitKey)){
     gxHitClear();gxHit(0,g.y(32),gxW,g.y(170),tapMute,0,"mute");
     gxHit(0,g.y(203),A.lockCmd[0]?g.x(160):gxW,g.y(37),sendCmd,0,"Mute / unmute");
     if(A.lockCmd[0])gxHit(g.x(160),g.y(203),g.x(160),g.y(37),sendCmd,1,"Lock / unlock");
     gxHit(g.x(272),0,g.x(48),g.y(32),goPage,PG_MENU,"menu");
+    if(gPv.link==1)gxHit(g.x(216),g.y(183),g.x(104),g.y(19),stManualMark,0,"Log observation");
   }gxFlush();
 }
 static int stMenuPage=0;
