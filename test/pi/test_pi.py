@@ -760,6 +760,42 @@ class Freqs(unittest.TestCase):
         self.assertEqual(self.fq.states_near(self.out, 43.07, -89.4, 40), ["WI"])
         self.assertEqual(self.fq.states_near(self.out, 41.9, -87.7, 40), ["IL"])
 
+    def test_incomplete_coordinates(self):
+        # A missing longitude must not abort the build or poison the fallback.
+        import zipfile
+        source = os.path.join(self.tmp, "l_LMpriv.zip")
+        malformed = os.path.join(self.tmp, "incomplete.zip")
+        with zipfile.ZipFile(source) as src, zipfile.ZipFile(malformed, "w") as dst:
+            for entry in src.namelist():
+                data = src.read(entry)
+                if entry == "LO.dat":
+                    rows = [line.split("|") for line in data.decode("latin-1").splitlines()]
+                    incomplete = rows[0].copy()
+                    incomplete[8] = "2"
+                    incomplete[23:27] = ["", "", "", ""]
+                    # This invalid site precedes the valid site for the same license.
+                    # Mobile location 2 must fall back to the valid site.
+                    rows.insert(0, incomplete)
+                    # License 2 has no valid fallback in this fixture.
+                    for row in rows:
+                        if row[1] == "2":
+                            row[23:27] = ["", "", "", ""]
+                    data = ("\n".join("|".join(row) for row in rows) + "\n").encode("latin-1")
+                elif entry == "FR.dat":
+                    rows = [line.split("|") for line in data.decode("latin-1").splitlines()]
+                    bad = rows[1].copy()
+                    bad[10] = "nan"
+                    rows.append(bad)
+                    data = ("\n".join("|".join(row) for row in rows) + "\n").encode("latin-1")
+                dst.writestr(entry, data)
+        self.fq.build(malformed, self.out, log=lambda *a: None)
+        data = self.fq.load(self.out, "WI")
+        rows = {row[0]: row for row in data["rows"]}
+        self.assertEqual(set(rows), {159.1, 802.25, 453.1})
+        self.assertAlmostEqual(rows[159.1][1], 43.075, places=3)
+        self.assertAlmostEqual(rows[159.1][2], -89.4, places=3)
+        self.assertTrue(self.fq.load(self.out, "IL")["rows"])
+
     def test_select_and_bands(self):
         d = self.fq.load(self.out, "WI")
         dane = self.fq.select(d, ["Dane County"])
