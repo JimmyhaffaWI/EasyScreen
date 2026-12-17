@@ -27,6 +27,8 @@
 namespace ui {
 #if CYD_STRATA
 static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
+static int gStAccent=0,gStPiMode=0;
+static bool gStBandMatch=false;
 static bool gStrata12h=true,gStrataClockSync=false;
 static char gStrataClockMsg[90]="";
 static char gStrataModel[24]="";
@@ -233,7 +235,7 @@ static int abOf(r8::BandGrp b) {
 static uint32_t segRGB(int i) { return i == 0 ? 0x3CE65A : i <= 4 ? 0xFFD700 : i == 5 ? 0xFF8C00 : 0xFF1E14; }
 static uint32_t accentRGB(const r8::DetSettings& d) {
 #if CYD_STRATA
-  if (!gColSrc) return strata::lime;
+  return strata::palette[gStAccent];
 #endif
 #if CYD_NEXUS
   if (!gColSrc) return 0xA855F7;
@@ -1042,7 +1044,19 @@ static void goBack() {
 #endif
   page = (page == PG_BRAND) ? PG_INFO : (page == PG_WIFI || page == PG_KEYS) ? PG_UPDATE : PG_MENU; }
 
+#if CYD_STRATA
+static int stMenuPage=0;
+static void kbStart(int target,const char* ssid);
+#endif
 static void menuItemTap(int i) {
+#if CYD_STRATA
+  if(i==20){stMenuPage=(stMenuPage+1)%3;resetKeys();return;}
+  if(i==21){openPage(PG_STVEH);return;}
+  if(i==22){kbStart(2,"");return;}
+  if(i==23){openPage(PG_STCLOCK);return;}
+  if(i==24){stMenuPage=0;resetKeys();return;}
+  if(i==25){gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);resetKeys();return;}
+#endif
   switch (i) {
     case I_BRIGHT: gBright = (gBright + 1) % BR_N; prefs.putUChar("bright", (uint8_t)gBright); applyBrightness(); break;
     case I_LAYOUT: openPage(PG_LAYOUT); break;
@@ -1087,6 +1101,28 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   snprintf(val[I_DET], 28, "%s", v.connected && gModelTxt[0] ? gModelTxt : "Find new");
   if (wifiSsid[0]) snprintf(val[I_UPDATE], 28, "%s", wifiSsid); else strcpy(val[I_UPDATE], "set up Wi-Fi");
   strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], "");
+#if CYD_STRATA
+  {
+    StrataTft g;
+    if(chg(14,gPv.link?"strata menu pi":"strata menu")){tft.fillScreen(K_BLACK);hitClear();
+      for(int r=0;r<6;r++)hitAdd(0,33+r*34,320,34,A_ITEM,
+        stMenuPage==0?(r==0?I_INFO:r==1?21:r==2?22:r==3?I_COLORS:r==4?I_BRIGHT:20):
+        stMenuPage==1?(r==0?I_LINK:r==1?I_PAIR:r==2?I_FORGET:r==3?I_DET:r==4?I_DIAG:20):
+        (r==0?I_LAYOUT:r==1?I_BTNS:r==2?23:r==3?I_UPDATE:r==4?I_CALIB:gPv.link?25:24));
+      hitAdd(272,0,48,32,A_EXIT);
+    }
+    strata::Data st;st.radar=v.connected;st.fresh=v.connected&&v.mode!=M_NODATA;st.phone=gPhone>0||::gShot;st.bt=v.linkOn;
+    strata::header(g,st,accentRGB(d));
+    const char* labels[3][6]={{"Home panel","Vehicle brand","Model name","Accent color","Brightness","Connections / More"},
+      {"Radar Link","Pair phone","Forget phones","Detector","Diagnostics","More settings"},
+      {"Screen layout","Alert buttons","Clock settings","Software update","Calibrate touch",gPv.link?"Pi display":"Back"}};
+    const char* values[3][6]={{val[I_INFO],strata::brands[gStrataBrand],gStrataModel,strata::colorNames[gStAccent],val[I_BRIGHT],""},
+      {val[I_LINK],val[I_PAIR],val[I_FORGET],val[I_DET],val[I_DIAG],""},
+      {val[I_LAYOUT],val[I_BTNS],"",val[I_UPDATE],"",gPv.link?strata::piModes[gStPiMode]:""}};
+    for(int r=0;r<6;r++){char k[64];snprintf(k,sizeof k,"%s|%s|%d",labels[stMenuPage][r],values[stMenuPage][r],gStAccent);if(chg(15+r,k))strata::menuRow(g,r,labels[stMenuPage][r],values[stMenuPage][r],accentRGB(d));}
+    return;
+  }
+#endif
   static const char* const T[I_N] = {"Brightness", "Screen Layout", CYD_SCOPE ? "Scope Settings" : CYD_HORIZON ? "Horizon Settings" : "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
                                       "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
   // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
@@ -1333,6 +1369,18 @@ static void hzColorsScreen(const r8::DetSettings& d) {
 static void hzColorsPick(int i) { gHzScene = (uint8_t)(i & 3); prefs.putUChar("hzscene", gHzScene); resetKeys(); }
 #endif
 static void colorsScreen(const r8::DetSettings& d) {
+#if CYD_STRATA
+  { char k[32];snprintf(k,sizeof k,"%d%d%d",gStAccent,gStBandMatch,gStPiMode);
+    if(!chg(0,k))return;
+    tft.fillScreen(K_BLACK);hitClear();pageTitle("STRATA COLORS",u565(accentRGB(d)));
+    StrataTft g;
+    const char* titles[]={"Accent color","Radar colors","Back"};
+    const char* vals[]={strata::colorNames[gStAccent],gStBandMatch?(gColSrc?"Saved band":"Detector"):"Accent",""};
+    for(int i=0;i<3;i++){strata::menuRow(g,i,titles[i],vals[i],accentRGB(d));hitAdd(0,33+i*34,320,34,i==2?A_BACK:A_OPT,i);}
+    return;
+  }
+#endif
+
 #if CYD_HORIZON
   hzColorsScreen(d); return;
 #endif
@@ -1370,6 +1418,12 @@ static void colorsScreen(const r8::DetSettings& d) {
   tileAt(11, 3, x, y); drawTile(x, y, TILE_W, TILE_H, "BACK", "", acc); hitAdd(x, y, TILE_W, TILE_H, A_BACK);
 }
 static void colorsPick(int i) {
+#if CYD_STRATA
+  if(i==0){gStAccent=(gStAccent+1)%strata::COLOR_COUNT;prefs.putUChar("staccent",gStAccent);}
+  if(i==1){gStBandMatch=!gStBandMatch;prefs.putBool("stbandmatch",gStBandMatch);}
+  resetKeys();return;
+#endif
+
 #if CYD_HORIZON
   hzColorsPick(i); return;
 #endif
@@ -1847,7 +1901,11 @@ static void act(const Hit& h) {
 #if CYD_STRATA
     case A_STRATA: gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);break;
 #endif
-    case A_MENU: page = PG_MENU; break;
+    case A_MENU:
+#if CYD_STRATA
+      stMenuPage=0;
+#endif
+      page = PG_MENU; break;
     case A_BACK: goBack(); break;
     case A_EXIT: page = PG_MAIN; break;
     case A_MUTE: sendCmd(0); break;
@@ -1936,6 +1994,7 @@ static void begin() {
   { int f = prefs.getUChar("frame", 5); gFrameCol = (f >= 0 && f < 8) ? f : 5; }
   gInfoMatch = prefs.getBool("ibmatch", true);
 #if CYD_STRATA
+  gStAccent=strata::colorIndex(prefs.getUChar("staccent",gColSrc?1+(prefs.getUChar("frame",5)&7):0));gStPiMode=strata::piMode(prefs.getUChar("stpimode",0));gStBandMatch=prefs.getBool("stbandmatch",gColSrc!=0);
   gStrataPanel=strata::panel(prefs.getUChar("stpanel",0));gStrataBrand=strata::brand(prefs.getUChar("stbrand",0));
   strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
   gStrataLogo=strata::logoStyle(prefs.getUChar("stlogo",0)); gStrataZone=strata::zone(prefs.getUChar("stzone",0)); gStrata12h=prefs.getUChar("st12h",1)!=0;
@@ -2050,6 +2109,9 @@ static void loop(const View& v) {
   }
   static uint8_t lastMode = 255;
   const Snap s = snap();
+#if CYD_STRATA
+  static bool lastStSimple=false;const bool stNow=stSimple(v,s);if(stNow!=lastStSimple){lastStSimple=stNow;newScreen=true;}
+#endif
   static bool lastLook = false;
   if (page == PG_MAIN) {
     if (lastMode != (uint8_t)v.mode && ((lastMode == M_ALERT || lastMode == M_CAM) != (v.mode == M_ALERT || v.mode == M_CAM) || v.mode == M_CAM || lastMode == M_CAM)) newScreen = true;   // idle <-> alert <-> camera: a different screen
@@ -2074,7 +2136,8 @@ static void loop(const View& v) {
       if (v.mode == M_ALERT || v.mode == M_CAM) redlineAlert(v, s);
       else redlineIdle(v, s);
 #elif CYD_STRATA
-      if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v,s);
+      if (stSimple(v,s)) strataWarning(v,s);
+      else if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v,s);
       else strataIdle(v,s);
 #elif CYD_NEXUS
       if (v.mode == M_ALERT || v.mode == M_CAM) alertScreen(v, s);

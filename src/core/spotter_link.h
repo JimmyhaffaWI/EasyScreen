@@ -140,6 +140,9 @@ static bool spotIsPi(const SpotState& s) { return s.fw[0] == 'p' && s.fw[1] == '
 // wins: the looks show a Pi alert full screen only when the detector is quiet, else as a second row or a status mark.
 struct PiView {
   uint8_t link = 0;          // 0 no Pi box, 1 linked, 2 was linked this session and went quiet (shown red)
+  #if CYD_STRATA || THEME_STRATA
+  char hint[15] = "";       // top existing low-confidence hit, no additional BLE message
+#endif
   uint8_t hints = 0;         // hits scoring 50-69: not alerts, counted on the +PI mark
   uint8_t down = 0;          // the Pi's inputs that aren't working (Spotter, an SDR dongle, the USB drive): "+PI ?"
   bool on = false;           // an alert to show
@@ -175,7 +178,12 @@ static PiView piView() {
   }
   for (int i = 0; i < sp.n; i++) {                         // strongest first (spotSnapshot)
     const SpotHit& h = sp.hits[i];
-    if (h.best >= 50 && h.best < 70) { pv.hints++; continue; }
+    if (h.best >= 50 && h.best < 70) {
+#if CYD_STRATA || THEME_STRATA
+      if (!pv.hints) strlcpy(pv.hint, h.tag[0]?h.tag:spotCatName(h.cat), sizeof pv.hint);
+#endif
+      pv.hints++; continue;
+    }
     if (h.best < 70 || pv.on || piQuiet(h.id)) continue;
     pv.on = true;
     pv.kind = (h.cat == 'R' || h.cat == 'C') ? 'C' : 'P';

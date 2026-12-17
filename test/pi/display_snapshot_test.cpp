@@ -13,6 +13,7 @@ static size_t test_strlcpy(char* dst, const char* src, size_t n) {
     return len;
 }
 #define strlcpy test_strlcpy
+#define CYD_STRATA 1
 #include "spotter_link.h"
 #undef strlcpy
 int main() {
@@ -28,4 +29,8 @@ int main() {
     assert(piView().link == 1 && !piView().on);
     spotLine("H|b|aa:bb:cc:dd:ee:ff|P|80|80|-55|Sample|sample|Sample");
     assert(piView().on);
+    spotLine("Z|snapshot");
+    spotLine("H|b|aa:bb:cc:dd:ee:ff|P|60|60|-55|Sample|sample|Sample");
+    auto low=piView();
+    assert(low.link==1&&!low.on&&low.hints==1&&low.hint[0]);
 }
