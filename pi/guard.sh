@@ -1,29 +1,54 @@
 #!/bin/sh
-# EasyScreen Pi box: runs before each start of the service (ExecStartPre). After an update from the phone page, if the
-# new program fails to start 4 times in a row, put the previous one back (on the read-only card too). The program
-# clears /run/easyscreen-pi.starts and .updated once it has run for a minute.
+# Start guard: recover a missing program immediately, or roll back after four failed starts.
+# On a protected SD card, operate exclusively on the real filesystem and reboot before
+# loading code from it. Renaming lower-layer folders in the merged overlay can fail (EXDEV).
 D=${ES_DIR:-/opt/easyscreen-pi}
 C=${ES_STARTS:-/run/easyscreen-pi.starts}
+L=${ES_LOWER:-/media/root-ro}
+overlay=false
+if grep -q 'boot=overlay' "${ES_CMDLINE:-/proc/cmdline}" 2>/dev/null; then
+  overlay=true
+  D="$L$D"
+  if [ -f "$C.rollback-reboot" ]; then
+    systemctl --no-block reboot
+    exit 1
+  fi
+fi
 n=$(cat "$C" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$C"
-# An update that stopped halfway (power cut, full card) can leave no program folder at all: put the previous one back
-# straight away. Otherwise wait for 4 failed starts of an updated program.
 if [ -d "$D/easyscreen_pi.prev" ] && [ ! -d "$D/easyscreen_pi" ]; then
-  echo "easyscreen-pi: no program folder (an update stopped halfway); going back to the previous one"
+  echo "easyscreen-pi: incomplete update; restoring previous version"
 elif [ "$n" -ge 4 ] && [ -f "$D/.updated" ] && [ -d "$D/easyscreen_pi.prev" ]; then
-  echo "easyscreen-pi: the updated program keeps failing; going back to the previous one"
+  echo "easyscreen-pi: updated program keeps failing; restoring previous version"
 else
   exit 0
 fi
-back() {
-  [ -d "$1$D/easyscreen_pi.prev" ] || return 0
-  rm -rf "$1$D/easyscreen_pi.bad"
-  [ -d "$1$D/easyscreen_pi" ] && mv "$1$D/easyscreen_pi" "$1$D/easyscreen_pi.bad"
-  mv "$1$D/easyscreen_pi.prev" "$1$D/easyscreen_pi"
-  rm -f "$1$D/.updated"
-}
-back ""
-if grep -q "boot=overlay" /proc/cmdline 2>/dev/null && mount -o remount,rw /media/root-ro 2>/dev/null; then
-  back /media/root-ro; sync; mount -o remount,ro /media/root-ro
+if "$overlay"; then
+  mount -o remount,rw "$L" || exit 1
 fi
+back() {
+  rm -rf "$D/easyscreen_pi.bad" || return 1
+  if [ -d "$D/easyscreen_pi" ]; then
+    mv "$D/easyscreen_pi" "$D/easyscreen_pi.bad" || return 1
+  fi
+  if ! mv "$D/easyscreen_pi.prev" "$D/easyscreen_pi"; then
+    if [ -d "$D/easyscreen_pi.bad" ]; then
+      mv "$D/easyscreen_pi.bad" "$D/easyscreen_pi"
+    fi
+    return 1
+  fi
+  rm -f "$D/.updated" || return 1
+  sync
+}
+back
+result=$?
+if "$overlay"; then
+  mount -o remount,ro "$L" || echo "easyscreen-pi: remount read-only failed; reboot required"
+fi
+[ "$result" -eq 0 ] || exit 1
 rm -f "$C"
+if "$overlay"; then
+  touch "$C.rollback-reboot" || exit 1
+  systemctl --no-block reboot
+  exit 1 # Never start a process against a stale mounted overlay.
+fi
 exit 0

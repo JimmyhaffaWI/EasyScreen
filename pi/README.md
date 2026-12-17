@@ -293,3 +293,23 @@ and password from the form.
 - `freqs/`: per-state channel files, from the monthly Action
 - Tests: `test/pi/run.sh`. No Pi needed: they use a fake Spotter, a fake rtl_power, a fake FCC file and a fake
   Bluetooth stack.
+
+### Updating from an older Pi version with SD protection enabled
+
+Pi 0.3.8 stages its program on the underlying SD filesystem, verifies downloaded
+files before swapping, retains the previous program for rollback, and reboots
+when SD protection is enabled. This avoids the OverlayFS directory rename
+`Invalid cross-device link` failure. Maps, settings and USB drive logs are not
+part of the program swap.
+
+If you are still running an older updater that encounters that error, use the
+phone page's Tools > Unprotect the SD card (or `sudo raspi-config nonint do_overlayfs 1`
+over SSH, followed by `sudo reboot`). After the reboot, install the validated
+Pi program update from Update, verify the new version and connected equipment,
+then turn SD protection back on in Tools. Do not re-image the SD card. Keep the
+Pi powered and shut it down cleanly while protection is temporarily disabled.
+
+System Health now shows BLE connection attempts, successful links, unexpected
+disconnects, current/previous link duration and the last observed error. These
+counters reset when the Pi service restarts; a disconnect callback does not
+necessarily provide the underlying Bluetooth reason.

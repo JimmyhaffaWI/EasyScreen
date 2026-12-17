@@ -2,11 +2,12 @@
 
 With Raspberry Pi OS's overlay file system on (raspi-config do_overlayfs), every change lands in RAM and is gone at the
 next restart; the real files are underneath, mounted read-only at /media/root-ro. To keep a change (settings, an
-update), it's written to the running system as usual *and* to the same path under that lower layer, which is made
+update), individual files are written to the running system and to the same path under that lower layer, which is made
 writable only for the moment of the write. Each file goes to a temporary name first and is then renamed, so a power cut
-leaves the old file or the new one, never half of one.
+leaves the old file or the new one, never half of one. Program directories are swapped ONLY on the real filesystem;
+with the overlay enabled a reboot activates the new directory.
 """
-import contextlib, functools, logging, os, shutil, subprocess, threading
+import contextlib, functools, logging, os, shutil, subprocess, threading, uuid
 
 log = logging.getLogger("persist")
 LOWER = "/media/root-ro"
@@ -19,7 +20,7 @@ def overlay_on(cmdline="/proc/cmdline"):
         return False
 
 
-def _sync_dir(d):
+def _sync_dir(d, strict=False):
     """Make a rename in folder d stick through a power cut (the folder entry itself)."""
     try:
         fd = os.open(d, os.O_RDONLY)
@@ -28,18 +29,16 @@ def _sync_dir(d):
         finally:
             os.close(fd)
     except OSError:
-        pass
+        if strict:
+            raise
 
 
 def _sync_tree(d):
-    for root, _dirs, files in os.walk(d):
+    for root, _dirs, files in os.walk(d, topdown=False):
         for n in files:
-            try:
-                with open(os.path.join(root, n), "rb+") as f:
-                    os.fsync(f.fileno())
-            except OSError:
-                pass
-        _sync_dir(root)
+            with open(os.path.join(root, n), "rb") as f:
+                os.fsync(f.fileno())
+        _sync_dir(root, strict=True)
 
 
 _LOCK = threading.RLock()        # one save at a time: two at once could make the card read-only under each other
@@ -88,6 +87,7 @@ class Persist:
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
         os.replace(tmp, path)
+        _sync_dir(os.path.dirname(path) or ".")
 
     @_one_at_a_time
     def write(self, path, data, mode=0o644):
@@ -121,51 +121,77 @@ class Persist:
                 except OSError:
                     pass
 
+    def pending_update(self, marker):
+        """Read the transaction ID at service startup (not at the end of the health check)."""
+        try:
+            with open((self.lower if self.active else "") + marker, "rb") as f:
+                return f.read()
+        except FileNotFoundError:
+            return None
+
     @_one_at_a_time
-    def replace_dir(self, new_dir, path, keep_prev=True):
-        """Put the folder new_dir at path (and keep the old one as path + '.prev'), in both views. If the last step
-        fails, the old folder is put straight back (and guard.sh does the same at the next start if even that fails)."""
-        def swap(root):
+    def confirm_update(self, marker, token):
+        """Only acknowledge the update this process actually booted into."""
+        if token is not None and self.pending_update(marker) == token:
+            self.remove(marker)
+
+    @_one_at_a_time
+    def replace_dir(self, new_dir, path, keep_prev=True, marker=None):
+        """Stage on the destination filesystem; never rename a merged OverlayFS directory.
+        A protected system must reboot after success. The durable rollback marker belongs
+        to this exact transaction, not to an older failed attempt."""
+        with self._rw() as lower:
+            root = lower or ""
             dst = root + path
-            prev = dst + ".prev"
-            stage = dst + ".stage"
+            prev, stage = dst + ".prev", dst + ".stage"
+            parent = os.path.dirname(dst) or "."
+            mark = root + marker if marker else None
             shutil.rmtree(stage, ignore_errors=True)
             shutil.copytree(new_dir, stage)
             _sync_tree(stage)
             moved = False
-            if os.path.exists(dst):
-                shutil.rmtree(prev, ignore_errors=True)
-                if keep_prev:
-                    os.rename(dst, prev); moved = True
-                else:
-                    shutil.rmtree(dst)
+            marked = False
             try:
+                # Do not remove the old backup until the complete new copy is on disk.
+                if os.path.exists(dst):
+                    shutil.rmtree(prev, ignore_errors=True)
+                    if keep_prev:
+                        os.rename(dst, prev)
+                        moved = True
+                        _sync_dir(parent)
+                    else:
+                        shutil.rmtree(dst)
+                # A power cut before this point is covered by the guard's missing-directory check.
+                if mark:
+                    self._write(mark, (uuid.uuid4().hex + "\n").encode(), 0o644)
+                    marked = True
                 os.rename(stage, dst)
+                _sync_dir(parent)
             except OSError:
                 if moved and not os.path.exists(dst):
-                    os.rename(prev, dst)                    # back to the version that was running
+                    os.rename(prev, dst)
+                    _sync_dir(parent)
+                if marked:
+                    os.unlink(mark)
+                    _sync_dir(parent)
                 raise
-            _sync_dir(os.path.dirname(dst) or ".")
-        swap("")
-        with self._rw() as lower:
-            if lower:
-                swap(lower)
 
     @_one_at_a_time
     def restore_prev(self, path):
-        """Put path + '.prev' back (a failed update)."""
-        def back(root):
-            dst, prev = root + path, root + path + ".prev"
+        """Restore on the real filesystem only; protected systems must reboot."""
+        with self._rw() as lower:
+            dst = (lower or "") + path
+            prev, bad = dst + ".prev", dst + ".bad"
             if not os.path.isdir(prev):
                 return False
-            bad = dst + ".bad"
             shutil.rmtree(bad, ignore_errors=True)
             if os.path.exists(dst):
                 os.rename(dst, bad)
-            os.rename(prev, dst)
+            try:
+                os.rename(prev, dst)
+            except OSError:
+                if os.path.isdir(bad) and not os.path.exists(dst):
+                    os.rename(bad, dst)
+                raise
+            _sync_dir(os.path.dirname(dst) or ".")
             return True
-        ok = back("")
-        with self._rw() as lower:
-            if lower:
-                back(lower)
-        return ok
