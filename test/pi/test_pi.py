@@ -1226,7 +1226,7 @@ class MapServing(unittest.TestCase):
             sessions = {"tok": time.time() + 100}
             cfg = types.SimpleNamespace(web_password="x")
             static_dir = tmp
-            def map_file(self): return out
+            def map_file(self, state=None): return out
             def login_note(self): return ""
         srv = web.serve(FakeApp(), 0)
         import http.client
@@ -1269,6 +1269,11 @@ class AutoPair(unittest.TestCase):
         fake = types.ModuleType("bleak"); fake.BleakClient, fake.BleakScanner = FakeClient, FakeScanner
         sys.modules["bleak"] = fake
         from easyscreen_pi import display
+        from contextlib import asynccontextmanager
+        from unittest.mock import patch
+        @asynccontextmanager
+        async def fake_agent(address):
+            yield
         tmp = tempfile.mkdtemp()
         cfg = Config(CONF); cfg.state_path = os.path.join(tmp, "state.json"); cfg.auto_protect = False
         h = hubmod.Hub("", None); link = display.DisplayLink(cfg, h.snapshot); h.send = link.send
@@ -1279,7 +1284,8 @@ class AutoPair(unittest.TestCase):
                 await asyncio.sleep(0.02)
                 if link.up: break
             t.cancel()
-        asyncio.run(go())
+        with patch.object(display, "pairing_agent", fake_agent):
+            asyncio.run(go())
         self.assertEqual(paired, [True]); self.assertTrue(link.up)
         self.assertEqual(cfg.load_state()["display"], "7C:D5:44:3C:C1:5E")
         self.assertTrue(b"".join(written).startswith(b"I|pi"))
@@ -1288,6 +1294,168 @@ class AutoPair(unittest.TestCase):
     def test_defaults(self):
         cfg = Config(None)
         self.assertTrue(cfg.auto_pair); self.assertFalse(cfg.auto_protect)
+
+
+class SetupRecovery(unittest.TestCase):
+    def setUp(self):
+        from easyscreen_pi import control, provision
+        from easyscreen_pi.persist import Persist
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = self.tmp.name
+        cfg = Config(None)
+        cfg.state_path = os.path.join(d, "state.json")
+        cfg.freqs_dir = os.path.join(d, "freqs")
+        cfg.area_state = "WI"
+        cfg.web_password = "configured"
+        app = control.App.__new__(control.App)
+        app.cfg, app.persist = cfg, Persist(active=False)
+        app.setup = provision.Setup(cfg, app.persist)
+        app.setup.select(["WI", "MN"], [])
+        app.storage = types.SimpleNamespace(find=lambda: d, usb=lambda: True, root=d)
+        app.job = {"running": False, "lines": [], "error": "", "note": ""}
+        app.op_lock = threading.Lock()
+        app.hub = types.SimpleNamespace(events=None)
+        app.call = lambda fn: fn()
+        self.app = app
+
+    def test_location_failure_keeps_maps_and_resumes(self):
+        from unittest.mock import patch
+        from easyscreen_pi import maps, provision
+        app = self.app
+        builds, places = [], []
+        def build_map(st):
+            builds.append(st)
+            with open(app.map_file(st), "wb") as f:
+                f.write(b"fixture")
+        def build_places(st):
+            places.append(st)
+            if st == "WI" and places.count(st) == 1:
+                raise IOError("Network is unreachable")
+            provision.atomic_json(app.places_file(st), {"date": "2026-12-17", "places": []})
+        app._build_map, app._build_places = build_map, build_places
+        with patch.object(maps, "valid_map", os.path.isfile):
+            app._prepare(["WI", "MN"], [], [])
+            self.assertEqual(builds, ["WI", "MN"])
+            self.assertIn("places:WI", app.job["error"])
+            self.assertEqual(app.setup.data["tasks"]["places:MN"]["status"], "done")
+            # Simulate restarting the Pi, not just reloading the page.
+            app.setup = provision.Setup(app.cfg, app.persist)
+            self.assertEqual(app.setup.missing(app.usb_root()), ["places:WI"])
+            app.job = {"lines": [], "running": False, "error": "", "note": ""}
+            app._prepare(["WI", "MN"], [], [])
+            self.assertEqual(builds, ["WI", "MN"])
+            self.assertEqual(places, ["WI", "MN", "WI"])
+            self.assertEqual(app.setup.missing(app.usb_root()), [])
+            self.assertEqual(app.job["error"], "")
+
+    def test_interrupted_task_and_state_validation(self):
+        from easyscreen_pi import provision
+        app = self.app
+        app.setup.task("map:WI", "running")
+        self.assertEqual(provision.Setup(app.cfg, app.persist).data["tasks"]["map:WI"]["status"], "pending")
+        self.assertRaises(ValueError, app.setup.select, ["../../etc"], [])
+        self.assertFalse(app.setup.data["complete"])
+
+    def test_finalization_requires_data_and_health_and_update_check(self):
+        from unittest.mock import patch
+        from easyscreen_pi import VERSION, health
+        app = self.app
+        self.assertRaisesRegex(ValueError, "Check software", app.finish_setup, True)
+        app.setup.data["update_check"] = {"version": VERSION, "branch": app.cfg.branch, "pi_pending": False}
+        self.assertRaisesRegex(ValueError, "Prepare selected data", app.finish_setup, True)
+        app.setup.select([], [])
+        app.link = app.reader = app.sdrs = app.gps = None
+        app.action = lambda cmd: {"message": cmd}
+        with patch.object(health, "check", return_value=[{"name": "Display", "state": "down"}]):
+            self.assertRaisesRegex(ValueError, "Resolve equipment", app.finish_setup, True)
+        with patch.object(health, "check", return_value=[]):
+            self.assertEqual(app.finish_setup(True), {"message": "protect-on"})
+            self.assertFalse(app.setup.data["complete"])
+            app.persist.active = True
+            app.persist.active = False  # no real overlay on host; unprotected completion is also allowed
+            app.finish_setup(False)
+            self.assertTrue(app.setup.data["complete"])
+
+    def test_overpass_fallback_and_partial_response(self):
+        from easyscreen_pi import maps
+        calls = []
+        def get(url, body):
+            calls.append(url)
+            if len(calls) == 1:
+                raise OSError("Network is unreachable")
+            return 200, b'{"elements":[]}'
+        self.assertEqual(maps.fetch_places("WI", get=get, sleep=lambda _: None), [])
+        self.assertEqual(calls, list(maps.OVERPASS_ENDPOINTS))
+        calls.clear()
+        with self.assertRaisesRegex(IOError, "Retry locations only"):
+            maps.fetch_places("WI", get=lambda url, body: (200, b'{"elements":[],"remark":"timeout"}'), sleep=lambda _: None)
+
+    def test_fcc_batch_uses_one_archive_and_preserves_existing_index(self):
+        import gzip
+        from unittest.mock import patch
+        from easyscreen_pi import provision
+        cfg = self.app.cfg
+        os.makedirs(cfg.freqs_dir)
+        with open(os.path.join(cfg.freqs_dir, "index.json"), "w") as f:
+            json.dump({"states": {"IL": [1,2,3,4]}}, f)
+        class Response(io.BytesIO):
+            headers = {"Content-Length": "3"}
+        def build(archive, out, states, log):
+            self.assertEqual(states, {"WI", "MN"})
+            self.assertEqual(open(archive, "rb").read(), b"abc")
+            os.makedirs(out)
+            for st in states:
+                with gzip.open(os.path.join(out, st + ".json.gz"), "wt") as f:
+                    json.dump({"state": st, "names": ["County"], "rows": [[1]]}, f)
+            with open(os.path.join(out, "index.json"), "w") as f:
+                json.dump({"states": {st:[1,2,3,4] for st in states}, "built":"test"}, f)
+        with patch.object(provision.urllib.request, "urlopen", return_value=Response(b"abc")) as download, patch.object(provision.freqs, "build", build):
+            self.assertEqual(set(provision.download_channels(cfg, self.app.persist, ["WI", "MN"], self.tmp.name)), {"WI", "MN"})
+            self.assertEqual(download.call_count, 1)
+        self.assertTrue(provision.valid_freq(cfg.freqs_dir, "WI"))
+        self.assertTrue(provision.valid_freq(cfg.freqs_dir, "MN"))
+        with open(os.path.join(cfg.freqs_dir, "index.json")) as f:
+            self.assertEqual(set(json.load(f)["states"]), {"IL", "WI", "MN"})
+
+    def test_pair_agent_is_scoped_and_unregistered(self):
+        from unittest.mock import patch
+        from dbus_fast import DBusError
+        from easyscreen_pi import pairing
+        class FakeBus:
+            def __init__(self, **kwargs): self.actions = []
+            async def connect(self): return self
+            async def introspect(self, *args): return None
+            def get_proxy_object(self, *args): return self
+            def get_interface(self, *args): return self
+            def export(self, path, agent): self.agent = agent
+            async def call_register_agent(self, *args): self.actions.append("registered")
+            async def call_request_default_agent(self, *args): self.actions.append("default")
+            async def call_unregister_agent(self, *args): self.actions.append("unregistered")
+            def disconnect(self): self.actions.append("disconnected")
+        bus = FakeBus()
+        async def go():
+            async with pairing.agent("7C:D5:44:3C:C1:5E"):
+                bus.agent.check("/org/bluez/hci0/dev_7C_D5_44_3C_C1_5E")
+                with self.assertRaises(DBusError):
+                    bus.agent.check("/org/bluez/hci0/dev_00_00_00_00_00_00")
+        with patch("dbus_fast.aio.MessageBus", return_value=bus):
+            asyncio.run(go())
+        self.assertEqual(bus.actions, ["registered", "default", "unregistered", "disconnected"])
+
+    def test_safe_ble_chunk_without_mtu_property(self):
+        from easyscreen_pi import display
+        class Client:
+            chunks = []
+            @property
+            def mtu_size(self):
+                raise AssertionError("must not read unnegotiated MTU")
+            async def write_gatt_char(self, uuid, data, response=True):
+                self.chunks.append(data)
+        c = Client()
+        asyncio.run(display.write_lines(c, ["x" * 53]))
+        self.assertTrue(all(len(chunk) <= 20 for chunk in c.chunks))
+        self.assertEqual(b"".join(c.chunks), b"x"*53+b"\n")
 
 
 if __name__ == "__main__":

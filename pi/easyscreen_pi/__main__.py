@@ -67,12 +67,17 @@ async def cmd_run(cfg, conf_path):
                 logging.info("drive log on the USB drive (%s)", d)
             except Exception as e:
                 logging.warning("drive log not opened: %s", e)
-        if storage.usb() and not hub.places and cfg.area_state:
-            try:
-                with open(os.path.join(d, "places-%s.json" % cfg.area_state)) as f:
-                    hub.places = json.load(f)["places"]
-            except (OSError, ValueError, KeyError):
-                pass
+        # Load the completed supplemental data for every installed state, and clear it on USB removal.
+        import glob
+        places = []
+        if storage.usb():
+            for path in glob.glob(os.path.join(d, "places-*.json")):
+                try:
+                    with open(path) as f:
+                        places.extend(json.load(f)["places"])
+                except (OSError, ValueError, KeyError):
+                    pass
+        hub.places = places
         if not storage.usb() and hub.events is not None:          # pulled out
             try:
                 hub.events.close()
@@ -144,14 +149,18 @@ async def cmd_sdr(cfg):
 
 def cmd_freqs(cfg, args):
     if args and args[0] == "download":
-        import tempfile, urllib.request
-        url = "https://data.fcc.gov/download/pub/uls/complete/l_LMpriv.zip"
-        states = set(a.upper() for a in args[1:]) or ({cfg.area_state} if cfg.area_state else None)
-        tmp = os.path.join(tempfile.gettempdir(), "l_LMpriv.zip")
-        print("Downloading the FCC's land-mobile license file (several hundred MB)...")
-        urllib.request.urlretrieve(url, tmp)
-        fq.build(tmp, cfg.freqs_dir, states)
-        os.remove(tmp)
+        from .provision import download_channels
+        from .storage import Storage
+        selected = [a.upper() for a in args[1:]] or ([cfg.area_state] if cfg.area_state else [])
+        if not selected:
+            raise ValueError("Choose one or more states, e.g. freqs download WI MN")
+        storage = Storage()
+        d = storage.find()
+        if not storage.usb():
+            raise IOError("Connect a USB drive for temporary download files")
+        built = download_channels(cfg, Persist(), selected, d)
+        if set(built) != set(selected):
+            raise IOError("No valid FCC data produced for " + ", ".join(sorted(set(selected) - set(built))))
         return
     area = Area(cfg)
     chans = area.manual()
@@ -188,6 +197,7 @@ def main(argv=None):
             asyncio.run(cmd_run(cfg, a.config))
         elif a.command == "pair":
             from .display import pair
+            cfg.persist = Persist()
             ok = asyncio.run(pair(cfg, Hub(cfg.label).hello_line()))
             sys.exit(0 if ok else 1)
         elif a.command == "sdr":

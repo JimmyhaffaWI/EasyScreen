@@ -70,10 +70,24 @@ class Updater:
         changed = [p for p in files if self._local_sha(os.path.join(self.app_dir, "easyscreen_pi", os.path.basename(p))) != tree[p]]
         out["pi"] = {"have": VERSION, "new": new_v, "files": len(changed), "update": bool(changed)}
         st = self.cfg.area_state
+        # Existing locally built states and selected setup states must survive a GitHub refresh.
+        selected = {st} if st else set()
+        try:
+            from .freqs import STATES
+            with open(os.path.join(os.path.dirname(self.cfg.state_path), "setup.json")) as f:
+                selected.update(x for x in json.load(f).get("channels", []) if x in STATES)
+        except (OSError, ValueError, TypeError):
+            pass
+        if os.path.isdir(self.cfg.freqs_dir):
+            selected.update(n[:-8] for n in os.listdir(self.cfg.freqs_dir) if n.endswith(".json.gz"))
         ch = []
-        for p in (["pi/freqs/%s.json.gz" % st] if st else []) + ["pi/freqs/index.json", COMMUNITY]:
+        for p in ["pi/freqs/%s.json.gz" % state for state in sorted(selected)] + [COMMUNITY]:
             if p in tree and self._local_sha(os.path.join(self.cfg.freqs_dir, os.path.basename(p))) != tree[p]:
                 ch.append(p)
+        index = "pi/freqs/index.json"
+        if index in tree and (any(p.endswith(".json.gz") for p in ch) or
+                              (selected and not os.path.exists(os.path.join(self.cfg.freqs_dir, "index.json")))):
+            ch.append(index)
         out["channels"] = {"state": st, "update": bool(ch), "files": ch,
                            "available": bool(st and "pi/freqs/%s.json.gz" % st in tree)}
         sp_new = "?"
@@ -127,7 +141,19 @@ class Updater:
         tree = (self.last or {}).get("_tree") or self.check() and self.last["_tree"]
         n = 0
         for p in [p for p in tree if p.startswith("pi/freqs/") or p == COMMUNITY]:
-            self.persist.write(os.path.join(self.cfg.freqs_dir, os.path.basename(p)), self._get(p, tree))
+            dst = os.path.join(self.cfg.freqs_dir, os.path.basename(p))
+            data = self._get(p, tree)
+            if p == "pi/freqs/index.json" and os.path.exists(dst):
+                new = json.loads(data)
+                with open(dst) as f:
+                    old = json.load(f)
+                if isinstance(old.get("states"), dict) and isinstance(new.get("states"), dict):
+                    # Update bounds only for channel files received this time. Keep other local state bounds.
+                    updated = {os.path.basename(q)[:-8] for q in tree if q.startswith("pi/freqs/") and q.endswith(".json.gz")}
+                    old["states"].update({k: v for k, v in new["states"].items() if k in updated})
+                    old["built"] = new.get("built", old.get("built", ""))
+                    data = json.dumps(old, separators=(",", ":")).encode()
+            self.persist.write(dst, data)
             n += 1
         log.info("channel files updated (%d)", n)
         return n

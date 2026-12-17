@@ -24,7 +24,7 @@ def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
     elif reader is not None and reader.path and now - hub.sp_last < SPOTTER_STALE_S:
         add("Spotter", "ok")
     elif reader is not None and reader.path:
-        add("Spotter", "down", "on %s but quiet for %d s" % (reader.path, int(now - hub.sp_last)))
+        add("Spotter", "down", "on %s but %s" % (reader.path, "quiet for %d s" % int(now - hub.sp_last) if hub.sp_last else "no valid data received"))
     else:
         add("Spotter", "down", "not found on USB")
     if cfg.sdr_enabled == "off":
@@ -42,7 +42,8 @@ def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
     else:
         add("GPS", "wait", "puck on %s, no fix yet" % gps.port)
     usb = bool(storage and storage.usb())
-    add("USB drive", "ok" if usb else "down", "" if usb else "not plugged in: nothing is logged (map, marks, learning)")
+    add("USB drive", "ok" if usb else "down" if getattr(cfg, "usb_expected", True) else "off",
+        "" if usb else "not plugged in: nothing is logged (map, marks, learning)")
     return out
 
 

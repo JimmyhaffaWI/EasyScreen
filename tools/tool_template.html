@@ -248,15 +248,15 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <div class="mu" style="margin:0 0 4px 150px">Picks the local police and public-safety radio channels from the FCC's license database. Counties narrow it to where you drive.</div>
  <label class="radio"><input type="checkbox" id="piGps" checked> With a USB GPS puck plugged in, follow my position instead (the channels within 40 km of me)</label>
  <label class="radio"><input type="checkbox" id="piTwo"> I have a second RTL-SDR for the local VHF/UHF channels (most county and sheriff radio systems)</label>
- <label class="radio"><input type="checkbox" id="piProtect" checked> Protect the SD card after pairing (read-only, so the car cutting power can't damage it; recommended)</label>
+ <label class="radio"><input type="checkbox" id="piProtect" checked> Protect the SD card after web setup (read-only, so the car cutting power can't damage it; recommended)</label>
  <div class="row"><button id="piWrite" class="pri">Write setup to the SD card</button><button id="piDl">Download the setup files instead</button><span class="mu" id="piMsg"></span></div>
 
  <div class="row" style="margin-top:12px"><b>C. First start</b></div>
  <ol class="mu" style="margin:0 0 0 18px;padding:0">
-  <li>Put the card in the Pi, plug in the Spotter, the SDR(s) and the GPS puck if you have one, and power it <b>at home, in Wi-Fi range</b>. The first start installs EasyScreen from GitHub (and, if needed, your state's radio channels from the FCC): give it 15 to 25 minutes.</li>
-  <li>In the car, with the display linked to the detector, open Menu &gt; <b>Pair phone</b> on the display. The Pi finds it and pairs by itself within about a minute.</li>
-  <li>Menu &gt; <b>Diagnostics</b> shows "Pi box (roof): N hits". With "Protect the SD card" on, the Pi restarts once right after pairing; that's normal.</li>
-  <li><b>Offline map:</b> once, at home on Wi-Fi, open the Pi's page (below) &gt; Update &gt; <b>Build the offline map</b>. Then the Map tab shows your drives: your detector's alerts next to the Pi's, and your "Police here" / "Not police" marks.</li>
+  <li>Put the card in the Pi, plug in the Spotter, the SDR(s) and the GPS puck if you have one, and power it <b>at home, in Wi-Fi range</b>. The first start installs EasyScreen from GitHub. Allow time for packages to install.</li>
+  <li>Open <b>http://easyscreen-pi.local</b> on your home network and log in with the Pi password. Follow the Setup tab, including hardware checks, state selection and updates.</li>
+  <li>Open Menu &gt; <b>Pair phone</b> on the display when prompted. Finish setup after checking equipment and downloads; SD protection is enabled only at finalization.</li>
+  <li><b>Offline maps:</b> select one or more states in Setup. Building them can take hours; keep the USB drive and power connected. The Map tab shows your drives when ready.</li>
   <li><b>Settings and updates from your phone:</b> turn on your hotspot, start the car, and open <b>http://easyscreen-pi.local</b> (or the "Pi page" address on the display's Diagnostics). Log in with the Pi password. Updates only happen when you tap Install.</li>
  </ol>
  <details style="margin-top:10px"><summary class="mu">Setting it up by hand instead (SSH)</summary>

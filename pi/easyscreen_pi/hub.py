@@ -470,6 +470,7 @@ class Hub:
             self.send(self.status_line())
 
     def spotter_gone(self):
+        self.sp_last = 0.0
         for key in [k for k in self.hits if k[0] in ("b", "w")]:
             self._drop(key)
 

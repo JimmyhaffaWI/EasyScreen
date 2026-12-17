@@ -2,7 +2,7 @@
 that touches the service's state runs on its event loop (call)."""
 import asyncio, json, logging, os, re, subprocess, threading, time
 
-from . import VERSION, health, maps, netinfo, web
+from . import VERSION, diagnostics, health, maps, netinfo, provision, web
 from .updater import Updater, flash_spotter
 
 log = logging.getLogger("control")
@@ -20,6 +20,7 @@ class App:
         self.sessions = {}
         self.op_lock = threading.Lock()
         self.storage, self.static_dir = storage, static_dir
+        self.setup = provision.Setup(cfg, persist)
         self.job = {"kind": "", "running": False, "lines": [], "result": None, "error": "", "note": ""}
 
     def call(self, fn, *a, timeout=10):
@@ -76,20 +77,29 @@ class App:
     def data_dir(self):
         return self.storage.find() if self.storage else None
 
-    def map_file(self):
+    def usb_root(self):
         d = self.data_dir()
-        return os.path.join(d, "%s.pmtiles" % self.cfg.area_state) if d and self.cfg.area_state else ""
+        return d if self.storage and self.storage.usb() else None
 
-    def places_file(self):
-        d = self.data_dir()
-        return os.path.join(d, "places-%s.json" % self.cfg.area_state) if d and self.cfg.area_state else ""
+    def map_file(self, state=None):
+        d, st = self.usb_root(), state or self.cfg.area_state
+        return os.path.join(d, "%s.pmtiles" % st) if d and st in maps.STATE_NAMES else ""
 
-    def map_info(self):
-        mf, pf = self.map_file(), self.places_file()
-        info = {"state": self.cfg.area_state, "usb": bool(self.storage and self.storage.usb()), "map": False, "places": []}
-        if mf and os.path.exists(mf):
+    def places_file(self, state=None):
+        d, st = self.usb_root(), state or self.cfg.area_state
+        return os.path.join(d, "places-%s.json" % st) if d and st in maps.STATE_NAMES else ""
+
+    def map_info(self, state=None):
+        state = state or self.cfg.area_state
+        mf, pf = self.map_file(state), self.places_file(state)
+        info = {"state": state, "usb": bool(self.storage and self.storage.usb()), "map": False, "places": []}
+        info["installed"] = [r["state"] for r in self.setup.inventory(self.usb_root()) if r["map"]]
+        if mf and maps.valid_map(mf):
             st = os.stat(mf)
             info.update(map=True, map_mb=st.st_size >> 20, map_date=time.strftime("%Y-%m-%d", time.localtime(st.st_mtime)))
+            with open(mf, "rb") as f:
+                header = maps.deserialize_header(f.read(127))
+            info["center"] = [header["center_lat_e7"] / 1e7, header["center_lon_e7"] / 1e7]
         try:
             with open(pf) as f:
                 pl = json.load(f)
@@ -97,7 +107,7 @@ class App:
         except (OSError, ValueError, KeyError):
             pass
         pos = self.hub.position() if hasattr(self.hub, "position") else None
-        if pos:
+        if pos and not info["map"]:
             info["center"] = [pos[0], pos[1]]
         return info
 
@@ -108,6 +118,8 @@ class App:
         return ev
 
     def drives(self):
+        if not getattr(self.hub, "events", None):
+            return []
         out = []
         for t0, t1, n in self._events().drives():
             out.append({"t0": t0, "t1": t1, "n": n, "label": "%s, %d min, %d events" % (
@@ -190,6 +202,8 @@ class App:
             f = {"name": "%s.%s" % (sec, key), "label": label, "value": cp.get(sec, key, fallback="").strip()}
             if kind == "choice":
                 f["choices"] = list(arg)
+                if (sec, key) == ("spotter", "port") and f["value"] not in f["choices"]:
+                    f["choices"].append(f["value"])
             elif kind == "state":
                 f["choices"] = [""] + list(web.STATES)
             fields.append(f)
@@ -197,6 +211,9 @@ class App:
 
     def save_settings(self, form):
         self._not_busy()
+        form = dict(form)
+        if form.get("spotter.port") == self.cfg.spotter_port and form.get("spotter.port") not in ("auto", "off"):
+            form.pop("spotter.port")  # preserve an existing explicitly configured serial port
         vals = web.validate(form)
         try:
             text = open(self.conf_path).read()
@@ -290,10 +307,134 @@ class App:
         threading.Thread(target=self._job, args=(kind, list(parts)), daemon=True).start()
         return {"started": kind}
 
-    def _build_map(self):
-        st = self.cfg.area_state
-        d = self.data_dir()
-        if not st or not (self.storage and self.storage.usb()):
+    def setup_info(self):
+        root = self.usb_root()
+        inventory = self.setup.inventory(root)
+        return {"setup": self.setup.data, "states": maps.STATE_NAMES,
+                "inventory": inventory, "missing": self.setup.missing(root, inventory),
+                "usb": bool(root), "home": self.cfg.area_state, "job": self.job,
+                "protected": bool(self.persist.active)}
+
+    def system_health(self):
+        s = self.status()
+        s["hardware"] = diagnostics.hardware(self.storage)
+        s["setup"] = self.setup_info()
+        s["logging"] = bool(getattr(self.hub, "events", None))
+        return s
+
+    def diagnostic_report(self):
+        # Deliberately omit network names, addresses, paths, location, and raw log messages.
+        s = self.system_health()
+        return {"version": s["version"], "protected": s["protected"], "hardware": s["hardware"],
+                "health": [{"name": h["name"], "state": h["state"]} for h in s["health"]],
+                "logging": s["logging"], "data": s["setup"]["inventory"],
+                "tasks": {k: v["status"] for k, v in self.setup.data["tasks"].items()}}
+
+    def prepare_data(self, form):
+        a, b = provision.states(form.get("maps", [])), provision.states(form.get("channels", []))
+        refresh = form.get("refresh", [])
+        allowed = ["map:" + st for st in a] + ["places:" + st for st in a] + ["channels:" + st for st in b]
+        if not isinstance(refresh, list) or any(k not in allowed for k in refresh):
+            raise ValueError("Invalid refresh selection")
+        with self.op_lock:
+            self._not_busy()
+            self.setup.select(a, b)
+            self.job = {"kind": "prepare", "running": True, "lines": [], "result": None, "error": "", "note": ""}
+            threading.Thread(target=self._prepare_job, args=(a, b, refresh), daemon=True).start()
+        return {"started": "prepare"}
+
+    def _prepare_job(self, a, b, refresh):
+        try:
+            self._prepare(a, b, refresh)
+        except Exception as e:
+            self.job["error"] = str(e)
+            self._say("Preparation failed: " + str(e))
+        finally:
+            self.job["running"] = False
+
+    def _prepare(self, a, b, refresh):
+        failed = []
+
+        def stage(key, fn):
+            self.setup.task(key, "running")
+            self.job["progress"] = {"task": key, "percent": None}
+            try:
+                fn()
+            except Exception as e:
+                failed.append(key)
+                self.setup.task(key, "failed", str(e))
+                self._say("%s failed: %s" % (key, e))
+            else:
+                self.setup.task(key, "done")
+
+        # Keep validated maps, including after a failed location request.
+        for st in a:
+            for kind, valid, fn in (
+                ("map", maps.valid_map(self.map_file(st)), self._build_map),
+                ("places", provision.valid_places(self.places_file(st)), self._build_places),
+            ):
+                key = kind + ":" + st
+                if valid and key not in refresh:
+                    self.setup.task(key, "done")
+                else:
+                    stage(key, lambda fn=fn, st=st: fn(st))
+        pending = [st for st in b if not provision.valid_freq(self.cfg.freqs_dir, st) or "channels:" + st in refresh]
+        for st in b:
+            self.setup.task("channels:" + st, "running" if st in pending else "done")
+        if pending:
+            self.job["progress"] = {"task": "FCC: " + ", ".join(pending), "percent": None}
+            try:
+                root = self.usb_root()
+                if not root:
+                    raise IOError("Connect USB storage to hold the temporary FCC archive")
+                built = provision.download_channels(self.cfg, self.persist, pending, root, self._say)
+                self.call(lambda: self.sdrs.apply(self.area.manual()))
+            except Exception as e:
+                for st in pending:
+                    self.setup.task("channels:" + st, "failed", str(e))
+                    failed.append("channels:" + st)
+                self._say("FCC download failed: " + str(e))
+            else:
+                for st in pending:
+                    if st in built:
+                        self.setup.task("channels:" + st, "done")
+                    else:
+                        failed.append("channels:" + st)
+                        self.setup.task("channels:" + st, "failed", "FCC source contained no valid data for this state")
+        self.job["progress"] = None
+        if failed:
+            self.job["error"] = "Retry failed stages: " + ", ".join(failed)
+        else:
+            self.job["note"] = "All selected data is ready."
+
+    def finish_setup(self, protect):
+        self._not_busy()
+        if not self.cfg.web_password:
+            raise ValueError("Set the web password first")
+        checked = self.setup.data.get("update_check", {})
+        if checked.get("version") != VERSION or checked.get("branch") != self.cfg.branch or checked.get("pi_pending"):
+            raise ValueError("Check software updates (and install any Pi program update) before finishing setup.")
+        missing = self.setup.missing(self.usb_root())
+        if missing:
+            raise ValueError("Prepare selected data first: " + ", ".join(missing))
+        down = health.down(self.call(lambda: health.check(self.hub, self.link, self.reader, self.sdrs,
+                                                           self.gps, self.storage, self.cfg)))
+        if down:
+            raise ValueError("Resolve equipment warnings first: " + ", ".join(down))
+        self.setup.data["protect"] = bool(protect)
+        if protect and not self.persist.active:
+            # Persist pending finalization before changing overlay mode. After reboot,
+            # verify the same readiness checks before marking complete.
+            self.setup.data["complete"] = False
+            self.setup.save()
+            return self.action("protect-on")
+        self.setup.data["complete"] = True
+        self.setup.save()
+        return {"message": "Setup complete. Your selected data and equipment passed the readiness checks."}
+
+    def _build_map(self, st):
+        d = self.usb_root()
+        if not st or not d:
             raise IOError("needs your state (Settings) and the USB drive")
         self._say("Finding %s's outline..." % maps.STATE_NAMES.get(st, st))
         bbox = maps.state_bbox(st)
@@ -304,18 +445,33 @@ class App:
 
         def prog(done, total):
             pct = int(done * 100 / max(1, total))
+            self.job["progress"] = {"task": "Map: " + st, "percent": pct}
             if pct >= last[0] + 5 or done == total:
                 last[0] = pct
                 self._say("  %d%% (%d of %d map tiles)" % (pct, done, total))
-        maps.extract(maps.http_range(url), bbox, os.path.join(d, "%s.pmtiles" % st), progress=prog)
-        self._say("Police stations and plate readers from OpenStreetMap...")
-        pl = maps.fetch_places(st)
-        with open(self.places_file() + ".tmp", "w") as f:
-            json.dump({"date": time.strftime("%Y-%m-%d"), "places": pl}, f)
-        os.replace(self.places_file() + ".tmp", self.places_file())
-        self.call(lambda: setattr(self.hub, "places", pl))
+        out = os.path.join(d, "%s.pmtiles" % st)
+        try:
+            maps.extract(maps.http_range(url), bbox, out, progress=prog)
+        except Exception:
+            if self.usb_root() == d:
+                try:
+                    os.unlink(out + ".part")
+                except OSError:
+                    pass
+            raise
+        self._say("Map for %s saved." % st)
+
+    def _build_places(self, st):
+        path = self.places_file(st)
+        if not path:
+            raise IOError("USB drive is required")
+        self._say("Location data for %s from OpenStreetMap..." % st)
+        pl = maps.fetch_places(st, say=self._say)
+        if self.places_file(st) != path:
+            raise IOError("USB drive disconnected")
+        provision.atomic_json(path, {"date": time.strftime("%Y-%m-%d"), "places": pl})
         self._say("  %d police stations, %d plate readers." % (sum(p["k"] == "police" for p in pl), sum(p["k"] == "alpr" for p in pl)))
-        self.job["note"] = "Offline map ready: open the Map tab."
+        self.job["note"] = "Data saved: open the Map or System Health tab."
 
     def _say(self, line):
         self.job["lines"] = (self.job["lines"] + [line])[-60:]
@@ -326,6 +482,9 @@ class App:
             if kind == "check":
                 self._say("Checking GitHub (%s, branch %s)..." % (self.cfg.repo, self.cfg.branch))
                 self.job["result"] = self.updater.check(self.hub.sp["fw"])
+                self.setup.data["update_check"] = {"version": VERSION, "branch": self.cfg.branch,
+                    "pi_pending": self.job["result"]["pi"]["update"], "at": int(time.time())}
+                self.setup.save()
                 self._say("Done.")
             else:
                 restart = False
@@ -353,8 +512,10 @@ class App:
                         if paused:
                             self.reader.resume()
                         os.remove(img)
-                if "map" in parts:
-                    self._build_map()
+                if "map" in parts:       # legacy Update button uses the same independent tasks
+                    self._prepare([self.cfg.area_state], [], [])
+                if "places" in parts:
+                    self._prepare([self.cfg.area_state], [], ["places:" + self.cfg.area_state])
                 if "pi" in parts:
                     self._say("Pi program...")
                     n = self.updater.install_pi()

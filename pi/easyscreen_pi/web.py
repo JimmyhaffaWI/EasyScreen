@@ -64,7 +64,9 @@ def ini_set(text, section, key, value):
 # What the Settings tab can change: (section, key, kind, choices / limits, label)
 SETTINGS = [
     ("box", "label", "text", 15, "Box name (shown on the display)"),
-    ("area", "state", "state", None, "State (local radio channels)"),
+    ("area", "state", "state", None, "Home state (local radio channels)"),
+    ("box", "usb_expected", "choice", ["yes", "no"], "USB storage expected"),
+    ("spotter", "port", "choice", ["auto", "off"], "Spotter USB input"),
     ("area", "counties", "text", 120, "Counties (comma-separated; empty: the whole state)"),
     ("area", "gps", "choice", ["auto", "off"], "Follow a GPS puck when one is plugged in"),
     ("area", "radius_km", "number", (5, 150), "GPS radius (km)"),
@@ -191,6 +193,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 left -= len(chunk)
 
     def do_GET(self):
+        try:
+            self._get()
+        except ValueError as e:
+            self._send(400, {"error": str(e)})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            log.warning("GET failed: %s", e)
+            self._send(500, {"error": "Unable to read that information. Check System Health."})
+
+    def _get(self):
         u = urlparse(self.path)
         path, qs = u.path, {k: v[0] for k, v in parse_qs(u.query).items()}
         if path == "/":
@@ -199,6 +212,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(401, {"error": "log in"})
         if path == "/api/status":
             return self._send(200, self.app.status())
+        if path == "/api/setup":
+            return self._send(200, self.app.setup_info())
+        if path == "/api/health":
+            return self._send(200, self.app.system_health())
+        if path == "/api/diagnostic-report":
+            return self._send(200, self.app.diagnostic_report(), headers={"Content-Disposition": "attachment; filename=easyscreen-health.json"})
+        if path == "/api/connectivity":
+            from .diagnostics import connectivity
+            return self._send(200, connectivity())
         if path == "/api/settings":
             return self._send(200, self.app.settings())
         if path == "/api/log":
@@ -212,9 +234,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ct = mimetypes.guess_type(name)[0] or "application/octet-stream"
             return self._file(os.path.join(self.app.static_dir, name), ct)
         if path.startswith("/tiles/") and path.endswith(".pmtiles"):
-            return self._file(self.app.map_file(), "application/octet-stream")
+            st = path[len("/tiles/"):-len(".pmtiles")]
+            if st not in STATES:
+                return self._send(404, {"error": "unknown state"})
+            return self._file(self.app.map_file(st), "application/octet-stream")
         if path == "/api/map":
-            return self._send(200, self.app.map_info())
+            return self._send(200, self.app.map_info(qs.get("state")))
         if path == "/api/drives":
             return self._send(200, {"drives": self.app.drives()})
         if path == "/api/compare":
@@ -251,6 +276,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if path == "/api/settings":
                 return self._send(200, self.app.save_settings(f))
+            if path == "/api/setup/prepare":
+                return self._send(200, self.app.prepare_data(f))
+            if path == "/api/setup/finish":
+                return self._send(200, self.app.finish_setup(f.get("protect") is True))
             if path == "/api/update/check":
                 return self._send(200, self.app.start_job("check"))
             if path == "/api/update/install":
@@ -315,7 +344,7 @@ PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name
 *{box-sizing:border-box}body{font:15px/1.45 system-ui,sans-serif;margin:0;background:var(--bg);color:var(--tx)}
 header{padding:12px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}header h1{font-size:17px;margin:0;flex:1}header h1 b{color:var(--am)}
 nav{display:flex;overflow-x:auto;gap:6px;padding:10px 12px;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line)}
-nav button{flex:none}main{padding:12px;max-width:720px;margin:0 auto}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}
+nav button{flex:none}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--line)}td input{width:auto}#statechoices{max-height:42vh;overflow:auto} .tasktext{overflow-wrap:anywhere}.warn{color:var(--am)}main{padding:12px;max-width:720px;margin:0 auto}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}
 .card h2{font-size:15px;margin:0 0 8px}button,select,input{font:inherit;color:inherit;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
 button.pri{background:linear-gradient(90deg,#ffb000,#ff9a00);color:#1a1100;border:0;font-weight:700}button.on{background:var(--am);color:#1a1100;border-color:var(--am)}
 button:disabled{opacity:.45}.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #222832}.row:last-child{border:0}
@@ -327,12 +356,26 @@ button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:cente
 .hit{padding:5px 0;border-bottom:1px solid #222832}.hit b{color:var(--am)}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 </style></head><body>
 <header><h1>Easy<b>Screen</b> Pi box</h1><button id="out">Log out</button></header>
-<nav><button data-t="status" class="on">Status</button><button data-t="map">Map</button><button data-t="learn">Learn</button><button data-t="acc">Accuracy</button><button data-t="settings">Settings</button><button data-t="update">Update</button><button data-t="wifi">Wi-Fi</button><button data-t="tools">Tools</button></nav>
+<nav><button data-t="setup">Setup</button><button data-t="status" class="on">Status</button><button data-t="health">System Health</button><button data-t="map">Map</button><button data-t="learn">Learn</button><button data-t="acc">Accuracy</button><button data-t="settings">Settings</button><button data-t="update">Update</button><button data-t="wifi">Wi-Fi</button><button data-t="tools">Tools</button></nav>
 <main>
+<section id="t-setup" hidden>
+<div class="card"><h2>Set up your Pi</h2><div id="setupready" class="mu"></div><div class="btns"><button id="srefresh">Refresh equipment</button><button id="snetwork">Test internet</button><button id="supdates">Check software updates</button></div><div id="setupnet"></div></div>
+<div class="card"><h2>Equipment and home state</h2><div id="setuphw"></div><p class="mu">Select the equipment you intend to use in Settings. An intentionally omitted Spotter, SDR or storage drive will not count as a fault.</p><button id="ssettings">Open equipment settings</button></div>
+<div class="card"><h2>Prepare state data</h2><div class="mu">Build maps locally on USB storage. A single state can take a long time; several states may take hours. Keep the Pi powered, connected to home Wi-Fi, and leave the USB drive attached. You can close this browser; completed stages are kept if a later stage fails.</div>
+<label for="statesearch">Find a state</label><input id="statesearch" placeholder="State name or abbreviation">
+<div id="statechoices"><table><thead><tr><th>State</th><th>Map + places</th><th>FCC</th></tr></thead><tbody id="statebody"></tbody></table></div>
+<div class="btns"><button id="prepare" class="pri">Prepare / resume selected</button></div><div id="smsg" class="mu"></div><div id="maptasks"></div><div id="setupprogress" hidden><p id="progresstext"></p><progress id="progressbar" max="100" style="width:100%"></progress></div><pre id="setupjob" hidden></pre></div>
+<div class="card"><h2>Pair display and finalize</h2><p class="mu">On the EasyScreen display (connected to your detector), open Menu &gt; Pair phone. Wait until Display is working in the equipment checklist.</p><button id="spair">Pair again</button><div id="spairmsg" class="mu"></div>
+<label><input id="protect" type="checkbox" style="width:auto"> Protect SD card after validation (recommended; reboots once)</label><button id="sfinish" class="pri">Validate and finish setup</button><div id="finishmsg" class="mu"></div></div>
+</section>
+<section id="t-health" hidden><div class="card"><h2>Equipment health</h2><div id="healthrows"></div><div class="btns"><button id="hrefresh">Refresh</button><button id="hnet">Test external services</button><a class="btnl" href="/api/diagnostic-report">Export health report</a></div><div id="hnetrows"></div></div>
+<div class="card"><h2>System and hardware</h2><div id="hwrows"></div></div>
+<div class="card"><h2>Installed data</h2><div id="hdata"></div><button id="hprep">Manage state data / retry</button></div>
+<div class="card"><h2>Maintenance</h2><div class="btns"><button id="hsetup">Review setup</button><button id="htools">Tools and logs</button></div></div></section>
 <section id="t-status"><div class="card"><h2>Was that police?</h2><div class="mu">Tap right after passing something. It saves the spot and what was around, so the Pi learns what police cars near you look like.</div>
 <div class="btns"><button class="pri big" data-m="1">Police here</button><button class="big" data-m="0">Not police</button></div><div class="mu" id="mmsg"></div></div>
 <div class="card"><h2>Is everything working?</h2><div id="hl"></div></div><div class="card"><h2>Now</h2><div id="st"></div></div><div class="card"><h2>Hits on the display</h2><div id="hits" class="mu">None.</div></div></section>
-<section id="t-map" hidden><div class="card"><div class="btns" style="margin:0"><select id="drive" style="flex:1"></select></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
+<section id="t-map" hidden><div class="card"><div class="btns" style="margin:0"><select id="drive" style="flex:1"></select><select id="mapstate" aria-label="Offline map state" style="flex:1" hidden></select></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
 <div id="map"></div><div class="card legend mu"><span class="dot" style="background:#3b82f6"></span>detector alert <span class="dot" style="background:#ff9a00"></span>Pi alert <span class="dot" style="background:#e5c07b;width:9px;height:9px"></span>Pi hint
 <span class="dot" style="background:#3ccf85"></span>police (your mark) <span class="dot" style="background:#9aa4b4"></span>not police <span class="sq" style="background:#1d4ed8"></span>police station <span class="sq" style="background:#a855f7"></span>plate reader
 <div style="margin-top:6px">Filled: matched (a detector alert with a Pi hit within 30 s / 500 m, or the other way round). Hollow: only one of them saw it.</div></div>
@@ -354,7 +397,7 @@ button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:cente
 <section id="t-settings" hidden><div class="card"><h2>Settings</h2><div id="set"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
 <div class="btns"><button class="pri" id="check">Check for updates</button></div><div id="upd"></div><pre id="job" hidden></pre></div>
-<div class="card"><h2>Offline map and places</h2><div id="mapst" class="mu"></div><div class="btns"><button id="mapb">Build the offline map</button></div>
+<div class="card"><h2>Offline map and places</h2><div id="mapst" class="mu"></div><div class="btns"><button id="mapb">Manage state data</button></div>
 <div class="mu">Downloads your state's part of the OpenStreetMap world map (Protomaps, a few hundred MB) and its police stations and plate readers onto the USB drive. Use home Wi-Fi for this one, not the hotspot.</div></div></section>
 <section id="t-wifi" hidden><div class="card"><h2>Saved Wi-Fi networks</h2><div id="nets" class="mu"></div></div>
 <div class="card"><h2>Add a network</h2><label>Name (SSID)</label><input id="wssid" autocomplete="off"><label>Password</label><input id="wpsk" type="password" autocomplete="off">
@@ -370,9 +413,60 @@ async function api(p,b){const r=await fetch(p,b===undefined?{}:{method:"POST",he
  if(r.status===401){location.reload();throw new Error("log in")}const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
  document.querySelectorAll("main section").forEach(s=>s.hidden=s.id!=="t-"+b.dataset.t);if(b.dataset.t==="settings")loadSet();if(b.dataset.t==="wifi")loadNets();
- if(b.dataset.t==="map")openMap();if(b.dataset.t==="learn")loadLearn();if(b.dataset.t==="acc")loadAcc();if(b.dataset.t==="update")loadMapSt()});
+ if(b.dataset.t==="setup")loadSetup(true);if(b.dataset.t==="health")loadHealth();if(b.dataset.t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(b.dataset.t==="learn")loadLearn();if(b.dataset.t==="acc")loadAcc();if(b.dataset.t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
+const nav=t=>document.querySelector('nav button[data-t="'+t+'"]').click();
 const HL={ok:["working","ok"],down:["not working","bad"],wait:["waiting",""],off:["not used",""]};
+function healthRows(items){return items.map(h=>row(h.name,HL[h.state][0]+(h.why?": "+h.why:""),HL[h.state][1])).join("")}
+function dataRows(q,buttons){
+ const inv=Object.fromEntries(q.inventory.map(x=>[x.state,x]));
+ const all=[...new Set([...q.setup.maps,...q.setup.channels,...q.inventory.map(x=>x.state)])];
+ function item(st,k,ok,label){const key=k+":"+st,t=q.setup.tasks[key]||{},chosen=(k==="channels"?q.setup.channels:q.setup.maps).includes(st);
+  if(!chosen&&!ok)return "";
+  const status=t.status==="running"&&q.job.running?"In progress":t.status==="failed"?"Failed: "+t.error:ok?"Ready":t.status==="pending"?"Interrupted / pending":"Pending";
+  return '<div class="tasktext">'+row(st+" "+label,status,status==="Ready"?"ok":t.status==="failed"?"bad":"")+
+  (buttons&&ok&&!q.job.running&&chosen?'<button data-refresh="'+key+'">Refresh '+esc(label)+'</button>':"")+'</div>';
+ }
+ return all.map(st=>{const x=inv[st]||{};return item(st,"map",x.map,"map"+(x.map?" ("+x.map_mb+" MB)":""))+item(st,"places",x.places,"locations")+item(st,"channels",x.channels,"FCC")}).join("")||"No states selected.";
+}
+let setupSnapshot=null;
+function selections(){return {maps:[...document.querySelectorAll('#statebody input[data-kind="maps"]:checked')].map(x=>x.value),channels:[...document.querySelectorAll('#statebody input[data-kind="channels"]:checked')].map(x=>x.value)}}
+function selectionSaved(q){const a=selections();return ["maps","channels"].every(k=>[...a[k]].sort().join(",")===[...q.setup[k]].sort().join(","))}
+async function loadSetup(initial=false){
+ try{const q=await api("/api/setup");setupSnapshot=q;
+  if(initial||!$("statebody").children.length){
+   $("statebody").innerHTML=Object.entries(q.states).sort((a,b)=>a[1].localeCompare(b[1])).map(([st,name])=>'<tr data-name="'+esc(st+" "+name).toLowerCase()+'"><td>'+esc(name+" ("+st+")")+(st===q.home?" · Home":"")+'</td>'+["maps","channels"].map(k=>'<td><input aria-label="'+esc(name+" "+k)+'" type="checkbox" data-kind="'+k+'" value="'+st+'"'+(q.setup[k].includes(st)?" checked":"")+'></td>').join("")+'</tr>').join("");
+   $("protect").checked=q.setup.protect||q.protected;
+   $("statebody").onchange=()=>{$("sfinish").disabled=true};
+  }
+  const check=q.setup.update_check||{};
+  $("setupready").textContent=q.setup.complete?"Setup complete. Review or retry any stage here.":q.protected?"SD protection enabled — verify readiness and finish.":"Complete the equipment and data checks before finishing.";
+  $("setupready").textContent+=" Software check: "+(check.pi_pending?"Pi update available":check.at?"Checked":"Not yet checked")+".";
+  $("maptasks").innerHTML=dataRows(q,true);$("maptasks").querySelectorAll("[data-refresh]").forEach(b=>b.onclick=()=>prepare([b.dataset.refresh]));
+  const p=q.job.progress;$("setupprogress").hidden=!q.job.running||!p;
+  if(p){$("progresstext").textContent=p.task+(p.percent==null?" — working":" — "+p.percent+"%");if(p.percent==null)$("progressbar").removeAttribute("value");else $("progressbar").value=p.percent}
+  $("setupjob").hidden=!q.job.lines.length;$("setupjob").textContent=q.job.lines.join("\n");
+  $("prepare").disabled=q.job.running;$("sfinish").disabled=q.job.running||!selectionSaved(q);
+  $("smsg").textContent=q.job.error||q.job.note||(!q.usb?"USB storage is not connected. Storage tasks will remain pending.":"USB storage detected.");
+  const h=await api("/api/status");$("setuphw").innerHTML=healthRows(h.health)+row("Home state",q.home||"Not selected");
+ }catch(e){$("smsg").textContent=e.message}
+}
+async function prepare(refresh=[]){if(!confirm("Build or retry the selected data? Large map and FCC downloads may take hours. Keep USB storage and home Wi-Fi connected."))return;
+ try{const b=selections();b.refresh=refresh;await api("/api/setup/prepare",b);await loadSetup()}catch(e){$("smsg").textContent=e.message}}
+$("prepare").onclick=()=>prepare();$("srefresh").onclick=()=>loadSetup();
+$("statesearch").oninput=()=>document.querySelectorAll("#statebody tr").forEach(r=>r.hidden=!r.dataset.name.includes($("statesearch").value.toLowerCase()));
+$("ssettings").onclick=()=>nav("settings");$("supdates").onclick=()=>{nav("update");$("check").click()};
+$("spair").onclick=async()=>{if(!confirm("Put the display in Pair phone mode before continuing."))return;try{$("spairmsg").textContent=(await api("/api/action",{do:"repair"})).message}catch(e){$("spairmsg").textContent=e.message}};
+$("sfinish").onclick=async()=>{try{$("finishmsg").textContent=(await api("/api/setup/finish",{protect:$("protect").checked})).message;await loadSetup()}catch(e){$("finishmsg").textContent=e.message}};
+async function networkTest(id){$(id).textContent="Checking external services…";try{$(id).innerHTML=(await api("/api/connectivity")).map(x=>row(x.name,x.detail,x.reachable?"ok":"bad")).join("")}catch(e){$(id).textContent=e.message}}
+$("snetwork").onclick=()=>networkTest("setupnet");$("hnet").onclick=()=>networkTest("hnetrows");
+async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
+ $("healthrows").innerHTML=healthRows(s.health)+row("Drive log",s.logging?"Working":"Not recording",s.logging?"ok":"")+row("SD protection",s.protected?"Enabled":"Disabled",s.protected?"ok":"warn")+row("Wi-Fi",s.net.ssid||"Not connected")+row("IP",s.net.ip||"Unavailable");
+ $("hwrows").innerHTML=row("Pi",h.model)+row("OS",h.os)+row("Kernel",h.kernel)+row("Pi software",s.version)+row("Uptime",h.uptime_s==null?"Unknown":Math.round(h.uptime_s/60)+" min")+row("CPU temperature",h.temperature_c==null?"Unavailable":h.temperature_c+" °C")+row("System load",h.load.map(n=>n.toFixed(2)).join(" / "))+row("Memory available",h.memory.MemAvailable+" / "+h.memory.MemTotal+" MB")+row("Power / throttling",h.power,h.power==="throttled=0x0"?"ok":"warn")+row("SD storage",h.system_disk.free_mb+" / "+h.system_disk.total_mb+" MB free")+row("USB storage",h.usb_disk.total_mb?h.usb_disk.free_mb+" / "+h.usb_disk.total_mb+" MB free":"Not connected")+row("Spotter",s.spotter.fw||"Not identified")+row("GPS",s.gps)+s.sdr.map(d=>row(d.name,d.bands.join(", "))).join("")+h.usb_devices.map(d=>row(d.id,d.model||"USB device")).join("");
+ $("hdata").innerHTML=dataRows(s.setup,false);
+ }catch(e){$("healthrows").textContent=e.message}}
+$("hrefresh").onclick=loadHealth;$("hprep").onclick=$("hsetup").onclick=()=>nav("setup");$("htools").onclick=()=>nav("tools");
+setInterval(()=>{if(!$("t-setup").hidden)loadSetup();else if(!$("t-health").hidden)loadHealth()},5000);
 async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("/api/drives");$("adrive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}">${esc(x.label)}</option>`).join("");$("adrive").onchange=loadAcc}catch(e){}}
  let a;try{a=await api("/api/accuracy?drive="+encodeURIComponent($("adrive").value||"all"))}catch(e){$("asum").textContent=e.message;return}
  const pc=(n,d)=>d?` (${Math.round(100*n/d)}%)`:"";
@@ -394,7 +488,7 @@ async function loadSet(){const s=await api("/api/settings");$("set").innerHTML=s
  let inp=f.choices?`<select id="${id}">${f.choices.map(c=>`<option${c===f.value?" selected":""}>${esc(c)}</option>`).join("")}</select>`:`<input id="${id}" value="${esc(f.value)}">`;
  return `<label>${esc(f.label)}</label>${inp}`}).join("");$("set").dataset.names=JSON.stringify(s.fields.map(f=>f.name))}
 $("save").onclick=async()=>{const b={};JSON.parse($("set").dataset.names||"[]").forEach(n=>b[n]=$("s_"+n.replace(".","_")).value);
- try{const r=await api("/api/settings",b);$("setmsg").textContent=r.message}catch(e){$("setmsg").textContent="Not saved: "+e.message}};
+ try{const r=await api("/api/settings",b);$("setmsg").textContent=r.message;setTimeout(()=>location.reload(),10000)}catch(e){$("setmsg").textContent="Not saved: "+e.message}};
 let polling=null;function showJob(j){$("job").hidden=!j.lines.length;$("job").textContent=j.lines.join("\n");
  if(j.result&&j.kind==="check"){const u=j.result;let h="";
   h+=row("Pi program",u.pi.have+(u.pi.update?" → "+u.pi.new+" ("+u.pi.files+" files)":" (current)"),u.pi.update?"":"ok");
@@ -409,14 +503,17 @@ async function run(p,b){$("check").disabled=true;try{await api(p,b||{})}catch(e)
 $("check").onclick=()=>run("/api/update/check");
 document.querySelectorAll("[data-m]").forEach(b=>b.onclick=async()=>{try{const r=await api("/api/mark",{police:b.dataset.m==="1"});$("mmsg").textContent=r.message}catch(e){$("mmsg").textContent=e.message}});
 async function loadMapSt(){try{const m=await api("/api/map");$("mapst").innerHTML=row("State",m.state||"(set it in Settings)")+row("Offline map",m.map?m.map_mb+" MB, "+m.map_date:"not built yet",m.map?"ok":"")
- +row("Places",m.places_n?m.places_n+" ("+m.places_date+")":"none yet",m.places_n?"ok":"")+row("USB drive",m.usb?"yes":"no (needed)",m.usb?"ok":"bad");$("mapb").disabled=!m.usb||!m.state}catch(e){}}
-$("mapb").onclick=()=>{if(confirm("Download the offline map (a few hundred MB)? Use home Wi-Fi."))run("/api/update/install",{parts:["map"]})};
+ +row("Places",m.places_n?m.places_n+" ("+m.places_date+")":"none yet",m.places_n?"ok":"")+row("USB drive",m.usb?"yes":"no (needed)",m.usb?"ok":"bad");$("mapb").disabled=false}catch(e){}}
+$("mapb").onclick=()=>nav("setup");
 let lmap=null,layer=null,places=null;
 function loadJs(src){return new Promise((ok,bad)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=bad;document.head.appendChild(s)})}
 async function openMap(){if(!window.L){const c=document.createElement("link");c.rel="stylesheet";c.href="/static/leaflet.css";document.head.appendChild(c);
   try{await loadJs("/static/leaflet.js")}catch(e){$("mapnote").textContent="The map library isn't installed on the Pi (run install.sh again).";return}}
- const m=await api("/api/map");
- if(!lmap){lmap=L.map("map",{zoomControl:true}).setView(m.center||[43.07,-89.4],m.map?9:7);
+ const chosen=$("mapstate").value;const m=await api("/api/map"+(chosen?"?state="+encodeURIComponent(chosen):""));
+ const selected=chosen||m.state;$("mapstate").hidden=!m.installed.length;
+ $("mapstate").innerHTML=[...new Set([selected,...m.installed].filter(Boolean))].map(st=>'<option value="'+esc(st)+'">'+esc(st)+'</option>').join("");
+ $("mapstate").value=selected;$("mapstate").onchange=()=>{if(lmap){lmap.remove();lmap=null}openMap().catch(e=>$("mapnote").textContent=e.message)};
+ if(!lmap){$("mapnote").textContent="";lmap=L.map("map",{zoomControl:true}).setView(m.center||[43.07,-89.4],m.map?9:7);
   if(m.map){try{if(!window.protomapsL)await loadJs("/static/protomaps-leaflet.js");protomapsL.leafletLayer({url:"/tiles/"+m.state+".pmtiles",flavor:"dark",lang:"en",
     attribution:'© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> contributors · <a href="https://protomaps.com">Protomaps</a>'}).addTo(lmap)}catch(e){}}
   else{L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(lmap);
@@ -424,7 +521,7 @@ async function openMap(){if(!window.L){const c=document.createElement("link");c.
   places=L.layerGroup().addTo(lmap);(m.places||[]).forEach(p=>L.marker([p.lat,p.lon],{icon:L.divIcon({className:"",html:`<div style="width:10px;height:10px;background:${p.k==="police"?"#1d4ed8":"#a855f7"}"></div>`})}).bindPopup(esc(p.name)).addTo(places));
   layer=L.layerGroup().addTo(lmap)}
  const d=await api("/api/drives");$("drive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}"${i===d.drives.length-1?" selected":""}>${esc(x.label)}</option>`).join("");
- $("drive").onchange=showDrive;showDrive()}
+ $("drive").onchange=()=>showDrive().catch(e=>$("mapnote").textContent=e.message);showDrive().catch(e=>$("mapnote").textContent=e.message)}
 const COL={det:"#3b82f6",combo:"#ff9a00",mark:"#3ccf85"};
 async function showDrive(){const v=$("drive").value;const c=await api("/api/compare?drive="+encodeURIComponent(v));
  $("csv").href="/api/export.csv?drive="+v;$("gpx").href="/api/export.gpx?drive="+v;
@@ -462,4 +559,5 @@ document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{if(["reboot
 $("logb").onclick=async()=>{const r=await api("/api/log");$("log").hidden=false;$("log").textContent=r.log;$("log").scrollTop=1e9};
 $("logc").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("log").textContent);
 $("out").onclick=async()=>{await api("/logout",{});location.reload()};
+api("/api/setup").then(q=>{if(!q.setup.complete)nav("setup")}).catch(()=>{});
 </script></body></html>"""

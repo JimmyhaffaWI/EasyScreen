@@ -9,7 +9,7 @@ Places: police stations (amenity=police) and mapped plate readers (surveillance:
 OpenStreetMap via the Overpass API, saved as places-<ST>.json. The Pi doesn't alert on hits first heard next to a
 police station (parked squads), and shows both on the map.
 """
-import datetime, json, logging, math, os, urllib.parse, urllib.request
+import datetime, json, logging, math, os, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 from pmtiles.tile import deserialize_directory, deserialize_header, find_tile, zxy_to_tileid
 from pmtiles.writer import Writer
@@ -20,6 +20,7 @@ log = logging.getLogger("maps")
 BUILDS = "https://build.protomaps.com/%s.pmtiles"
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 OVERPASS = "https://overpass-api.de/api/interpreter"
+OVERPASS_ENDPOINTS = (OVERPASS, "https://overpass.kumi.systems/api/interpreter")
 MAXZOOM = 14
 UA = {"User-Agent": "EasyScreen-PiBox/%s (+https://github.com/JimmyhaffaWI/EasyScreen)" % VERSION}
 STATE_NAMES = {
@@ -38,6 +39,12 @@ def _get(url, headers=None, timeout=60, method="GET"):
     h = dict(UA)
     h.update(headers or {})
     with urllib.request.urlopen(urllib.request.Request(url, headers=h, method=method), timeout=timeout) as r:
+        if "Range" in h:
+            # Never accidentally read the entire remote planet archive if Range was ignored.
+            if r.status != 206:
+                raise IOError("Map server did not honor the range request")
+            start, end = map(int, h["Range"].split("=")[1].split("-"))
+            return r.status, r.read(end - start + 2)
         return r.status, r.read()
 
 
@@ -45,9 +52,9 @@ def http_range(url):
     """fetch(offset, length) -> bytes, by HTTP range requests."""
     def fetch(offset, length):
         st, data = _get(url, {"Range": "bytes=%d-%d" % (offset, offset + length - 1)}, timeout=120)
-        if st != 206 and len(data) != length:
+        if st != 206 or len(data) != length:
             raise IOError("the map server doesn't do range requests (HTTP %d)" % st)
-        return data[:length] if st != 206 else data
+        return data
     return fetch
 
 
@@ -58,7 +65,7 @@ def latest_build(days=10, get=_get):
         url = BUILDS % (today - datetime.timedelta(days=d)).strftime("%Y%m%d")
         try:
             st, _ = get(url, {"Range": "bytes=0-126"}, timeout=30)
-            if st in (200, 206):
+            if st == 206:
                 return url
         except Exception:
             continue
@@ -126,12 +133,15 @@ def extract(fetch, bbox, out_path, maxzoom=MAXZOOM, progress=lambda done, total:
     total = len(entries)
     tmp = out_path + ".part"
     buf_start, buf = -1, b""
-    with open(tmp, "wb") as f:
-        wr = Writer(f)
+    with open(tmp, "wb") as f, tempfile.TemporaryFile(dir=os.path.dirname(os.path.abspath(out_path))) as tile_spool:
+        wr = Writer(f)  # pinned pmtiles 3.8.2 uses its own TemporaryFile, by default on /tmp (RAM with overlay)
+        wr.tile_f.close()
+        wr.tile_f = tile_spool                          # keep the large tile spool on the same USB disk
         for i, (tid, off, ln) in enumerate(entries):
             if not (buf_start <= off and off + ln <= buf_start + len(buf)):
                 end = off + ln                       # one request for this tile and the ones right after it
-                for _t, o2, l2 in entries[i + 1:]:
+                for j in range(i + 1, total):
+                    _t, o2, l2 = entries[j]
                     if o2 < off or o2 > end + gap or o2 + l2 - off > chunk:
                         break
                     end = max(end, o2 + l2)
@@ -154,19 +164,56 @@ def extract(fetch, bbox, out_path, maxzoom=MAXZOOM, progress=lambda done, total:
                  max_lon_e7=int(e * 1e7), max_lat_e7=int(n * 1e7), center_zoom=min(8, maxz),
                  center_lon_e7=int((w + e) / 2 * 1e7), center_lat_e7=int((s + n) / 2 * 1e7))
         wr.finalize(h, meta)
+        f.flush()
+        os.fsync(f.fileno())
+    if not valid_map(tmp):
+        raise IOError("map archive did not pass validation")
     os.replace(tmp, out_path)
     progress(total, total)
     return total
 
 
-def fetch_places(state, get=None):
+def valid_map(path):
+    """Check the archive header and declared data ranges, without loading the map into RAM."""
+    try:
+        with open(path, "rb") as f:
+            h = deserialize_header(f.read(127))
+            size = os.fstat(f.fileno()).st_size
+        return bool(h["root_length"] and h["tile_data_length"] and
+                    all(0 <= h[k + "_offset"] <= size and 0 <= h[k + "_length"] <= size - h[k + "_offset"]
+                        for k in ("root", "metadata", "leaf_directory", "tile_data")))
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return False
+    except Exception:  # malformed binary header (struct.error, invalid enums)
+        return False
+
+
+def fetch_places(state, get=None, say=lambda s: None, sleep=time.sleep):
     """Police stations and mapped plate readers in the state, from OpenStreetMap (Overpass API)."""
     get = get or _post
     q = ('[out:json][timeout:180];area["ISO3166-2"="US-%s"]->.a;'
          '(nwr["amenity"="police"](area.a);nwr["surveillance:type"="ALPR"](area.a););out center tags;' % state)
-    _st, data = get(OVERPASS, urllib.parse.urlencode({"data": q}).encode())
+    body = urllib.parse.urlencode({"data": q}).encode()
+    errors = []
+    for attempt in range(2):
+        for url in OVERPASS_ENDPOINTS:
+            try:
+                status, data = get(url, body)
+                result = json.loads(data)
+                if status != 200 or not isinstance(result.get("elements"), list) or result.get("remark"):
+                    raise IOError("incomplete or invalid Overpass response")
+                break
+            except (OSError, ValueError, AttributeError) as e:
+                errors.append("%s: %s" % (urllib.parse.urlparse(url).hostname, e))
+                say("Location service unavailable: " + errors[-1])
+        else:
+            if attempt == 0:
+                sleep(15)  # respect public service limits; one additional attempt, not an unbounded loop
+                continue
+            raise IOError("Location download failed. Retry locations only. " + "; ".join(errors[-2:]))
+        break
     out = []
-    for el in json.loads(data).get("elements", []):
+    for el in result["elements"]:
         lat = el.get("lat", el.get("center", {}).get("lat"))
         lon = el.get("lon", el.get("center", {}).get("lon"))
         if lat is None or lon is None:
