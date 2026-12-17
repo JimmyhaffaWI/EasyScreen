@@ -8,6 +8,8 @@ struct Sink {
   void dot(int x,int y,int r,unsigned){assert(x-r>=0&&x+r<320&&y-r>=0&&y+r<240);}
   void triangle(int x,int y,int a,int b,int c,int d,unsigned){assert(x>=0&&x<320&&y>=0&&y<240&&a>=0&&a<320&&b>=0&&b<240&&c>=0&&c<320&&d>=0&&d<240);}
   bool logo(int x,int y,int w,int h,int,int style){rect(x,y,w,h,0);return style!=strata::TEXT_ONLY;}
+  void textBg(int x,int y,int w,int h,const char* s,unsigned c,int size,unsigned){text(x,y,w,h,s,c,size);}
+  void rowText(int x,int y,int w,int h,const char* s,unsigned c,int size){text(x,y,w,h,s,c,size);}
   void text(int x,int y,int w,int h,const char* s,unsigned,int){rect(x,y,w,h,0);assert(s&&strlen(s)<64);}
 };
 int main(){
@@ -37,5 +39,11 @@ int main(){
   for(int p=0;p<strata::PANEL_COUNT;p++){d.panel=p;for(int b=0;b<strata::MAKE_COUNT;b++){d.brand=b;for(int style=0;style<strata::LOGO_STYLE_COUNT;style++){d.logo=style;for(int h=-1;h<8;h++){d.heading=h;strata::draw(s,d,strata::lime);}}}}
   strcpy(d.pi,"+PI ?"); strata::draw(s,d,strata::lime);
   d.pi[0]=0;strata::draw(s,d,strata::lime);
+  assert(strata::piMode(99)==strata::STANDARD&&strata::colorIndex(99)==0);
+  assert(strata::contrast(strata::lime)==strata::bg);
+  strata::Warning warn;strcpy(warn.title,"Ka 34.700 GHz");
+  for(char dir:std::string("FRSN"))for(int level=0;level<=8;level++){warn.dir=dir;warn.strength=level;strata::warning(s,d,warn,strata::lime);}
+  warn.lock="LOCK OUT";strcpy(warn.note,"MUTED");strata::warning(s,d,warn,strata::lime);
+  for(int r=0;r<6;r++)strata::menuRow(s,r,"Settings","Value",strata::lime);
   puts("Strata layout tests passed");
 }

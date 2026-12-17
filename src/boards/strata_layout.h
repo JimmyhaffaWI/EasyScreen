@@ -31,7 +31,7 @@ struct Data {
   bool speedValid=false, kmh=false, fresh=false, radar=false, phone=false, bt=false, gps=false, voltageValid=false;
   float voltage=0;
   char model[24]="";
-  char pi[12]=""; unsigned piColor=0x8FB6FF;
+  char pi[12]="", hint[22]=""; unsigned piColor=0x8FB6FF;
   char clock[20]="--:--", date[32]="CLOCK NOT SET";
 };
 inline void clockText(Data& d,time_t now,int z=0,bool twelve=false){
@@ -40,7 +40,16 @@ inline void clockText(Data& d,time_t now,int z=0,bool twelve=false){
  if(twelve&&d.clock[0]=='0')memmove(d.clock,d.clock+1,strlen(d.clock));
  strftime(d.date,sizeof d.date,"%a, %b %d %Z",&t);
 }
-static constexpr unsigned white=0xFFFFFF, grey=0x777F86, lime=0x40FF40, bg=0x000000;
+static constexpr unsigned white=0xFFFFFF, grey=0x777F86, lime=0xB3FF18, bg=0x000000;
+enum PiMode { STANDARD, DETAILED, MINIMAL };
+static const char* const piModes[]={"Standard","Detailed","Minimal"};
+static constexpr unsigned palette[]={lime,0x2A7FFF,0xFFB000,0x2FD35A,0xFF5FB4,0xA8A8A8,0xFF2A1E,0xFFFFFF,0xA35BFF,0x00D2E6};
+static const char* const colorNames[]={"Lime","Blue","Amber","Green","Pink","Gray","Red","White","Violet","Cyan"};
+enum { COLOR_COUNT=sizeof palette/sizeof palette[0] };
+inline int colorIndex(int n){return n>=0&&n<COLOR_COUNT?n:0;}
+inline int piMode(int n){return n>=0&&n<3?n:STANDARD;}
+inline unsigned contrast(unsigned c){return (((c>>16)&255)*299+((c>>8)&255)*587+(c&255)*114)>145000?bg:white;}
+
 inline const char* cardinal(int h) {
   static const char* const n[]={"N","NE","E","SE","S","SW","W","NW"};
   return h>=0&&h<8?n[h]:"--";
@@ -130,26 +139,78 @@ template<class D> void vehicle(D& g,const Data& d,int panelId){
   }
   if(showModel)g.text(12,172,296,24,d.model,white,0);
 }
-template<class D> void draw(D& g,const Data& d,unsigned acc) {
-  char key[128],v[24],n[24];
-  snprintf(key,sizeof key,"%d%d%d%d|%u",d.radar,d.phone,d.bt,d.fresh,acc);
+template<class D> void header(D& g,const Data& d,unsigned acc) {
+  char key[48]; snprintf(key,sizeof key,"%d%d%d%d|%u",d.radar,d.phone,d.bt,d.fresh,acc);
   if(g.changed(1,key)) {
     g.rect(0,0,320,32,bg);
     const char* names[]={"RADAR","PHONE","BT"};
     const bool active[]={d.radar&&d.fresh,d.phone,d.bt};
     const int xs[]={6,100,198};
-    for(int i=0;i<3;i++){g.text(xs[i],6,i==2?44:70,19,names[i],white,0);g.dot(xs[i]+(i==2?49:77),16,3,active[i]?lime:grey);}
+    for(int i=0;i<3;i++){g.text(xs[i],6,i==2?44:70,19,names[i],white,0);g.dot(xs[i]+(i==2?49:77),16,4,active[i]?acc:grey);}
     for(int i=0;i<3;i++)g.rect(286,9+i*6,24,2,white);
     g.rect(5,31,310,1,white);
   }
+}
+// Six readable full-width menu rows; the second and third pages preserve the existing utilities.
+template<class D> void menuRow(D& g,int i,const char* title,const char* value,unsigned acc){
+  const int y=33+i*34;
+  g.rect(0,y,320,34,bg);
+  g.rowText(12,y+1,186,31,title,white,1);
+  g.text(198,y+1,91,31,value,acc,0);
+  g.triangle(298,y+10,305,y+17,298,y+24,white);
+  g.rect(5,y+33,310,1,grey);
+}
+// Full-width alert layout from the approved mockup. Each region has its own dirty key.
+struct Warning {
+  char title[48]="", note[48]="";
+  char dir='N'; int strength=0;
+  unsigned color=lime; bool bar=true;
+  const char* mute="MUTE"; const char* lock="";
+};
+template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc){
+  header(g,d,acc);
+  char k[96];
+  snprintf(k,sizeof k,"%s|%u",w.title,w.color);
+  if(g.changed(4,k)){g.rect(4,39,312,36,w.color);g.textBg(8,39,304,36,w.title,contrast(w.color),1,w.color);}
+  snprintf(k,sizeof k,"%c|%u",w.dir,w.color);
+  if(g.changed(5,k)){
+    g.rect(0,79,320,81,bg);
+    const unsigned f=w.dir=='F'?w.color:grey, r=w.dir=='R'?w.color:grey, s=w.dir=='S'?w.color:grey;
+    g.triangle(20,117,55,82,90,117,f);g.rect(42,117,26,39,f);
+    g.triangle(111,119,133,99,133,139,s);g.rect(133,110,18,18,s);
+    g.triangle(209,119,187,99,187,139,s);g.rect(169,110,18,18,s);
+    g.rect(252,82,26,39,r);g.triangle(230,121,300,121,265,156,r);
+  }
+  snprintf(k,sizeof k,"%d|%d|%u",w.strength,w.bar,w.color);
+  if(g.changed(6,k)){
+    g.rect(0,160,320,23,bg);
+    if(w.bar)for(int i=0;i<16;i++)g.rect(10+i*19,163,16,18,i<w.strength*2?w.color:grey);
+  }
+  snprintf(k,sizeof k,"%s|%s|%u",w.note,d.pi,d.piColor);
+  if(g.changed(8,k)){
+    g.rect(0,183,320,18,bg);
+    if(w.note[0])g.text(4,183,d.pi[0]?208:312,18,w.note,white,0);
+    if(d.pi[0])g.text(w.note[0]?216:4,183,w.note[0]?100:312,18,d.pi,d.piColor,0);
+  }
+  snprintf(k,sizeof k,"%s|%s",w.mute,w.lock);
+  if(g.changed(7,k)){
+    g.rect(0,202,320,38,bg);g.rect(5,202,310,1,white);
+    if(w.lock[0]){g.rect(159,203,1,37,white);g.text(4,204,151,36,w.mute,white,1);g.text(165,204,151,36,w.lock,white,1);}
+    else g.text(4,204,312,36,w.mute,white,1);
+  }
+}
+template<class D> void draw(D& g,const Data& d,unsigned acc) {
+  char key[128],v[24],n[24];
+  header(g,d,acc);
   snprintf(v,sizeof v,d.voltageValid?"%.1f V":"-- V",d.voltage);
-  snprintf(key,sizeof key,"%s|%d|%d|%s|%u",v,d.heading,d.gps,d.pi,d.piColor);
+  snprintf(key,sizeof key,"%s|%d|%d|%s|%u|%s|%u",v,d.heading,d.gps,d.pi,d.piColor,d.hint,acc);
   if(g.changed(2,key)) {
     g.rect(0,206,320,34,bg);g.rect(5,206,310,1,white);
-    g.text(5,213,70,20,cardinal(d.heading),white,0);
-    g.text(80,213,d.pi[0]?84:160,20,v,white,0);
-    if(d.pi[0])g.text(166,213,76,20,d.pi,d.piColor,0);
-    g.dot(298,222,4,d.gps?lime:grey);
+    g.text(5,213,55,20,cardinal(d.heading),white,0);
+    g.text(60,213,d.hint[0]?60:d.pi[0]?104:180,20,v,white,0);
+    if(d.hint[0])g.text(121,213,120,20,d.hint,d.piColor,0);
+    if(d.pi[0]&&!d.hint[0])g.text(166,213,76,20,d.pi,d.piColor,0);
+    g.dot(298,222,4,d.gps?acc:grey);
     g.text(249,213,39,20,"GPS",white,0);
   }
   const int p=panel(d.panel);
