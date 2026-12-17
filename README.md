@@ -37,14 +37,14 @@ Eight themes, each with its own style. Here are examples of the home and radar a
 
 | Look | Home | Radar alert |
 | --- | --- | --- |
-| **Uniden (by Vortex Radar)** | <img src="docs/images/cyd-vortex-theme/idle.png" alt="Uniden (by Vortex Radar) home" width="240"> | <img src="docs/images/cyd-vortex-theme/ka-multi-alert.png" alt="Uniden (by Vortex Radar) alert" width="240"> |
-| **Classic** | <img src="docs/images/classic-theme/idle.png" alt="Classic home" width="240"> | <img src="docs/images/classic-theme/ka-multi-alert.png" alt="Classic alert" width="240"> |
-| **Scope** | <img src="docs/images/cyd-scope-theme/idle.png" alt="Scope home" width="240"> | <img src="docs/images/cyd-scope-theme/ka-multi-alert.png" alt="Scope alert" width="240"> |
-| **Redline** | <img src="docs/images/t4s3-redline-theme/landscape-01_idle.png" alt="Redline home" width="240"> | <img src="docs/images/t4s3-redline-theme/landscape-10_ka_multi.png" alt="Redline alert" width="240"> |
-| **Valentine One** | <img src="docs/images/t4s3-valentine-theme/landscape-01_idle.png" alt="Valentine One home" width="240"> | <img src="docs/images/t4s3-valentine-theme/landscape-10_ka_multi.png" alt="Valentine One alert" width="240"> |
-| **Horizon** | <img src="docs/images/cyd-horizon-theme/idle.png" alt="Horizon home" width="240"> | <img src="docs/images/cyd-horizon-theme/ka-multi-alert.png" alt="Horizon alert" width="240"> |
-| **Nexus** | <img src="docs/images/cyd-nexus-theme/idle.png" alt="Nexus home" width="240"> | <img src="docs/images/cyd-nexus-theme/alert.png" alt="Nexus alert" width="240"> |
-| **Strata** | <img src="docs/images/cyd-strata-theme/idle.png" alt="Strata home" width="240"> | <img src="docs/images/cyd-strata-theme/alert.png" alt="Strata alert" width="240"> |
+| **Uniden (by Vortex Radar)** | <img src="docs/images/cyd-vortex-theme/idle.png" alt="Uniden (by Vortex Radar) home" width="150"> | <img src="docs/images/cyd-vortex-theme/ka-multi-alert.png" alt="Uniden (by Vortex Radar) alert" width="150"> |
+| **Classic** | <img src="docs/images/classic-theme/idle.png" alt="Classic home" width="150"> | <img src="docs/images/classic-theme/ka-multi-alert.png" alt="Classic alert" width="150"> |
+| **Scope** | <img src="docs/images/cyd-scope-theme/idle.png" alt="Scope home" width="150"> | <img src="docs/images/cyd-scope-theme/ka-multi-alert.png" alt="Scope alert" width="150"> |
+| **Redline** | <img src="docs/images/t4s3-redline-theme/landscape-01_idle.png" alt="Redline home" width="150"> | <img src="docs/images/t4s3-redline-theme/landscape-10_ka_multi.png" alt="Redline alert" width="150"> |
+| **Valentine One** | <img src="docs/images/t4s3-valentine-theme/landscape-01_idle.png" alt="Valentine One home" width="150"> | <img src="docs/images/t4s3-valentine-theme/landscape-10_ka_multi.png" alt="Valentine One alert" width="150"> |
+| **Horizon** | <img src="docs/images/cyd-horizon-theme/idle.png" alt="Horizon home" width="150"> | <img src="docs/images/cyd-horizon-theme/ka-multi-alert.png" alt="Horizon alert" width="150"> |
+| **Nexus** | <img src="docs/images/cyd-nexus-theme/idle.png" alt="Nexus home" width="150"> | <img src="docs/images/cyd-nexus-theme/alert.png" alt="Nexus alert" width="150"> |
+| **Strata** | <img src="docs/images/cyd-strata-theme/idle.png" alt="Strata home" width="150"> | <img src="docs/images/cyd-strata-theme/alert.png" alt="Strata alert" width="150"> |
 
 [More theme previews](docs/THEMES.md)
 
