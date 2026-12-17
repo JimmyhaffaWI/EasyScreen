@@ -66,7 +66,8 @@ After the initial USB installation, use **Menu > Software Update** (or **Update*
 
 EasyScreen works independently. The Raspberry Pi box and ESP32 Spotter are designed to work together as an optional sensor system, with the Pi processing observations and sending results to EasyScreen.
 
-- **[Raspberry Pi box](pi/README.md):** Sensor hub with web setup, system health, SDR monitoring, offline maps and local drive logs.
+- **[Raspberry Pi box](pi/README.md):** Sensor hub with web setup, system health, offline maps and local drive logs.
+- **Radio scanning (RTL-SDR):** Monitors nearby police and public-safety radio transmission activity on local 700/800 MHz channels, plus FirstNet Band 14 activity. An optional second RTL-SDR adds VHF or UHF monitoring based on local channel availability. The Pi combines radio activity with Spotter observations and radar detector alerts to provide confidence-based notifications. Radio activity alone does not confirm a police vehicle, and the system does not decode radio conversations.
 - **[ESP32 Spotter](docs/SPOTTER.md):** Bluetooth and Wi-Fi signature sensor connected to the Pi over USB.
 
 ### Smart learning
