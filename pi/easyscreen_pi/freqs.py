@@ -35,7 +35,7 @@ def _dms(d, m, s, hemi):
         v = float(d or 0) + float(m or 0) / 60 + float(s or 0) / 3600
     except ValueError:
         return None
-    if not v:
+    if not v or not math.isfinite(v):
         return None
     return -v if hemi in ("S", "W") else v
 
@@ -82,7 +82,7 @@ def build(zip_path, out_dir, states=None, log=print):
                 continue
             v = (lat, lon, f[13].strip().title(), st)
             locs[(f[1], f[8])] = v
-            if lat is not None and f[1] not in first:
+            if lat is not None and lon is not None and f[1] not in first:
                 first[f[1]] = v
     out = {}                                        # state -> {(mhz, lat, lon): row}
     for f in _lines(z, "FR.DAT"):
@@ -92,13 +92,15 @@ def build(zip_path, out_dir, states=None, log=print):
             mhz = float(f[10])
         except ValueError:
             continue
+        if not math.isfinite(mhz) or mhz <= 0:
+            continue
         tx = mobile_tx(mhz, f[8])
         if tx is None:
             continue
         v = locs.get((f[1], f[6]))
-        if not v or v[0] is None:
+        if not v or v[0] is None or v[1] is None:
             v = first.get(f[1]) or v
-        if not v or v[0] is None:
+        if not v or v[0] is None or v[1] is None:
             continue
         lat, lon, county, st = v
         if states and st not in states:
