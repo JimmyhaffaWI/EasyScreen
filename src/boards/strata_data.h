@@ -15,6 +15,11 @@ template<class S> static strata::Data strataData(const View& v,const S& s,const 
     snprintf(d.hint,sizeof d.hint,"+PI %u %.10s",(unsigned)pv.hints,pv.hint);
   }
   d.piColor=pv.link==2?0xFF3B30:pv.down?0xFFB000:0x8FB6FF;
+  if(pv.link==1) {
+    char original[sizeof d.pi]; strlcpy(original,d.pi,sizeof original);
+    piManualStatus(d.pi,sizeof d.pi,d.piColor);
+    if(strcmp(original,d.pi))d.hint[0]=0;
+  }
   strata::clockText(d,time(nullptr),gStrataZone,gStrata12h);
   return d;
 }

@@ -284,7 +284,7 @@ static Hit hits[48];
 static int nHits = 0;
 static void hitClear() { nHits = 0; }
 static void hitAdd(int x, int y, int w, int h, uint8_t id, int arg = 0) { if (nHits < 48) hits[nHits++] = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, id, (int16_t)arg}; }
-enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, A_ITEM, A_OPT, A_PGUP, A_PGDN, A_PICK, A_WIFI, A_FORGET, A_KEY, A_UPDGO, A_NETS, A_RESCAN, A_OTHER, A_PIMUTE, A_PILOCK, A_STRATA };
+enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, A_ITEM, A_OPT, A_PGUP, A_PGDN, A_PICK, A_WIFI, A_FORGET, A_KEY, A_UPDGO, A_NETS, A_RESCAN, A_OTHER, A_PIMUTE, A_PILOCK, A_STRATA, A_PIMARK };
 // A look's own alert buttons, reused for a Pi box alert: their taps go to the Pi alert (spotter_link.h), not the detector
 static void piHitsRemap() {
   for (int i = 0; i < nHits; i++) {
@@ -1899,6 +1899,7 @@ static void calibrateAndRepaint() { calibrate(); drawn = (Page)255; needRepaint 
 static void act(const Hit& h) {
   switch (h.id) {
 #if CYD_STRATA
+    case A_PIMARK: piManualMark(gPv); break;
     case A_STRATA: gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);break;
 #endif
     case A_MENU:
