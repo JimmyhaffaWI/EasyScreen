@@ -183,15 +183,30 @@ static const bool gInStrip = false;
 #endif
 static void textBox(int x, int y, int w, int h, const char* s, uint16_t col, const Fnt* const* opts, int n, uint8_t datum = MC_DATUM, uint16_t bg = K_BLACK) {
 #ifndef NO_TEXT_SPRITE
+  // CYD Strata text boxes contain exactly two colours. A 1-bpp mask
+  // needs at most ~3.5 KB for even the clock, rather than 53 KB in RGB565.
+  // The panel expands the mask to the original foreground/background colours.
+#if CYD_STRATA && !CROWPANEL_STRATA
+  if (!gInStrip && s[0] && w > 0 && h > 0 && w <= 320 && h <= 240) {
+    gSpr.setColorDepth(1);
+    if (gSpr.createSprite(w, h)) {
+      gSpr.fillSprite(0);
+#else
   if (!gInStrip && s[0] && w * h <= 14000 && w > 0 && h > 0) {
     gSpr.setColorDepth(16);
     if (gSpr.createSprite(w, h)) {
       gSpr.fillSprite(bg);
+#endif
       char t[64]; strlcpy(t, s, sizeof t);
       const Fnt& f = pick(t, w - 2, opts, n, h);
       cut(t, f, w - 2);
       if (f.gf) gSpr.setFreeFont(f.gf); else { gSpr.setFreeFont(nullptr); gSpr.setTextFont(f.font); }
-      gSpr.setTextSize(f.sz); gSpr.setTextColor(col);
+      gSpr.setTextSize(f.sz);
+#if CYD_STRATA && !CROWPANEL_STRATA
+      gSpr.setTextColor(TFT_WHITE); // mask ink is always ON, even for black text
+#else
+      gSpr.setTextColor(col);
+#endif
       const bool left = datum == TL_DATUM || datum == ML_DATUM || datum == BL_DATUM, right = datum == TR_DATUM || datum == MR_DATUM || datum == BR_DATUM;
       const int px = left ? 1 : right ? w - 1 : w / 2;
       if (f.gf && (datum == ML_DATUM || datum == MC_DATUM || datum == MR_DATUM)) {
@@ -202,6 +217,9 @@ static void textBox(int x, int y, int w, int h, const char* s, uint16_t col, con
         gSpr.setTextDatum(datum);
         gSpr.drawString(t, px, datum == TL_DATUM || datum == TC_DATUM || datum == TR_DATUM ? 0 : h / 2);
       }
+#if CYD_STRATA && !CROWPANEL_STRATA
+      gSpr.setBitmapColor(col, bg);
+#endif
       gSpr.pushSprite(x, y); gSpr.deleteSprite();
       return;
     }
@@ -2020,7 +2038,15 @@ static void pollButton() {
 }
 
 // ------------------------------------------------------------------ public interface used by the core (docs/BOARDS.md)
-static void setBrightness(uint8_t duty) { ledcWrite(BL_CH, duty); }
+static void setBrightness(uint8_t duty) {
+#if CYD_STRATA && !CROWPANEL_STRATA
+  // Keep PWM duty unchanged unless the user actually changes brightness.
+  static int lastDuty = -1;
+  if (lastDuty == duty) return;
+  lastDuty = duty;
+#endif
+  ledcWrite(BL_CH, duty);
+}
 static void cfgExtra() { Serial.printf(" colsrc=%d frame=%d ibmatch=%d btns=%d", gColSrc, gFrameCol, gInfoMatch ? 1 : 0, gAlertBtns ? 1 : 0); }
 static void begin() {
   buildPickList();
@@ -2157,6 +2183,15 @@ static void loop(const View& v) {
     static bool lastPiScr = false;
     if (piAlert != lastPiScr) { lastPiScr = piAlert; newScreen = true; }                            // Pi box alert screen on / off
   } else lastMode = 255;
+#if CYD_STRATA && !CROWPANEL_STRATA
+  // Only throttle steady home telemetry, never touch, menus, alerts or transitions.
+  static strata::IdleRefresh idleRefresh;
+  const bool steadyIdle = page == PG_MAIN && !detAlert && !piAlert;
+  static int lastPanel = -1;
+  const bool panelChanged = lastPanel != gStrataPanel;
+  lastPanel = gStrataPanel;
+  if (!idleRefresh.allow(millis(), steadyIdle, newScreen || panelChanged || !ck[3][0])) return;
+#endif
   auto draw = [&]() {
 #if CROWPANEL_STRATA
     nativeStrataDrawn=(page==PG_MAIN&&!piAlert&&(stSimple(v,s)||!detAlert))||page==PG_MENU||page==PG_INFO||page==PG_STVEH||page==PG_STCLOCK||page==PG_BRAND||page==PG_COLORS||page==PG_LAYOUT;
