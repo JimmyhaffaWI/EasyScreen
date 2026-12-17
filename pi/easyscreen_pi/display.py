@@ -7,6 +7,7 @@ the bond in /var/lib/bluetooth. After that `easyscreen-pi run` (the service) rec
 import asyncio, logging, os, subprocess
 
 from . import protocol
+from .pairing import agent as pairing_agent
 
 log = logging.getLogger("display")
 
@@ -24,8 +25,8 @@ async def find(cfg, address=None, timeout=10.0):
 
 
 async def write_lines(client, lines):
-    mtu = getattr(client, "mtu_size", 23) or 23
-    chunk = max(20, min(180, mtu - 3))
+    # Safe for every BLE ATT connection, without reading Bleak's unnegotiated MTU property.
+    chunk = 20
     for line in lines:
         data = (line + "\n").encode()
         for i in range(0, len(data), chunk):            # the display joins pieces up to the newline
@@ -141,8 +142,6 @@ class DisplayLink:
         ok = await pair_with(self.cfg, dev, self.snapshot()[0], quiet=True)
         if ok:
             log.info("paired with display %s (%s)", dev.name, dev.address)
-            if self.cfg.auto_protect:
-                protect_sd()
         return ok
 
 
@@ -167,13 +166,14 @@ async def pair_with(cfg, dev, hello_line, quiet=False):
     from bleak import BleakClient
     say = (lambda *a: None) if quiet else print
     try:
-        async with BleakClient(dev, timeout=20) as c:
+        async with pairing_agent(dev.address), BleakClient(dev, timeout=20) as c:
             await c.pair()
             if not c.services.get_characteristic(protocol.CHAR_UUID):
                 say("This display has no Spotter service: flash EasyScreen 1.3.0 or later on it first.")
                 return False
             await write_lines(c, [hello_line])
     except Exception as e:
+        log.warning("pairing %s failed: %s", dev.address, e)
         say("Pairing failed: %s\nIs the display in pairing mode (Menu > Pair phone)? Then try again." % e)
         return False
     st = cfg.load_state()

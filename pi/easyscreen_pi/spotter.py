@@ -80,6 +80,7 @@ class SpotterReader:
 
     def _run(self):
         said_missing = False
+        last_open_error = None
         while not self.stop.is_set():
             if self.paused.is_set():
                 self.closed.set()
@@ -95,12 +96,14 @@ class SpotterReader:
             try:
                 ser = self._open(path)
             except Exception as e:
-                if not said_missing:
+                if str(e) != last_open_error:
+                    last_open_error = str(e)
                     log.warning("can't open %s: %s (retrying every 5 s)", path, e)
                     said_missing = True
                 time.sleep(5)
                 continue
             said_missing = False
+            last_open_error = None
             log.info("Spotter on %s", path)
             self.path = path
             with self.lock:
@@ -135,5 +138,6 @@ class SpotterReader:
                 ser.close()
             except Exception:
                 pass
+            self.path = None
             self.on_state(False)
             time.sleep(2)

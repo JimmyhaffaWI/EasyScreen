@@ -45,7 +45,7 @@ jobs:
       - name: Pi box tests
         run: |
           sudo apt-get install -y -qq python3-serial
-          python3 -m pip install --quiet --user --break-system-packages "pmtiles==3.8.2"
+          python3 -m pip install --quiet --user --break-system-packages "pmtiles==3.8.2" "dbus-fast"
           test/pi/run.sh
           bash -n pi/install.sh pi/guard.sh
       - name: Pi display snapshot regression
@@ -77,13 +77,13 @@ jobs:
         run: python -m pip install "platformio==6.2.0"
       - name: Build
         env:
-          EASYSCREEN_UPDATE_BRANCH: ${{ github.ref == 'refs/heads/merge-test' && 'merge-test' || 'main' }}
+          EASYSCREEN_UPDATE_BRANCH: ${{ (github.ref == 'refs/heads/merge-test' || github.ref == 'refs/heads/test-branch') && github.ref_name || 'main' }}
         run: pio run -e ${{ matrix.env }}
       - name: Release images (for the envs that make them)
         if: matrix.env != 'cyd_test'
         run: ls -l .pio/build/${{ matrix.env }}/${{ matrix.env }}-full-0x0.bin .pio/build/${{ matrix.env }}/${{ matrix.env }}-update.bin
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        if: github.ref == 'refs/heads/merge-test' && matrix.env != 'cyd_test'
+        if: (github.ref == 'refs/heads/merge-test' || github.ref == 'refs/heads/test-branch') && matrix.env != 'cyd_test'
         with:
           name: candidate-${{ matrix.env }}
           path: |
@@ -92,8 +92,8 @@ jobs:
           if-no-files-found: error
 
   candidate:
-    name: Package merge-test firmware and installer
-    if: github.event_name == 'push' && github.ref == 'refs/heads/merge-test'
+    name: Package test firmware and installer
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/merge-test' || github.ref == 'refs/heads/test-branch')
     needs: [host-tests, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -107,25 +107,25 @@ jobs:
           merge-multiple: true
       - name: Generate candidate distribution
         env:
-          EASYSCREEN_INSTALL_BRANCH: merge-test
+          EASYSCREEN_INSTALL_BRANCH: ${{ github.ref_name }}
         run: python3 tools/package_candidate.py images
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: EasyScreen-merge-test
+          name: EasyScreen-${{ github.ref_name }}
           path: |
             dist/*.html
             */dist/*.bin
             */dist/latest*.json
           if-no-files-found: error
-      - name: Publish tested candidate files to merge-test only
+      - name: Publish tested candidate files to the test branch only
         run: |
           set -euo pipefail
-          [ "$GITHUB_REF" = refs/heads/merge-test ]
-          git fetch origin merge-test
+          case "$GITHUB_REF" in refs/heads/merge-test|refs/heads/test-branch) ;; *) exit 1 ;; esac
+          git fetch origin "$GITHUB_REF_NAME"
           [ "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" ] || { echo "Candidate moved; newer run will publish"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A dist index.html */dist
           git diff --cached --quiet && exit 0
-          git commit -m "merge-test: refresh validated candidate installer and firmware"
-          git push origin HEAD:merge-test
+          git commit -m "$GITHUB_REF_NAME: refresh validated candidate installer and firmware"
+          git push origin "HEAD:$GITHUB_REF_NAME"

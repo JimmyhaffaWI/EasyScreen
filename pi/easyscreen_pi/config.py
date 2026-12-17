@@ -7,9 +7,9 @@ DEFAULTS = {
     "box": {
         "label": "",                 # shown on the display; empty: the Spotter's own name ("Spotter")
         "state": "/var/lib/easyscreen-pi/state.json",
-        # yes: right after the first pairing with the display, make the SD card read-only (overlay) and restart, so the
-        # car cutting power can't damage it. Set by the installer page's Pi setup; off for a hand install.
+        # Default choice in the first-run wizard. Never protect/reboot merely because a display was paired.
         "auto_protect": "no",
+        "usb_expected": "yes",      # no: storage features intentionally not configured
         # Where things that must survive the read-only SD card go (the ride-along list). auto: the boot partition
         # (/boot/firmware/easyscreen) when it's writable, else /var/lib/easyscreen-pi.
         "data_dir": "auto",
@@ -139,6 +139,7 @@ class Config:
         self.persist = None                  # set by the service: saves that survive the read-only SD card
         self.display_address = g("display", "address")
         self.auto_pair = g("display", "auto_pair").lower() in ("yes", "true", "1", "on")
+        self.usb_expected = g("box", "usb_expected").lower() in ("yes", "true", "1", "on")
         self.auto_protect = g("box", "auto_protect").lower() in ("yes", "true", "1", "on")
         self.name_suffix = g("display", "name_suffix")
         self.share_email = g("share", "email")

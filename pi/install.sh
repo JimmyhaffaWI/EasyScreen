@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the EasyScreen Pi box service on Raspberry Pi OS (Lite, 64-bit recommended; Pi 3 or later).
-#   git clone -b merge-test https://github.com/JimmyhaffaWI/EasyScreen.git
+#   git clone -b test-branch https://github.com/JimmyhaffaWI/EasyScreen.git
 #   sudo EasyScreen/pi/install.sh
 # Run it again to update (your /etc/easyscreen-pi.conf is kept).
 set -euo pipefail
@@ -55,8 +55,8 @@ PY
 rm -rf "$DEST/easyscreen_pi"
 cp -r "$HERE/easyscreen_pi" "$DEST/"
 install -m 755 "$HERE/guard.sh" "$DEST/guard.sh"                          # puts the old program back if an update fails
-if [ -d "$HERE/freqs" ]; then rm -rf "$DEST/freqs"; cp -r "$HERE/freqs" "$DEST/"; fi   # local channels (FCC)
 mkdir -p "$DEST/freqs"
+if [ -d "$HERE/freqs" ]; then cp -rn "$HERE/freqs/." "$DEST/freqs/"; fi  # preserve locally built channels
 [ -f "$HERE/community/learned.json" ] && cp "$HERE/community/learned.json" "$DEST/freqs/learned.json"   # community police-gear list
 cat > /usr/local/bin/easyscreen-pi <<EOF
 #!/bin/sh
@@ -73,13 +73,7 @@ if [ ! -f /etc/easyscreen-pi.conf ]; then
 fi
 mkdir -p /var/lib/easyscreen-pi
 
-# Local radio channels: pi/freqs comes from GitHub (rebuilt monthly). If the state in /etc/easyscreen-pi.conf has no
-# file yet, build it here from the FCC's database (several hundred MB download, a few minutes on a Pi 3; at home).
-ST=$(sed -n 's/^state *= *\([A-Za-z][A-Za-z]\) *$/\1/p' /etc/easyscreen-pi.conf | head -1 | tr a-z A-Z)
-if [ -n "$ST" ] && [ ! -f "$DEST/freqs/$ST.json.gz" ]; then
-  echo "== radio channels for $ST (from the FCC)"
-  /usr/local/bin/easyscreen-pi freqs download "$ST" || echo "   couldn't build them now; run later: sudo easyscreen-pi freqs download $ST"
-fi
+# The authenticated first-run web setup prepares selected maps and radio data.
 
 echo "== service"
 cp "$HERE/easyscreen-pi.service" /etc/systemd/system/
@@ -90,14 +84,9 @@ systemctl restart easyscreen-pi
 cat <<'EOF'
 
 Installed. Next:
-  1. Pair with the display (once). Display linked to the detector, then on it: Menu > Pair phone. Here:
-       sudo systemctl stop easyscreen-pi && sudo easyscreen-pi pair && sudo systemctl start easyscreen-pi
-  2. Check it:   journalctl -u easyscreen-pi -f      (Ctrl-C to stop watching)
-     Phone page:  http://easyscreen-pi.local  (set its password first if the installer page didn't:
-                  sudo easyscreen-pi web-password)
-     SDR levels: sudo systemctl stop easyscreen-pi && sudo easyscreen-pi sdr
-  3. Protect the SD card from the car cutting power (do this LAST, after pairing):
-       sudo raspi-config nonint do_overlayfs 0 && sudo reboot
-     Changes after that are forgotten at every restart. To change settings or pair again later:
-       sudo raspi-config nonint do_overlayfs 1 && sudo reboot
+  Open http://easyscreen-pi.local in a browser on the same network.
+  Log in with the installer password and open Setup. Choose optional equipment,
+  check updates, select states, prepare data, pair the display and finish setup.
+  If installed by hand without a password: sudo easyscreen-pi web-password
+  then sudo systemctl restart easyscreen-pi.
 EOF

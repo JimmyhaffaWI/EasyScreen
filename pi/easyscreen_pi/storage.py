@@ -4,7 +4,7 @@ Any USB stick works (FAT32, exFAT or ext4). The Pi uses the first USB disk parti
 nothing else has (FAT: with "flush", so writes reach the stick quickly when the car cuts power), and keeps its files in
 easyscreen/ on it. Without a stick there is NO drive log: the Map, Learn and the Police here / Not police marks need it
 (the phone page says so). The RAM folder (FALLBACK) only holds small working files, never the log."""
-import logging, os, re, subprocess
+import logging, os, re, subprocess, threading
 
 log = logging.getLogger("storage")
 MOUNT = "/mnt/easyscreen-usb"
@@ -36,11 +36,16 @@ class Storage:
     def __init__(self, run=None, partitions=_partitions, mounted=_mounted, mount_dir=MOUNT, fallback=FALLBACK):
         self.run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60))
         self.partitions, self.mounted, self.mount_dir, self.fallback = partitions, mounted, mount_dir, fallback
+        self.lock = threading.RLock()
         self.dev = None
         self.root = None                     # .../easyscreen on the stick, or None
 
     def find(self):
         """(Re)find the stick. Returns the folder to use (on the stick, or the RAM fallback)."""
+        with self.lock:
+            return self._find()
+
+    def _find(self):
         if self.root and os.path.isdir(self.root) and self.dev and self.mounted(self.dev):
             return self.root
         self.dev = self.root = None
@@ -71,7 +76,8 @@ class Storage:
         return self.fallback
 
     def usb(self):
-        return self.root is not None
+        with self.lock:
+            return bool(self.root and self.dev and self.mounted(self.dev) and os.path.isdir(self.root))
 
     def free_mb(self):
         try:

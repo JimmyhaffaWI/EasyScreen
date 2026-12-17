@@ -35,6 +35,30 @@ rule and stay with you all drive.
 - **Alerts never ride.** A squad car following you stays visible.
 - `sudo easyscreen-pi forget-rides` clears the list.
 
+## Guided web setup (Pi 0.3.6 test)
+
+After the installer finishes, log in at http://easyscreen-pi.local using the password set in the SD-card setup. The Setup
+tab appears on first login; existing installations can review the same checklist without resetting anything.
+
+1. Check software updates and test internet connectivity. Install available Pi updates explicitly; no firmware is flashed
+   without consent. The configured update branch is used (test-branch for testing).
+2. Check equipment and set the home state in Settings. Turn off intentionally absent Spotter, SDR or USB logging.
+3. Choose as many states as desired, independently for offline maps (including places) and FCC channels. Building maps
+   locally can take hours. Use home Wi-Fi, leave power and USB connected, and close the browser if desired.
+4. Prepare / resume selected. Each map and location stage is independent; a failed location download can be retried
+   without rebuilding a validated map. Both public Overpass endpoints are tried with bounded retries. FCC data uses one
+   source archive per batch, held temporarily on USB, and completed databases persist through the SD overlay.
+5. Pair the display from its Pair phone menu. Check the equipment checklist. When all selected data and required hardware
+   are ready, finish setup. If enabling SD protection, the Pi reboots; open Setup and verify again to mark it complete.
+
+Completed files are kept even when deselecting a state. In Map, select any installed state's offline map. With a GPS
+fix, the SDR uses existing indexed state data near the current location. The System Health tab shows hardware, storage,
+software, connected equipment, data readiness, connectivity tests and a diagnostic export without drive records,
+Wi-Fi credentials or device addresses. Internet tests measure endpoint reachability, not download success.
+
+This is a test candidate: real BlueZ pairing, hardware health, multi-state builds and the overlay reboot cycle must be
+checked on a Pi before release. Interrupted in-progress map extraction restarts that state; completed files remain.
+
 ## The map, your marks, and learning
 
 Everything the Pi decides goes into a drive log on the **USB flash drive** (FAT32, exFAT or ext4; any size, plug it
@@ -55,7 +79,7 @@ Pi still decides and alerts, but the Map, Learn tab and marks need the drive.
 - **The stats line** gives the same counts: detector alerts the Pi also saw, Pi alerts your detector also saw.
 - **Downloads:** CSV (spreadsheet) and GPX (Google Earth and other map apps).
 
-**Offline map.** Update tab › "Build the offline map", once, at home on Wi-Fi. It cuts your state out of Protomaps'
+**Offline map.** Setup tab › select one or more states and press "Prepare / resume selected", at home on Wi-Fi. It cuts each selected state out of Protomaps'
 OpenStreetMap world map (vector tiles, to zoom 14, a few hundred MB onto the USB drive), and saves the state's police
 stations and plate readers from OpenStreetMap. The phone draws it with Leaflet + protomaps-leaflet, served by the Pi, so
 the map works with no signal. Until it's built, the Map tab uses OpenStreetMap's online map through the phone.
@@ -116,6 +140,8 @@ The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it
 
 | Tab | What's there |
 |---|---|
+| Setup | First-run equipment checks, software check, state data preparation, and finalization |
+| System Health | Hardware, storage, equipment and software health, data inventory, connectivity tests, diagnostics export |
 | Status | Display link, Spotter, SDR(s), area, GPS, speed source, network, SD card protection, and the hits the display is showing |
 | Settings | Box name, state and counties, GPS, dongles, SDR gain and threshold, and test or stable updates. Saved through the read-only card, then the service restarts |
 | Update | **Check for updates** compares with GitHub; **Install** updates only when you tap it |
@@ -126,7 +152,7 @@ The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it
 - **Pi program:** every file is downloaded and checked against its GitHub hash.
 - **Safety:** the new version must load before it replaces the running one, and the old one is kept. If the new one
   fails to start 4 times in a row, or an update stopped halfway, `guard.sh` puts the old one back.
-- **Radio channels:** your state's file.
+- **Radio channels:** selected and already installed state files, preserving locally built data.
 - **Spotter firmware:** flashed over its USB cable with esptool, which erases it first, like the installer page.
 - **The read-only card:** stays protected. Each save unlocks its read-only lower layer (`/media/root-ro`) only for the
   moment of the write (`persist.py`).
@@ -151,8 +177,8 @@ plugged in (`gps = auto`), the Pi instead uses the channels within 40 km of wher
 
 **Commands:**
 - `sudo easyscreen-pi freqs` shows what your settings pick.
-- `sudo easyscreen-pi freqs download WI` builds a state's file on the Pi itself, at home on Wi-Fi. The first start does
-  this by itself when the file isn't there yet.
+- `sudo easyscreen-pi freqs download WI MN` builds multiple state files with one FCC source download, using USB storage.
+  Normally use the Setup tab instead.
 
 **Limits.** The Pi only hears a radio while someone is talking on it. Shared systems carry fire, EMS and public works
 too. That's why a radio alone is a hint and a radio plus police gear is an alert.
@@ -171,8 +197,8 @@ On the EasyScreen installer page, open the **Spotter + Pi box** tab:
    there yourself.
 4. **First start, at home:** plug in the Spotter, the SDR(s) and the GPS puck if you have one. The Pi joins your Wi-Fi
    and installs everything (15–25 min).
-5. **In the car:** open Menu › Pair phone on the display. The Pi pairs by itself. With "Protect the SD card" ticked, it
-   then turns on the read-only mode and restarts once.
+5. **On your home network:** open the Pi web page and follow Setup. Select data, check updates, pair the display,
+   and validate equipment. Enable SD protection at finalization, then verify after reboot.
 
 The install log is `/var/log/easyscreen-install.log`. To log in, use `ssh <user>@easyscreen-pi.local` with the user
 and password from the form.
@@ -185,11 +211,11 @@ and password from the form.
    ```
    sudo apt install -y git
    git clone https://github.com/JimmyhaffaWI/EasyScreen.git
-   # For the integration candidate, add -b merge-test to the clone command.
+   # For the integration candidate, add -b test-branch to the clone command.
    sudo EasyScreen/pi/install.sh
    ```
-3. Set `[area] state` and `counties` (and `[sdr] dongles = 2` if you have two) in `/etc/easyscreen-pi.conf`. Then run
-   `sudo easyscreen-pi freqs download <ST>` if `sudo easyscreen-pi freqs` finds no file.
+3. Set a web password with `sudo easyscreen-pi web-password`, restart the service, and follow the web Setup tab.
+   Manual channel preparation is also available with `sudo easyscreen-pi freqs download <ST>` (USB required).
 4. Pair. The service pairs by itself with a display in pairing mode (Menu › Pair phone). Or do it now:
    `sudo systemctl stop easyscreen-pi && sudo easyscreen-pi pair && sudo systemctl start easyscreen-pi`
 5. Check: `journalctl -u easyscreen-pi -f`. On the display, Menu › Diagnostics shows "Pi box (roof): N hits".
