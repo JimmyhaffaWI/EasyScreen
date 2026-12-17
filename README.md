@@ -42,14 +42,20 @@ Demo mode shows simulated alerts without a detector. For compatible phone apps s
 
 After the initial USB installation, use **Menu > Software Update** (or **Update**) to connect to Wi-Fi, check for updates and install the latest version. Your installed look is retained. The [setup guide](docs/SETUP.md) explains pairing and recovery; the CYD also supports a local Wi-Fi update upload.
 
-## Optional add-ons
+## Optional Pi + Spotter system
 
-EasyScreen works independently. Neither add-on is required for radar alerts, settings or updates.
+EasyScreen works independently. The Raspberry Pi box and ESP32 Spotter are designed to work together as an optional sensor system, with the Pi processing observations and sending results to EasyScreen.
 
-- **[Raspberry Pi box](pi/README.md):** Optional sensor hub with a web setup wizard, system health, offline maps, local drive logs and radar-triggered signature learning. Privacy-filtered learning reports can be exported for review.
-- **[ESP32 Spotter](docs/SPOTTER.md):** Optional Bluetooth/Wi-Fi signature sensor.
+- **[Raspberry Pi box](pi/README.md):** Sensor hub with web setup, system health, SDR monitoring, offline maps and local drive logs.
+- **[ESP32 Spotter](docs/SPOTTER.md):** Bluetooth and Wi-Fi signature sensor connected to the Pi over USB.
 
-Pi observations are indications, not proof of police presence. Strata offers Standard, Detailed and Minimal Pi display modes; detector alerts retain priority.
+### Smart learning
+
+EasyScreen shares radar detector alerts with the Pi. Strong Ka, laser and selected K-band alerts (24.125 and 24.150 GHz, within ±5 MHz) trigger automatic recording of nearby sensor observations before, during and after the encounter.
+
+The Pi builds a local database of recurring signatures and compares them with normal driving observations to help identify useful patterns. Radar alerts alone do not prove police presence. Users can review candidates and export privacy-filtered learning reports without sharing routes, GPS locations or personal device identifiers.
+
+Strata offers Standard, Detailed and Minimal Pi display modes. Radar detector alerts always retain priority, and learning runs on the Pi rather than the display.
 
 ## Documentation
 
