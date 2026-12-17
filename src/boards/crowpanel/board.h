@@ -8,14 +8,21 @@
 // v1 bring-up: the shared CYD screens (cyd_ui.h) are drawn at 320x240 in the top-left of the 480x320 panel, to prove the
 // display, touch and BLE come up. A full 480x320 layout pass is the next step (needs the hardware in hand). UNTESTED.
 #pragma once
-#if defined(CYD_HORIZON) && CYD_HORIZON
+#if defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
+#define BOARD_NAME "crowpanel_strata"
+#elif defined(CYD_HORIZON) && CYD_HORIZON
 #define BOARD_NAME "crowpanel_horizon"          // the Horizon look: its own Wi-Fi update folder (crowpanel_horizon/dist/)
 #else
 #define BOARD_NAME "crowpanel"                  // env prefix and Wi-Fi update folder (crowpanel/dist/)
 #endif
 #define BOARD_TITLE "CrowPanel Advance 3.5\" (ESP32-S3, ILI9488 480x320)"
-#define BOARD_SCREEN_W 320                      // the UI canvas for now (drawn top-left on the larger panel)
+#if defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
+#define BOARD_SCREEN_W 480
+#define BOARD_SCREEN_H 320
+#else
+#define BOARD_SCREEN_W 320                      // legacy UI canvas
 #define BOARD_SCREEN_H 240
+#endif
 #define BOARD_PANEL_W 480                       // the physical panel (landscape)
 #define BOARD_PANEL_H 320
 #define BOARD_PSRAM 1                           // 8 MB octal PSRAM: the full-frame compose buffer fits (unlike the CYD)

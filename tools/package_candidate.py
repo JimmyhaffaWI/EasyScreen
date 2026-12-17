@@ -18,7 +18,7 @@ def collect(board, dest, manifest="latest.json"):
             shutil.copyfile(images/name, dest/name)
     subprocess.run([sys.executable, "tools/make_manifest.py", board, str(dest), manifest], check=True)
 
-for board in ("t4s3", "cyd", "cyd_classic", "cyd_vortex", "cyd_valentine", "cyd_redline", "cyd_scope", "cyd_horizon", "cyd_nexus", "cyd_strata", "crowpanel", "crowpanel_horizon"):
+for board in ("t4s3", "cyd", "cyd_classic", "cyd_vortex", "cyd_valentine", "cyd_redline", "cyd_scope", "cyd_horizon", "cyd_nexus", "cyd_strata", "crowpanel", "crowpanel_horizon", "crowpanel_strata"):
     collect(board, board+"/dist")
 for theme in ("classic", "scope", "redline", "valentine", "horizon", "nexus", "strata"):
     collect("t4s3_"+theme, "t4s3/dist", "latest-"+theme+".json")

@@ -10,6 +10,12 @@
 #include "net_update.h"
 #include "FreeSansBold32pt7b.h"     // big band label (tools/make_gfxfont.py)
 
+#ifndef CROWPANEL_STRATA
+#define CROWPANEL_STRATA 0
+#endif
+#if CROWPANEL_STRATA
+#include "../crowpanel/strata_geometry.h"
+#endif
 #ifndef CYD_STRATA
 #define CYD_STRATA 0
 #endif
@@ -107,6 +113,9 @@ static Page page = PG_MAIN;
 static Page drawn = (Page)255;
 static bool needRepaint = true;
 static int drawnRot = -1;
+#if CROWPANEL_STRATA
+static bool nativeStrataDrawn=false;
+#endif
 
 // ------------------------------------------------------------------ colours and fonts
 static inline uint16_t u565(uint32_t rgb) { return RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
@@ -273,9 +282,9 @@ static int rotFor(Page p) { return p == PG_MAIN ? layoutRotation() : menuRotatio
 // the touch controller reports the normal orientation; map it to the coordinates the current picture was drawn in
 static void toDrawn(int rot, int& x, int& y) {
   if (rot == TFT_ROT) return;
-  if (rot == FLIP_ROT) { x = 319 - x; y = 239 - y; }
-  else if (rot == HUD_MIRROR_ROT) { x = 319 - x; }
-  else if (rot == HUD_FLIP_ROT) { y = 239 - y; }
+  if (rot == FLIP_ROT) { x = BOARD_SCREEN_W-1-x; y = BOARD_SCREEN_H-1-y; }
+  else if (rot == HUD_MIRROR_ROT) { x = BOARD_SCREEN_W-1-x; }
+  else if (rot == HUD_FLIP_ROT) { y = BOARD_SCREEN_H-1-y; }
 }
 
 // ------------------------------------------------------------------ buttons (hit areas of the screen currently drawn)
@@ -1011,6 +1020,17 @@ struct Tile { const char* title; char value[28]; };
 static const int TILE_W = 102, TILE_H = 44, TILE_GX = 4, TILE_GY = 8, TILE_Y0 = 32;
 static void tileAt(int i, int cols, int& x, int& y) { x = 4 + (i % cols) * (TILE_W + TILE_GX); y = TILE_Y0 + (i / cols) * (TILE_H + TILE_GY); }
 static void drawTile(int x, int y, int w, int h, const char* title, const char* value, uint16_t acc, bool sel = false, bool enabled = true, uint16_t valCol = 0) {
+#if CROWPANEL_STRATA
+  if(nativeStrataDrawn){
+    w=crowstrata::x(x+w)-crowstrata::x(x);h=crowstrata::y(y+h)-crowstrata::y(y);x=crowstrata::x(x);y=crowstrata::y(y);
+    const bool two=value&&value[0];const uint16_t frame=enabled?acc:RGB(60,60,60);
+    tile(x,y,w,h,frame,sel);
+    const uint16_t bg=sel?dim565(frame,35):K_TILE;
+    textBox(x+8,y+4,w-16,two?h/2-4:h-8,title,enabled?K_WHITE:K_GREY,L_MID,3,MC_DATUM,bg);
+    if(two)textBox(x+8,y+h/2,w-16,h/2-4,value,enabled?(valCol?valCol:acc):K_GREY,L_SM,3,MC_DATUM,bg);
+    return;
+  }
+#endif
   tile(x, y, w, h, enabled ? acc : RGB(60, 60, 60), sel);
   char t[32]; strlcpy(t, title, sizeof t);
   const Fnt& f = pick(t, w - 8, L_TINY, 3); cut(t, f, w - 8);
@@ -1022,7 +1042,11 @@ static void drawTile(int x, int y, int w, int h, const char* title, const char* 
     drawT(v, x + w / 2, y + h / 2 + 10, MC_DATUM, enabled ? (valCol ? valCol : acc) : RGB(110, 110, 110), vf);
   }
 }
-static void pageTitle(const char* t, uint16_t acc) { tft.fillRect(0, 0, 320, 28, K_BLACK); drawT(t, 8, 14, ML_DATUM, acc, FB12); }
+static void pageTitle(const char* t, uint16_t acc) {
+#if CROWPANEL_STRATA
+  if(nativeStrataDrawn){textBox(8,0,464,38,t,acc,L_BIG,4,ML_DATUM,K_BLACK);return;}
+#endif
+  tft.fillRect(0, 0, 320, 28, K_BLACK); drawT(t, 8, 14, ML_DATUM, acc, FB12); }
 
 // Display gamma: the ILI9341's own curve 3 (2.5, command 0x26) instead of the default 2.2. Deeper blacks and stronger colours on
 // this washed-out panel (chosen by trying 2.2 / 2.5 / 1.8 on a real CYD).
@@ -1108,14 +1132,14 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
       for(int r=0;r<6;r++)hitAdd(0,33+r*34,320,34,A_ITEM,
         stMenuPage==0?(r==0?I_INFO:r==1?21:r==2?22:r==3?I_COLORS:r==4?I_BRIGHT:20):
         stMenuPage==1?(r==0?I_LINK:r==1?I_PAIR:r==2?I_FORGET:r==3?I_DET:r==4?I_DIAG:20):
-        (r==0?I_LAYOUT:r==1?I_BTNS:r==2?23:r==3?I_UPDATE:r==4?I_CALIB:gPv.link?25:24));
+        (r==0?I_LAYOUT:r==1?I_BTNS:r==2?23:r==3?I_UPDATE:r==4?(BOARD_TOUCH_CAL?I_CALIB:24):gPv.link?25:24));
       hitAdd(272,0,48,32,A_EXIT);
     }
     strata::Data st;st.radar=v.connected;st.fresh=v.connected&&v.mode!=M_NODATA;st.phone=gPhone>0||::gShot;st.bt=v.linkOn;
     strata::header(g,st,accentRGB(d));
     const char* labels[3][6]={{"Home panel","Vehicle brand","Model name","Accent color","Brightness","Connections / More"},
       {"Radar Link","Pair phone","Forget phones","Detector","Diagnostics","More settings"},
-      {"Screen layout","Alert buttons","Clock settings","Software update","Calibrate touch",gPv.link?"Pi display":"Back"}};
+      {"Screen layout","Alert buttons","Clock settings","Software update",BOARD_TOUCH_CAL?"Calibrate touch":"Back",gPv.link?"Pi display":"Back"}};
     const char* values[3][6]={{val[I_INFO],strata::brands[gStrataBrand],gStrataModel,strata::colorNames[gStAccent],val[I_BRIGHT],""},
       {val[I_LINK],val[I_PAIR],val[I_FORGET],val[I_DET],val[I_DIAG],""},
       {val[I_LAYOUT],val[I_BTNS],"",val[I_UPDATE],"",gPv.link?strata::piModes[gStPiMode]:""}};
@@ -1211,8 +1235,13 @@ static void strataClockScreen(const r8::DetSettings& d){
  drawTile(4,130,154,40,"Wi-Fi setup","",a);hitAdd(4,130,154,40,A_OPT,34);
  drawTile(162,130,154,40,"BACK","",a);hitAdd(162,130,154,40,A_BACK);
  char line[90];strlcpy(line,gStrataClockMsg[0]?gStrataClockMsg:"Choose your local zone; DST is automatic.",sizeof line);
+#if CROWPANEL_STRATA
+ textBox(6,233,468,38,line,K_GREY,L_SM,3,MC_DATUM,K_BLACK);
+ textBox(6,273,468,38,"Set/sync after full power loss.",K_GREY,L_SM,3,MC_DATUM,K_BLACK);
+#else
  textBox(4,175,312,28,line,K_GREY,L_TINY,3,MC_DATUM,K_BLACK);
  textBox(4,205,312,28,"Set/sync after full power loss.",K_GREY,L_TINY,3,MC_DATUM,K_BLACK);
+#endif
 }
 #endif
 static void infoPick(int i) {
@@ -1964,11 +1993,17 @@ static void pollTouch(const View& v) {
   if (!down) { if (now - lastSeen > 60) wasDown = false; return; }
   // first touch on a freshly flashed board (no saved calibration): go straight into calibration. Offered once per power-up,
   // so cancelling with BOOT does not trap the user in it.
+  #if BOARD_TOUCH_CAL
   { static bool autoCalTried = false;
     if (!xt::calValid() && !autoCalTried && !wasDown) { autoCalTried = true; calibrateAndRepaint(); wasDown = true; lastAct = millis(); lastSeen = lastAct; return; } }
+  #endif
   if (wasDown || now - lastAct < (page == PG_KEYS ? 110u : 250u)) return;
   wasDown = true; lastAct = now;
   toDrawn(drawnRot, x, y);
+#if CROWPANEL_STRATA
+  if(nativeStrataDrawn){x=crowstrata::logicalX(x);y=crowstrata::logicalY(y);}
+  else if(x>=320||y>=240)return;
+#endif
 #if DEMO_MODE
   if (page == PG_MAIN && (v.mode == M_ALERT || v.mode == M_CAM) && !v1Look() && x >= 268 && y < 32) { page = PG_MENU; resetKeys(); return; }   // demo alerts never end: menu button
 #endif
@@ -2123,6 +2158,9 @@ static void loop(const View& v) {
     if (piAlert != lastPiScr) { lastPiScr = piAlert; newScreen = true; }                            // Pi box alert screen on / off
   } else lastMode = 255;
   auto draw = [&]() {
+#if CROWPANEL_STRATA
+    nativeStrataDrawn=(page==PG_MAIN&&!piAlert&&(stSimple(v,s)||!detAlert))||page==PG_MENU||page==PG_INFO||page==PG_STVEH||page==PG_STCLOCK||page==PG_BRAND||page==PG_COLORS||page==PG_LAYOUT;
+#endif
     if (page == PG_MAIN) {
       const bool look = v1Look() && v.mode != M_CAM;
 #if CYD_VALENTINE
