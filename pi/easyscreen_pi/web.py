@@ -482,6 +482,12 @@ async function networkTest(id){$(id).textContent="Checking external services…"
 $("snetwork").onclick=()=>networkTest("setupnet");$("hnet").onclick=()=>networkTest("hnetrows");
 async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
  $("healthrows").innerHTML=healthRows(s.health)+row("Drive log",s.logging?"Working":"Not recording",s.logging?"ok":"")+row("SD protection",s.protected?"Enabled":"Disabled",s.protected?"ok":"warn")+row("Wi-Fi",s.net.ssid||"Not connected")+row("IP",s.net.ip||"Unavailable");
+ const sp=s.spotter;
+ if(sp.recovery_attempts!==undefined) $("healthrows").innerHTML+=row("Spotter recovery attempts",sp.recovery_attempts,sp.recovery_attempts?"warn":"")+row("Last valid Spotter message",sp.last_valid_s==null?"None yet":sp.last_valid_s+" s ago");
+ for(const d of s.sdr){if(d.restarts!==undefined){const secs=v=>v==null?"—":v+" s";
+   $("healthrows").innerHTML+=row(d.name+" last sweep",secs(d.last_sweep_s))
+     +row(d.name+" sweep interval (last / avg / max)",[d.interval_s,d.avg_interval_s,d.max_interval_s].map(secs).join(" / "))
+     +row(d.name+" recovery attempts",d.restarts,d.restarts?"warn":"")+row(d.name+" last issue",d.last_error||"None");}}
  const b=s.display;
  if(b.attempts!==undefined) $("healthrows").innerHTML+=row("BLE attempts / successful",b.attempts+" / "+b.connections)+row("BLE disconnects (since service start)",b.disconnects,b.disconnects?"warn":"")+row("Current link age",b.connected_s==null?"Not linked":b.connected_s+" s")+row("Previous link duration",b.last_duration_s==null?"—":b.last_duration_s+" s")+row("Last Bluetooth issue",b.last_error||"None");
  $("hwrows").innerHTML=row("Pi",h.model)+row("OS",h.os)+row("Kernel",h.kernel)+row("Pi software",s.version)+row("Uptime",h.uptime_s==null?"Unknown":Math.round(h.uptime_s/60)+" min")+row("CPU temperature",h.temperature_c==null?"Unavailable":h.temperature_c+" °C")+row("System load",h.load.map(n=>n.toFixed(2)).join(" / "))+row("Memory available",h.memory.MemAvailable+" / "+h.memory.MemTotal+" MB")+row("Power / throttling",h.power,h.power==="throttled=0x0"?"ok":"warn")+row("SD storage",h.system_disk.free_mb+" / "+h.system_disk.total_mb+" MB free")+row("USB storage",h.usb_disk.total_mb?h.usb_disk.free_mb+" / "+h.usb_disk.total_mb+" MB free":"Not connected")+row("Spotter",s.spotter.fw||"Not identified")+row("GPS",s.gps)+s.sdr.map(d=>row(d.name,d.bands.join(", "))).join("")+h.usb_devices.map(d=>row(d.id,d.model||"USB device")).join("");
