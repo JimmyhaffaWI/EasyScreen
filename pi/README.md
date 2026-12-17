@@ -296,13 +296,16 @@ and password from the form.
 
 ### Updating from an older Pi version with SD protection enabled
 
-Pi 0.3.8 stages its program on the underlying SD filesystem, verifies downloaded
+Pi 0.3.10 detects SD protection from the mounted root filesystem, not just the boot
+command line, and uses the same detection in the startup rollback guard. It
+stages its program on the underlying SD filesystem, verifies downloaded
 files before swapping, retains the previous program for rollback, and reboots
 when SD protection is enabled. This avoids the OverlayFS directory rename
 `Invalid cross-device link` failure. Maps, settings and USB drive logs are not
 part of the program swap.
 
-If you are still running an older updater that encounters that error, use the
+If your existing 0.3.8/0.3.9 updater encounters that error, the fixed updater
+cannot install itself through the broken rename path. For this one-time upgrade, use the
 phone page's Tools > Unprotect the SD card (or `sudo raspi-config nonint do_overlayfs 1`
 over SSH, followed by `sudo reboot`). After the reboot, install the validated
 Pi program update from Update, verify the new version and connected equipment,

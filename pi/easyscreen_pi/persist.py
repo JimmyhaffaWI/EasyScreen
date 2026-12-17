@@ -13,9 +13,28 @@ log = logging.getLogger("persist")
 LOWER = "/media/root-ro"
 
 
-def overlay_on(cmdline="/proc/cmdline"):
+def _mount_type(path, mountinfo="/proc/self/mountinfo"):
+    """Read the actual mount table, independent of how the bootloader enabled overlayfs."""
     try:
-        return "boot=overlay" in open(cmdline).read()
+        with open(mountinfo) as f:
+            for line in f:
+                before, sep, after = line.partition(" - ")
+                fields, fs = before.split(), after.split()
+                if sep and len(fields) >= 5 and fs and fields[4] == path:
+                    return fs[0]
+    except OSError:
+        pass
+    return None
+
+
+def overlay_on(cmdline="/proc/cmdline", mountinfo="/proc/self/mountinfo"):
+    root = _mount_type("/", mountinfo)
+    if root is not None:
+        return root in ("overlay", "overlayfs")
+    # Compatibility fallback when proc mount information is unavailable.
+    try:
+        with open(cmdline) as f:
+            return "boot=overlay" in f.read().split()
     except OSError:
         return False
 
@@ -60,6 +79,8 @@ class Persist:
 
     @staticmethod
     def _remount_real(lower, rw):
+        if _mount_type(lower) in (None, "overlay", "overlayfs"):
+            raise IOError("SD protection is active but the real SD mount is missing or unsafe: " + lower)
         subprocess.run(["mount", "-o", "remount,%s" % ("rw" if rw else "ro"), lower], check=True, timeout=30)
 
     @contextlib.contextmanager
@@ -74,8 +95,9 @@ class Persist:
             os.sync()
             try:
                 self._remount(self.lower, False)
-            except Exception as e:                              # it's ro again at the next restart anyway
-                log.warning("couldn't make the SD card read-only again: %s", e)
+            except Exception as e:
+                log.error("couldn't make the SD card read-only again: %s", e)
+                raise IOError("SD card read-only remount failed; safely reboot the Pi before driving") from e
 
     @staticmethod
     def _write(path, data, mode):

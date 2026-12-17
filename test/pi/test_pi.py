@@ -433,7 +433,10 @@ class AuditFixes(unittest.TestCase):
         import subprocess
         d = tempfile.mkdtemp(); starts = os.path.join(d, "starts")
         os.makedirs(os.path.join(d, "easyscreen_pi.prev")); open(os.path.join(d, "easyscreen_pi.prev", "v"), "w").write("old")
-        env = dict(os.environ, ES_DIR=d, ES_STARTS=starts)
+        mountinfo = os.path.join(d, "mountinfo")
+        with open(mountinfo, "w") as f:
+            f.write("30 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n")
+        env = dict(os.environ, ES_DIR=d, ES_STARTS=starts, ES_MOUNTINFO=mountinfo)
         subprocess.run(["sh", os.path.join(ROOT, "pi", "guard.sh")], env=env, check=True, capture_output=True)
         self.assertEqual(open(os.path.join(d, "easyscreen_pi", "v")).read(), "old")   # first start, no marker needed
 
@@ -873,6 +876,43 @@ class GpsTest(unittest.TestCase):
 class PersistTest(unittest.TestCase):
     """Writes land in the running system and, with the overlay on, in the read-only lower layer too."""
 
+    def test_overlay_detects_actual_mount_without_boot_flag(self):
+        from easyscreen_pi.persist import overlay_on, Persist
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as root:
+            cmdline, mounts = root + "/cmdline", root + "/mountinfo"
+            with open(cmdline, "w") as f:
+                f.write("root=/dev/mmcblk0p2")
+            with open(mounts, "w") as f:
+                f.write("30 1 0:28 / / rw - overlay overlay rw\n")
+            self.assertTrue(overlay_on(cmdline, mounts))
+            self.assertFalse(overlay_on(cmdline, root + "/missing"))
+            with open(cmdline, "w") as f:
+                f.write("boot=overlay")
+            with open(mounts, "w") as f:
+                f.write("30 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n")
+            self.assertFalse(overlay_on(cmdline, mounts))
+            self.assertTrue(overlay_on(cmdline, root + "/missing"))
+            # A missing real lower mount must never be remounted by guesswork.
+            with patch("easyscreen_pi.persist._mount_type", return_value=None), patch("subprocess.run") as run:
+                self.assertRaisesRegex(IOError, "real SD mount", Persist._remount_real, "/media/root-ro", True)
+                run.assert_not_called()
+
+    def test_readonly_remount_failure_is_reported(self):
+        from easyscreen_pi.persist import Persist
+        from unittest.mock import patch
+        calls = []
+        def remount(lower, rw):
+            calls.append(rw)
+            if not rw:
+                raise OSError("remount failed")
+        p = Persist(active=True, remount=remount)
+        with patch("os.sync"):
+            with self.assertRaisesRegex(IOError, "safely reboot"):
+                with p._rw():
+                    pass
+        self.assertEqual(calls, [True, False])
+
     def test_write_replace_restore(self):
         from easyscreen_pi.persist import Persist
         root = tempfile.mkdtemp(); lower = tempfile.mkdtemp()
@@ -921,7 +961,11 @@ class PersistTest(unittest.TestCase):
                 f.write("old")
             cmdline = root + "/cmdline"
             with open(cmdline, "w") as f:
-                f.write("boot=overlay")
+                f.write("root=/dev/mmcblk0p2")
+            mountinfo = root + "/mountinfo"
+            with open(mountinfo, "w") as f:
+                f.write("30 1 0:28 / / rw - overlay overlay rw\n")
+                f.write("31 30 179:2 / %s ro - ext4 /dev/mmcblk0p2 ro\n" % lower)
             log = root + "/commands"
             for n in ("mount", "systemctl", "sync"):
                 path = root + "/" + n
@@ -929,7 +973,18 @@ class PersistTest(unittest.TestCase):
                     f.write('#!/bin/sh\necho "' + n + ' $*" >> "$ES_COMMANDS"\n')
                 os.chmod(path, 0o755)
             env = dict(os.environ, ES_DIR=live, ES_LOWER=lower, ES_STARTS=root+"/starts",
-                       ES_CMDLINE=cmdline, ES_COMMANDS=log, PATH=root+":"+os.environ["PATH"])
+                       ES_CMDLINE=cmdline, ES_MOUNTINFO=mountinfo, ES_COMMANDS=log, PATH=root+":"+os.environ["PATH"])
+            # Do not fall back to the merged tree if the lower mount is unavailable.
+            with open(mountinfo, "w") as f:
+                f.write("30 1 0:28 / / rw - overlay overlay rw\n")
+            result = subprocess.run(["sh", os.path.join(ROOT, "pi", "guard.sh")],
+                                    env=env, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"real SD mount unavailable", result.stdout)
+            self.assertFalse(os.path.exists(log))
+            self.assertTrue(os.path.isdir(lower + live + "/easyscreen_pi.prev"))
+            with open(mountinfo, "a") as f:
+                f.write("31 30 179:2 / %s ro - ext4 /dev/mmcblk0p2 ro\n" % lower)
             result = subprocess.run(["sh", os.path.join(ROOT, "pi", "guard.sh")],
                                     env=env, capture_output=True)
             self.assertEqual(result.returncode, 1) # do not start under old overlay
@@ -944,7 +999,10 @@ class PersistTest(unittest.TestCase):
         os.makedirs(os.path.join(d, "easyscreen_pi")); open(os.path.join(d, "easyscreen_pi", "v"), "w").write("new")
         os.makedirs(os.path.join(d, "easyscreen_pi.prev")); open(os.path.join(d, "easyscreen_pi.prev", "v"), "w").write("old")
         open(os.path.join(d, ".updated"), "w").write("1")
-        env = dict(os.environ, ES_DIR=d, ES_STARTS=starts)
+        mountinfo = os.path.join(d, "mountinfo")
+        with open(mountinfo, "w") as f:
+            f.write("30 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n")
+        env = dict(os.environ, ES_DIR=d, ES_STARTS=starts, ES_MOUNTINFO=mountinfo)
         for _ in range(3):
             subprocess.run(["sh", os.path.join(ROOT, "pi", "guard.sh")], env=env, check=True)
         self.assertEqual(open(os.path.join(d, "easyscreen_pi", "v")).read(), "new")     # 3 starts: still waiting

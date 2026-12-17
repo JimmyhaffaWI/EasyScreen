@@ -8,7 +8,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST=/opt/easyscreen-pi
 
-if grep -q "boot=overlay" /proc/cmdline 2>/dev/null; then
+ROOT_FS=$(awk '$5 == "/" { for (i=6; i<NF; i++) if ($i == "-") { print $(i+1); exit } }' /proc/self/mountinfo 2>/dev/null || true)
+if [ "$ROOT_FS" = overlay ] || [ "$ROOT_FS" = overlayfs ] || { [ -z "$ROOT_FS" ] && grep -qw "boot=overlay" /proc/cmdline 2>/dev/null; }; then
   echo "The read-only (overlay) file system is on, so nothing installed now would survive a restart."
   echo "Turn it off first: sudo raspi-config nonint do_overlayfs 1 && sudo reboot   then run this again."
   exit 1
