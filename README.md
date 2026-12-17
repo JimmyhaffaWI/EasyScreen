@@ -33,11 +33,20 @@ Some combinations still need physical testing. R9 (non-W) remains untested; DS1 
 
 ## Choose your look
 
-Uniden (by Vortex Radar), Classic, Scope, Redline, Valentine One, Horizon, Nexus and Strata.
+Eight themes, each with its own style. Here are examples of the home and radar alert screens.
 
-Strata offers seven home panels, vehicle branding, clock, dedicated color settings and a streamlined radar alert layout. Optional Pi information appears when linked.
+| Look | Home | Radar alert |
+| --- | --- | --- |
+| **Uniden (by Vortex Radar)** | <img src="docs/images/cyd-vortex-theme/idle.png" alt="Uniden (by Vortex Radar) home" width="240"> | <img src="docs/images/cyd-vortex-theme/ka-multi-alert.png" alt="Uniden (by Vortex Radar) alert" width="240"> |
+| **Classic** | <img src="docs/images/classic-theme/idle.png" alt="Classic home" width="240"> | <img src="docs/images/classic-theme/ka-multi-alert.png" alt="Classic alert" width="240"> |
+| **Scope** | <img src="docs/images/cyd-scope-theme/idle.png" alt="Scope home" width="240"> | <img src="docs/images/cyd-scope-theme/ka-multi-alert.png" alt="Scope alert" width="240"> |
+| **Redline** | <img src="docs/images/t4s3-redline-theme/landscape-01_idle.png" alt="Redline home" width="240"> | <img src="docs/images/t4s3-redline-theme/landscape-10_ka_multi.png" alt="Redline alert" width="240"> |
+| **Valentine One** | <img src="docs/images/t4s3-valentine-theme/landscape-01_idle.png" alt="Valentine One home" width="240"> | <img src="docs/images/t4s3-valentine-theme/landscape-10_ka_multi.png" alt="Valentine One alert" width="240"> |
+| **Horizon** | <img src="docs/images/cyd-horizon-theme/idle.png" alt="Horizon home" width="240"> | <img src="docs/images/cyd-horizon-theme/ka-multi-alert.png" alt="Horizon alert" width="240"> |
+| **Nexus** | <img src="docs/images/cyd-nexus-theme/idle.png" alt="Nexus home" width="240"> | <img src="docs/images/cyd-nexus-theme/alert.png" alt="Nexus alert" width="240"> |
+| **Strata** | <img src="docs/images/cyd-strata-theme/idle.png" alt="Strata home" width="240"> | <img src="docs/images/cyd-strata-theme/alert.png" alt="Strata alert" width="240"> |
 
-[Theme previews](docs/THEMES.md) · [Strata guide](docs/STRATA.md)
+[More theme previews](docs/THEMES.md)
 
 ## Getting started
 
@@ -66,7 +75,7 @@ EasyScreen shares radar detector alerts with the Pi. Strong Ka, laser and select
 
 The Pi builds a local database of recurring signatures and compares them with normal driving observations to help identify useful patterns. Radar alerts alone do not prove police presence. Users can review candidates and export privacy-filtered learning reports without sharing routes, GPS locations or personal device identifiers.
 
-Strata offers Standard, Detailed and Minimal Pi display modes. Radar detector alerts always retain priority, and learning runs on the Pi rather than the display.
+Radar detector alerts retain priority, and learning runs on the Pi rather than the display.
 
 ## Documentation
 
