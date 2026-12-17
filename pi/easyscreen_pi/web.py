@@ -352,69 +352,103 @@ button{background:linear-gradient(90deg,#ffb000,#ff9a00);color:#1a1100;font-weig
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EasyScreen Pi box</title><style>
-:root{--bg:#0f1217;--card:#181c23;--line:#2a303b;--tx:#e6e9ef;--mu:#9aa4b4;--am:#ff9a00;--ok:#3ccf85;--bad:#ff6b6b}
-*{box-sizing:border-box}body{font:15px/1.45 system-ui,sans-serif;margin:0;background:var(--bg);color:var(--tx)}
-header{padding:12px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}header h1{font-size:17px;margin:0;flex:1}header h1 img{display:block;width:190px;max-width:100%;height:auto}header h1{min-width:0}
-nav{display:flex;overflow-x:auto;gap:6px;padding:10px 12px;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line)}
-nav button{flex:none}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--line)}td input{width:auto}#statechoices{max-height:42vh;overflow:auto} .tasktext{overflow-wrap:anywhere}.warn{color:var(--am)}main{padding:12px;max-width:720px;margin:0 auto}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}
-.card h2{font-size:15px;margin:0 0 8px}button,select,input{font:inherit;color:inherit;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
-button.pri{background:linear-gradient(90deg,#ffb000,#ff9a00);color:#1a1100;border:0;font-weight:700}button.on{background:var(--am);color:#1a1100;border-color:var(--am)}
-button:disabled{opacity:.45}.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #222832}.row:last-child{border:0}
-.row span:first-child{color:var(--mu);flex:1 1 55%;min-width:0;overflow-wrap:anywhere}.row span:last-child{flex:0 1 45%;min-width:0;overflow-wrap:anywhere;text-align:right}.ok{color:var(--ok)}.bad{color:var(--bad)}.mu{color:var(--mu);font-size:13px}label{display:block;margin:8px 0 3px;color:var(--mu);font-size:13px}
-input,select{width:100%}pre{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;background:#0a0c10;border-radius:9px;padding:10px;max-height:60vh;overflow:auto}
-#map{height:62vh;border-radius:12px;margin:0 0 12px;background:#1b1f27}.legend span.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px 0 10px;vertical-align:middle}
-.legend span.sq{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;vertical-align:middle}.btnl{color:inherit;text-decoration:none;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
-button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #222832}.lr span{flex:1}.lr button{padding:6px 10px}
-.hit{padding:5px 0;border-bottom:1px solid #222832}.hit b{color:var(--am)}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+:root{color-scheme:dark;--bg:#10151c;--card:#18212c;--line:#303d4c;--tx:#edf1f7;--mu:#a3b1c1;--am:#ffad38;--ok:#55d6a0;--bad:#ff8185;--control:#202c3a}
+*{box-sizing:border-box}[hidden]{display:none!important}body{font:15px/1.5 system-ui,sans-serif;margin:0;background:var(--bg);color:var(--tx);display:grid;grid-template-columns:226px minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100vh}
+header{grid-column:1/-1;display:flex;align-items:center;gap:16px;min-height:74px;padding:12px 24px;background:#151e29;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1001}
+header h1{font-size:17px;margin:0;display:flex;align-items:center;gap:14px;min-width:0;flex:1}header h1 img{display:block;width:175px;max-width:100%;height:auto}.branddetail{border-left:1px solid var(--line);padding-left:14px;color:var(--mu);font-size:13px;font-weight:500}
+#navtoggle{display:none}#out{margin-left:auto;white-space:nowrap}
+nav{position:sticky;top:74px;align-self:start;height:calc(100dvh - 74px);overflow-y:auto;background:#151e29;border-right:1px solid var(--line);padding:18px 12px;z-index:1000}
+.navgroup{margin-bottom:22px}.navlabel{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.105em;color:var(--mu);font-weight:700;padding:0 11px 7px}
+nav button{width:100%;text-align:left;display:flex;align-items:center;gap:10px;background:transparent;border:1px solid transparent;border-radius:7px;padding:9px 11px;margin:2px 0;color:var(--mu);font-weight:600}
+nav button:hover{background:#243242;color:var(--tx)}nav button.on{background:#332919;color:#ffc26c;border-color:#5e4526}nav button.on:before{background:var(--am)}
+nav button:before{content:"";width:5px;height:5px;border-radius:50%;background:#536579;flex:none}
+main{width:100%;min-width:0;max-width:1640px;margin:0 auto;padding:26px clamp(16px,3vw,42px) 42px;align-self:start}
+.pagehead{margin:0 0 23px}.pagehead h2{font-size:clamp(23px,3vw,31px);line-height:1.2;letter-spacing:-.035em;margin:0 0 4px}.pagehead p{margin:0;color:var(--mu);font-size:14px}
+main>section{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}.wide,.sectionlabel{grid-column:1/-1}.sectionlabel{font-size:17px;margin:10px 0 -5px;font-weight:700;color:#e0e8f3}
+.card{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:0;overflow-wrap:anywhere}.card h2{font-size:16px;margin:0 0 13px;letter-spacing:-.02em;color:#f4f7fb}.card p{margin:0 0 12px}
+button,select,input{font:inherit;color:inherit;background:var(--control);border:1px solid #435369;border-radius:7px;padding:9px 12px;min-width:0}
+button,.btnl,summary{cursor:pointer}button:hover:not(:disabled),.btnl:hover{border-color:#778da6;background:#2a3b4e}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--am);outline-offset:3px}
+button.pri{background:var(--am);color:#241500;border-color:var(--am);font-weight:750}button.pri:hover:not(:disabled){background:#ffc16a;color:#241500}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.row span:first-child{color:var(--mu);flex:1 1 45%;min-width:0;overflow-wrap:anywhere}.row span:last-child{flex:1 1 55%;min-width:0;overflow-wrap:anywhere;text-align:right;font-weight:550}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--am)}.mu{color:var(--mu);font-size:13px}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.metricgrid{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric{background:var(--card);border:1px solid var(--line);border-top:3px solid #536579;border-radius:10px;padding:13px 15px;min-width:0;overflow-wrap:anywhere}.metric.ok{border-top-color:var(--ok)}.metric.bad{border-top-color:var(--bad)}.metric .metricvalue{font-size:20px;font-weight:750;line-height:1.3;margin-top:5px}.metric .metriclabel{font-size:12px;color:var(--mu);font-weight:650}
+label{display:block;margin:10px 0 5px;color:var(--mu);font-size:13px;font-weight:550}input,select{width:100%}input[type=checkbox]{accent-color:var(--am);width:auto}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line)}td input{width:auto}#statechoices{max-height:42vh;overflow:auto}.tasktext{overflow-wrap:anywhere}.tablewrap,#arules,#avers{max-width:100%;overflow-x:auto}
+fieldset{min-width:0;margin:0;border:1px solid var(--line);border-radius:10px;padding:12px 16px 16px;background:#121b25}legend{font-size:15px;font-weight:700;color:var(--tx);padding:0 5px}.settingsgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,monospace;background:#0c1118;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:60vh;overflow:auto}
+#map{height:min(64vh,680px);border:1px solid var(--line);border-radius:12px;background:#1b2633;z-index:0}.legend span.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px 0 10px;vertical-align:middle}.legend span.sq{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;vertical-align:middle}
+.btnl{display:inline-block;color:inherit;text-decoration:none;background:var(--control);border:1px solid #435369;border-radius:7px;padding:9px 12px}
+button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.lr span{flex:1;min-width:0}.lr button{padding:6px 10px}
+.hit{padding:9px 0;border-bottom:1px solid var(--line)}.hit b{color:var(--am)}details{margin-top:12px}summary{color:var(--mu);font-weight:600}
+@media(max-width:1000px){body{grid-template-columns:190px minmax(0,1fr)}main{padding:20px 18px}.metricgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){main>section,.settingsgrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:670px){body{display:block}header{min-height:62px;padding:10px 12px;gap:8px}header h1 img{width:135px}.branddetail{display:none}#navtoggle{display:block}#out{font-size:13px;padding:8px}nav{display:none;position:fixed;top:62px;left:0;right:0;height:auto;max-height:calc(100dvh - 62px);border-bottom:1px solid var(--line);border-right:0;box-shadow:0 14px 30px #0008;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px}body.nav-open nav{display:grid}.navgroup{margin:0}.navlabel{font-size:10px;padding:0 7px 4px}nav button{font-size:13px;padding:8px 7px}main{padding:18px 12px 28px}.card{padding:15px}.metricgrid{gap:8px}.metric{padding:10px}.metric .metricvalue{font-size:17px}.pagehead{margin-bottom:16px}#map{height:55vh}.row{gap:8px}}
+@media(max-width:350px){header h1 img{width:106px}header{gap:5px}.metricgrid{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
-<header><h1><img src="__LOGO__" alt="EasyScreen Pi box"></h1><button id="out">Log out</button></header>
-<nav><button data-t="setup">Setup</button><button data-t="status" class="on">Status</button><button data-t="health">System Health</button><button data-t="map">Map</button><button data-t="learn">Learn</button><button data-t="acc">Accuracy</button><button data-t="settings">Settings</button><button data-t="update">Update</button><button data-t="wifi">Wi-Fi</button><button data-t="tools">Tools</button></nav>
-<main>
+<header><button id="navtoggle" aria-expanded="false" aria-controls="navigation" aria-label="Toggle navigation">Menu</button><h1><img src="__LOGO__" alt="EasyScreen"><span class="branddetail">Pi control center</span></h1><button id="out">Log out</button></header>
+<nav id="navigation" aria-label="Pi navigation">
+<div class="navgroup"><span class="navlabel">Overview</span><button data-t="status" aria-controls="t-status" aria-current="page" class="on">Dashboard</button><button data-t="health" aria-controls="t-health">System health</button></div>
+<div class="navgroup"><span class="navlabel">Drive &amp; learning</span><button data-t="map" aria-controls="t-map">Drive map</button><button data-t="learn" aria-controls="t-learn">Learning</button><button data-t="acc" aria-controls="t-acc">Accuracy</button></div>
+<div class="navgroup"><span class="navlabel">Configuration</span><button data-t="setup" aria-controls="t-setup">Setup</button><button data-t="settings" aria-controls="t-settings">Settings</button><button data-t="wifi" aria-controls="t-wifi">Wi-Fi networks</button></div>
+<div class="navgroup"><span class="navlabel">Maintenance</span><button data-t="update" aria-controls="t-update">Software updates</button><button data-t="tools" aria-controls="t-tools">Tools &amp; logs</button></div>
+</nav>
+<main><div class="pagehead"><h2 id="pagetitle">Dashboard</h2><p id="pagesub">Live equipment, observations and system status.</p></div>
 <section id="t-setup" hidden>
 <div class="card"><h2>Set up your Pi</h2><div id="setupready" class="mu"></div><div class="btns"><button id="srefresh">Refresh equipment</button><button id="snetwork">Test internet</button><button id="supdates">Check software updates</button></div><div id="setupnet"></div></div>
 <div class="card"><h2>Equipment and home state</h2><div id="setuphw"></div><p class="mu">Select the equipment you intend to use in Settings. An intentionally omitted Spotter, SDR or storage drive will not count as a fault.</p><button id="ssettings">Open equipment settings</button></div>
-<div class="card"><h2>Prepare state data</h2><div class="mu">Build maps locally on USB storage. A single state can take a long time; several states may take hours. Keep the Pi powered, connected to home Wi-Fi, and leave the USB drive attached. You can close this browser; completed stages are kept if a later stage fails.</div>
+<div class="card wide"><h2>Prepare state data</h2><div class="mu">Build maps locally on USB storage. A single state can take a long time; several states may take hours. Keep the Pi powered, connected to home Wi-Fi, and leave the USB drive attached. You can close this browser; completed stages are kept if a later stage fails.</div>
 <label for="statesearch">Find a state</label><input id="statesearch" placeholder="State name or abbreviation">
 <div id="statechoices"><table><thead><tr><th>State</th><th>Map + places</th><th>FCC</th></tr></thead><tbody id="statebody"></tbody></table></div>
 <div class="btns"><button id="prepare" class="pri">Prepare / resume selected</button></div><div id="smsg" class="mu"></div><div id="maptasks"></div><div id="setupprogress" hidden><p id="progresstext"></p><progress id="progressbar" max="100" style="width:100%"></progress></div><pre id="setupjob" hidden></pre></div>
-<div class="card"><h2>Pair display and finalize</h2><p class="mu">On the EasyScreen display (connected to your detector), open Menu &gt; Pair phone. Wait until Display is working in the equipment checklist.</p><button id="spair">Pair again</button><div id="spairmsg" class="mu"></div>
+<div class="card wide"><h2>Pair display and finalize</h2><p class="mu">On the EasyScreen display (connected to your detector), open Menu &gt; Pair phone. Wait until Display is working in the equipment checklist.</p><button id="spair">Pair again</button><div id="spairmsg" class="mu"></div>
 <label><input id="protect" type="checkbox" style="width:auto"> Protect SD card after validation (recommended; reboots once)</label><button id="sfinish" class="pri">Validate and finish setup</button><div id="finishmsg" class="mu"></div></div>
 </section>
-<section id="t-health" hidden><div class="card"><h2>Equipment health</h2><div id="healthrows"></div><div class="btns"><button id="hrefresh">Refresh</button><button id="hnet">Test external services</button><a class="btnl" href="/api/diagnostic-report">Export health report</a></div><div id="hnetrows"></div></div>
-<div class="card"><h2>System and hardware</h2><div id="hwrows"></div></div>
-<div class="card"><h2>Installed data</h2><div id="hdata"></div><button id="hprep">Manage state data / retry</button></div>
-<div class="card"><h2>Maintenance</h2><div class="btns"><button id="hsetup">Review setup</button><button id="htools">Tools and logs</button></div></div></section>
-<section id="t-status"><div class="card"><h2>Was that police?</h2><div class="mu">Tap right after passing something. It saves the spot and what was around, so the Pi learns what police cars near you look like.</div>
+<section id="t-health" hidden>
+<div class="metricgrid" id="healthmetrics"></div>
+<div class="card"><h2>Equipment health</h2><div id="healthrows"></div><div class="btns"><button id="hrefresh">Refresh</button><a class="btnl" href="/api/diagnostic-report">Export health report</a></div></div>
+<div class="card"><h2>Network &amp; storage</h2><div id="networkrows"></div><div class="btns"><button id="hnet">Test external services</button></div><div id="hnetrows"></div></div>
+<h3 class="sectionlabel">Equipment diagnostics</h3>
+<div class="card"><h2>Spotter</h2><div id="spotrows"></div></div>
+<div class="card"><h2>Radio receivers</h2><div id="sdrows"></div></div>
+<div class="card"><h2>Display Bluetooth</h2><div id="displayrows"></div></div>
+<div class="card"><h2>Pi system &amp; hardware</h2><div id="hwrows"></div></div>
+<h3 class="sectionlabel">System maintenance</h3>
+<div class="card"><h2>Installed data</h2><div id="hdata"></div><div class="btns"><button id="hprep">Manage state data / retry</button></div></div>
+<div class="card"><h2>Maintenance shortcuts</h2><div class="btns"><button id="hsetup">Review setup</button><button id="htools">Tools and logs</button></div></div></section>
+<section id="t-status"><div class="metricgrid" id="overviewmetrics"></div><div class="card"><h2>Was that police?</h2><div class="mu">Tap right after passing something. It saves the spot and what was around, so the Pi learns what police cars near you look like.</div>
 <div class="btns"><button class="pri big" data-m="1">Police here</button><button class="big" data-m="0">Not police</button></div><div class="mu" id="mmsg"></div></div>
-<div class="card"><h2>Is everything working?</h2><div id="hl"></div></div><div class="card"><h2>Now</h2><div id="st"></div></div><div class="card"><h2>Hits on the display</h2><div id="hits" class="mu">None.</div></div></section>
-<section id="t-map" hidden><div class="card"><div class="btns" style="margin:0"><select id="drive" style="flex:1"></select><select id="mapstate" aria-label="Offline map state" style="flex:1" hidden></select></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
-<div id="map"></div><div class="card legend mu"><span class="dot" style="background:#3b82f6"></span>detector alert <span class="dot" style="background:#ff9a00"></span>Pi alert <span class="dot" style="background:#e5c07b;width:9px;height:9px"></span>Pi hint
+<div class="card"><h2>Equipment readiness</h2><div id="hl"></div></div><div class="card"><h2>Live system details</h2><div id="st"></div></div><div class="card"><h2>Live observations</h2><div id="hits" class="mu">None.</div></div></section>
+<section id="t-map" hidden><div class="card wide"><div class="btns" style="margin:0"><select id="drive" style="flex:1"></select><select id="mapstate" aria-label="Offline map state" style="flex:1" hidden></select></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
+<div id="map" class="wide"></div><div class="card legend mu wide"><span class="dot" style="background:#3b82f6"></span>detector alert <span class="dot" style="background:#ff9a00"></span>Pi alert <span class="dot" style="background:#e5c07b;width:9px;height:9px"></span>Pi hint
 <span class="dot" style="background:#3ccf85"></span>police (your mark) <span class="dot" style="background:#9aa4b4"></span>not police <span class="sq" style="background:#1d4ed8"></span>police station <span class="sq" style="background:#a855f7"></span>plate reader
 <div style="margin-top:6px">Filled: matched (a detector alert with a Pi hit within 30 s / 500 m, or the other way round). Hollow: only one of them saw it.</div></div>
 <div class="card"><h2>Without a place (no GPS fix)</h2><div id="nopos" class="mu">None.</div></div>
 <div class="card"><div class="btns"><a id="csv" class="btnl">Download CSV</a><a id="gpx" class="btnl">Download GPX</a></div><div class="mu" id="mapnote"></div></div></section>
 <section id="t-learn" hidden>
-<div class="card"><h2>Automatic learning from radar encounters</h2>
+<h3 class="sectionlabel">Automatic encounter recording</h3>
+<div class="card wide"><h2>Automatic learning from radar encounters</h2>
 <p class="mu">Records scanner observations near strong Ka, laser and selected K-band alerts. These are unconfirmed associations, not proof of police presence. Review-only; no live alert rules are added automatically.</p>
 <div id="autostatus" class="mu"></div><div class="btns"><button id="autorefresh">Refresh</button><button id="autosettings">Recording settings</button><button id="autoclear">Clear automatic evidence</button></div>
 <details><summary>Recent encounters (local only)</summary><div id="autorecent"></div></details></div>
-<div class="card"><h2>Recurring signature candidates</h2><p class="mu">Encounter counts count each signature once per encounter. Background counts are 30-second observation windows outside captures. Manual marks are separate evidence. Approve/reject reviews the candidate only.</p><div id="autopatterns"></div></div>
-<div class="card"><h2>Share automatic learning — privacy filtered</h2><div class="mu">Only aggregate counts and repeated, allowed technical signatures. No maps, coordinates, times, state, device addresses, arbitrary names, Wi-Fi network names, device identifiers or individual encounters. Reports are cumulative. Nothing is sent automatically.</div>
+<div class="card wide"><h2>Recurring signature candidates</h2><p class="mu">Encounter counts count each signature once per encounter. Background counts are 30-second observation windows outside captures. Manual marks are separate evidence. Approve/reject reviews the candidate only.</p><div id="autopatterns"></div></div>
+<div class="card wide"><h2>Share automatic learning — privacy filtered</h2><div class="mu">Only aggregate counts and repeated, allowed technical signatures. No maps, coordinates, times, state, device addresses, arbitrary names, Wi-Fi network names, device identifiers or individual encounters. Reports are cumulative. Nothing is sent automatically.</div>
 <div class="btns"><button id="autopreview">Preview report</button><button id="autodownload" hidden>Download report</button><button id="autoemail" hidden>Email report</button></div><div id="autosharemsg" class="mu"></div><pre id="autosharepreview" hidden></pre></div>
-<div class="card"><h2>Learned from your marks</h2><div class="mu">The Pi notes which devices were around when you marked police or not police. Approve what looks right: police gear is then reported (and counts in combinations); ignored things never show.</div></div>
+<h3 class="sectionlabel">Manual observations &amp; review</h3><div class="card wide"><h2>Learned from your marks</h2><div class="mu">The Pi notes which devices were around when you marked police or not police. Approve what looks right: police gear is then reported (and counts in combinations); ignored things never show.</div></div>
 <div class="card"><h2>Looks like police gear</h2><div id="lsp" class="mu">Nothing yet: mark a few police cars.</div></div>
 <div class="card"><h2>Looks like not police</h2><div id="lsi" class="mu">Nothing yet.</div></div>
 <div class="card"><h2>Reported as police gear (approved)</h2><div id="lru" class="mu">None.</div></div>
 <div class="card"><h2>Ignored</h2><div id="lig" class="mu">None.</div></div>
-<div class="card"><h2>Share what it learned</h2><div class="mu">Helps improve the police-gear list every Pi box gets. It sends the patterns learned from your marks (makers, name patterns) and the Accuracy numbers. Never: device addresses, places, times, your Wi-Fi or box name. Untick anything you'd rather keep.</div>
+<div class="card wide"><h2>Share what it learned</h2><div class="mu">Helps improve the police-gear list every Pi box gets. It sends the patterns learned from your marks (makers, name patterns) and the Accuracy numbers. Never: device addresses, places, times, your Wi-Fi or box name. Untick anything you'd rather keep.</div>
 <div class="btns"><button id="shp">Show what would be shared</button></div><div id="shl"></div>
 <div class="btns" id="shb" hidden><button class="pri" id="shm">Email it</button><button id="shd">Download the file</button></div><div class="mu" id="shmsg"></div></div></section>
 <section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">From your Police here / Not police marks: a Pi hit counts for the mark that covers it (the 2 minutes before it). "Right" is the share of its marked hits that were police. Unmarked hits don't count either way, so mark generously.</div>
 <div class="btns"><select id="adrive" style="flex:1"></select></div></div>
 <div class="card"><h2>Your police marks</h2><div id="asum" class="mu"></div></div>
-<div class="card"><h2>By rule and combination</h2><div id="arules" class="mu">No hits logged yet.</div></div>
-<div class="card"><h2>By program version</h2><div class="mu">After an update, compare: did "right" go up without catching fewer police marks?</div><div id="avers" class="mu"></div></div></section>
-<section id="t-settings" hidden><div class="card"><h2>Settings</h2><div id="set"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
+<div class="card wide"><h2>By rule and combination</h2><div id="arules" class="mu">No hits logged yet.</div></div>
+<div class="card wide"><h2>By program version</h2><div class="mu">After an update, compare: did "right" go up without catching fewer police marks?</div><div id="avers" class="mu"></div></div></section>
+<section id="t-settings" hidden><div class="card wide"><h2>Configuration</h2><div id="set" class="settingsgrid"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
 <div class="btns"><button class="pri" id="check">Check for updates</button></div><div id="upd"></div><pre id="job" hidden></pre></div>
 <div class="card"><h2>Offline map and places</h2><div id="mapst" class="mu"></div><div class="btns"><button id="mapb">Manage state data</button></div>
@@ -422,22 +456,29 @@ button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:cente
 <section id="t-wifi" hidden><div class="card"><h2>Saved Wi-Fi networks</h2><div id="nets" class="mu"></div></div>
 <div class="card"><h2>Add a network</h2><label>Name (SSID)</label><input id="wssid" autocomplete="off"><label>Password</label><input id="wpsk" type="password" autocomplete="off">
 <div class="btns"><button class="pri" id="wadd">Add</button></div><div class="mu" id="wmsg"></div></div></section>
-<section id="t-tools" hidden><div class="card"><h2>Tools</h2><div class="btns">
-<button data-a="restart">Restart the service</button><button data-a="forget-rides">Forget devices riding in my car</button>
-<button data-a="repair">Pair with the display again</button><button data-a="protect-on">Protect the SD card (restarts)</button>
-<button data-a="protect-off">Unprotect the SD card (restarts)</button><button data-a="reboot">Restart the Pi</button></div><div class="mu" id="amsg"></div></div>
-<div class="card"><h2>Log</h2><div class="btns"><button id="logb">Show the log</button><button id="logc">Copy</button></div><pre id="log" hidden></pre></div></section>
+<section id="t-tools" hidden><div class="card"><h2>Service &amp; display</h2><div class="btns"><button data-a="restart">Restart the service</button><button data-a="repair">Pair with the display again</button><button data-a="forget-rides">Forget devices riding in my car</button></div></div>
+<div class="card"><h2>SD card &amp; power</h2><div class="btns"><button data-a="protect-on">Protect the SD card (restarts)</button><button data-a="protect-off">Unprotect the SD card (restarts)</button><button data-a="reboot">Restart the Pi</button></div></div>
+<div class="wide mu" id="amsg" role="status"></div>
+<div class="card wide"><h2>Service log</h2><div class="btns"><button id="logb">Show the log</button><button id="logc">Copy</button></div><pre id="log" hidden></pre></div></section>
 </main><script>
 const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function api(p,b){const r=await fetch(p,b===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-ES":"1"},body:JSON.stringify(b)});
  if(r.status===401){location.reload();throw new Error("log in")}const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
- document.querySelectorAll("main section").forEach(s=>s.hidden=s.id!=="t-"+b.dataset.t);if(b.dataset.t==="settings")loadSet();if(b.dataset.t==="wifi")loadNets();
- if(b.dataset.t==="setup")loadSetup(true);if(b.dataset.t==="health")loadHealth();if(b.dataset.t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(b.dataset.t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(b.dataset.t==="acc")loadAcc();if(b.dataset.t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
+const descriptions={status:"Live equipment, observations and system status.",health:"Equipment readiness, connectivity, and individual diagnostic details.",map:"View drive activity and export recorded data.",learn:"Review encounter evidence and manage learned signatures.",acc:"Compare marked observations and system performance.",setup:"Prepare equipment, state data, and initial configuration.",settings:"Hardware, location, radio, learning and update preferences.",wifi:"Manage saved network connections.",update:"Check and install available software and data updates.",tools:"Service maintenance and diagnostics."};
+function closeNav(){document.body.classList.remove("nav-open");$("navtoggle").setAttribute("aria-expanded","false")}
+$("navtoggle").onclick=()=>{const open=document.body.classList.toggle("nav-open");$("navtoggle").setAttribute("aria-expanded",String(open))};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("nav-open")){closeNav();$("navtoggle").focus()}});
+document.querySelectorAll("nav button[data-t]").forEach(b=>b.onclick=()=>{const t=b.dataset.t;document.querySelectorAll("nav button[data-t]").forEach(x=>{x.classList.toggle("on",x===b);if(x===b)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});
+ $("pagetitle").textContent=b.textContent;$("pagesub").textContent=descriptions[t];closeNav();window.scrollTo(0,0);
+ document.querySelectorAll("main>section").forEach(s=>s.hidden=s.id!=="t-"+t);if(t==="status")loadSt();if(t==="settings")loadSet();if(t==="wifi")loadNets();
+ if(t==="setup")loadSetup(true);if(t==="health")loadHealth();if(t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(t==="acc")loadAcc();if(t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
 const nav=t=>document.querySelector('nav button[data-t="'+t+'"]').click();
 const HL={ok:["working","ok"],down:["not working","bad"],wait:["waiting",""],off:["not used",""]};
 function healthRows(items){return items.map(h=>row(h.name,HL[h.state][0]+(h.why?": "+h.why:""),HL[h.state][1])).join("")}
+const metric=(name,val,cls="")=>`<div class="metric ${cls}"><div class="metriclabel">${esc(name)}</div><div class="metricvalue">${esc(val)}</div></div>`;
+function readiness(items){const active=items.filter(h=>h.state!=="off"),working=active.filter(h=>h.state==="ok").length,down=active.filter(h=>h.state==="down").length;return {active:active.length,working,down}}
+function readMetrics(items){const q=readiness(items);return metric("Equipment ready",q.working+" / "+q.active,q.working===q.active&&q.active?"ok":q.down?"bad":"")+metric("Needs attention",q.down,q.down?"bad":"ok")+metric("Not used",items.filter(h=>h.state==="off").length)+metric("Waiting",items.filter(h=>h.state==="wait").length)}
 function dataRows(q,buttons){
  const inv=Object.fromEntries(q.inventory.map(x=>[x.state,x]));
  const all=[...new Set([...q.setup.maps,...q.setup.channels,...q.inventory.map(x=>x.state)])];
@@ -481,18 +522,20 @@ $("sfinish").onclick=async()=>{try{$("finishmsg").textContent=(await api("/api/s
 async function networkTest(id){$(id).textContent="Checking external services…";try{$(id).innerHTML=(await api("/api/connectivity")).map(x=>row(x.name,x.detail,x.reachable?"ok":"bad")).join("")}catch(e){$(id).textContent=e.message}}
 $("snetwork").onclick=()=>networkTest("setupnet");$("hnet").onclick=()=>networkTest("hnetrows");
 async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
- $("healthrows").innerHTML=healthRows(s.health)+row("Drive log",s.logging?"Working":"Not recording",s.logging?"ok":"")+row("SD protection",s.protected?"Enabled":"Disabled",s.protected?"ok":"warn")+row("Wi-Fi",s.net.ssid||"Not connected")+row("IP",s.net.ip||"Unavailable");
+ $("healthmetrics").innerHTML=readMetrics(s.health);$("healthrows").innerHTML=healthRows(s.health);$("networkrows").innerHTML=row("Drive log",s.logging?"Working":"Not recording",s.logging?"ok":"")+row("SD protection",s.protected?"Enabled":"Disabled",s.protected?"ok":"warn")+row("Wi-Fi",s.net.ssid||"Not connected")+row("IP",s.net.ip||"Unavailable");
+ $("spotrows").innerHTML="";$("sdrows").innerHTML="";$("displayrows").innerHTML="";
  const sp=s.spotter;
- if(sp.recovery_attempts!==undefined) $("healthrows").innerHTML+=row("Spotter recovery attempts",sp.recovery_attempts,sp.recovery_attempts?"warn":"")+row("Last valid Spotter message",sp.last_valid_s==null?"None yet":sp.last_valid_s+" s ago");
- if(sp.reset_reason!==undefined) $("healthrows").innerHTML+=row("Spotter last reset",sp.reset_reason)+row("Spotter free heap",sp.free_heap+" bytes")+row("Spotter dropped sightings",sp.dropped_sightings)+row("Spotter Bluetooth scanner",sp.diagnostic_age_s>=20?"Status stale":sp.ble_scanning?"Scanning":"Recovering",sp.diagnostic_age_s>=20||!sp.ble_scanning?"warn":"ok")+row("Spotter Wi-Fi scanner",sp.diagnostic_age_s>=20?"Status stale":sp.wifi_scanning?"Scanning":"Recovering",sp.diagnostic_age_s>=20||!sp.wifi_scanning?"warn":"ok")+row("Spotter radio recovery attempts (BT / Wi-Fi)",sp.ble_recoveries+" / "+sp.wifi_recoveries);
+ if(sp.recovery_attempts!==undefined) $("spotrows").innerHTML+=row("Spotter recovery attempts",sp.recovery_attempts,sp.recovery_attempts?"warn":"")+row("Last valid Spotter message",sp.last_valid_s==null?"None yet":sp.last_valid_s+" s ago");
+ if(sp.reset_reason!==undefined) $("spotrows").innerHTML+=row("Spotter last reset",sp.reset_reason)+row("Spotter free heap",sp.free_heap+" bytes")+row("Spotter dropped sightings",sp.dropped_sightings)+row("Spotter Bluetooth scanner",sp.diagnostic_age_s>=20?"Status stale":sp.ble_scanning?"Scanning":"Recovering",sp.diagnostic_age_s>=20||!sp.ble_scanning?"warn":"ok")+row("Spotter Wi-Fi scanner",sp.diagnostic_age_s>=20?"Status stale":sp.wifi_scanning?"Scanning":"Recovering",sp.diagnostic_age_s>=20||!sp.wifi_scanning?"warn":"ok")+row("Spotter radio recovery attempts (BT / Wi-Fi)",sp.ble_recoveries+" / "+sp.wifi_recoveries);
  for(const d of s.sdr){if(d.restarts!==undefined){const secs=v=>v==null?"—":v+" s";
-   $("healthrows").innerHTML+=row(d.name+" last sweep",secs(d.last_sweep_s))
+   $("sdrows").innerHTML+=row(d.name+" last sweep",secs(d.last_sweep_s))
      +row(d.name+" latest interval",secs(d.interval_s))
      +row("Average sweep interval",secs(d.avg_interval_s))
      +row("Maximum sweep interval",secs(d.max_interval_s))
      +row(d.name+" recovery attempts",d.restarts,d.restarts?"warn":"")+row(d.name+" last issue",d.last_error||"None");}}
  const b=s.display;
- if(b.attempts!==undefined) $("healthrows").innerHTML+=row("BLE attempts / successful",b.attempts+" / "+b.connections)+row("BLE disconnects (since service start)",b.disconnects,b.disconnects?"warn":"")+row("Current link age",b.connected_s==null?"Not linked":b.connected_s+" s")+row("Previous link duration",b.last_duration_s==null?"—":b.last_duration_s+" s")+row("Last Bluetooth issue",b.last_error||"None");
+ if(b.attempts!==undefined) $("displayrows").innerHTML+=row("BLE attempts / successful",b.attempts+" / "+b.connections)+row("BLE disconnects (since service start)",b.disconnects,b.disconnects?"warn":"")+row("Current link age",b.connected_s==null?"Not linked":b.connected_s+" s")+row("Previous link duration",b.last_duration_s==null?"—":b.last_duration_s+" s")+row("Last Bluetooth issue",b.last_error||"None");
+ for(const id of ["spotrows","sdrows","displayrows"])if(!$(id).innerHTML)$(id).textContent="No diagnostics available.";
  $("hwrows").innerHTML=row("Pi",h.model)+row("OS",h.os)+row("Kernel",h.kernel)+row("Pi software",s.version)+row("Uptime",h.uptime_s==null?"Unknown":Math.round(h.uptime_s/60)+" min")+row("CPU temperature",h.temperature_c==null?"Unavailable":h.temperature_c+" °C")+row("System load",h.load.map(n=>n.toFixed(2)).join(" / "))+row("Memory available",h.memory.MemAvailable+" / "+h.memory.MemTotal+" MB")+row("Power / throttling",h.power,h.power==="throttled=0x0"?"ok":"warn")+row("SD storage",h.system_disk.free_mb+" / "+h.system_disk.total_mb+" MB free")+row("USB storage",h.usb_disk.total_mb?h.usb_disk.free_mb+" / "+h.usb_disk.total_mb+" MB free":"Not connected")+row("Spotter",s.spotter.fw||"Not identified")+row("GPS",s.gps)+s.sdr.map(d=>row(d.name,d.bands.join(", "))).join("")+h.usb_devices.map(d=>row(d.id,d.model||"USB device")).join("");
  $("hdata").innerHTML=dataRows(s.setup,false);
  }catch(e){$("healthrows").textContent=e.message}}
@@ -507,6 +550,7 @@ async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("
   +rs.map(r=>`<tr style="border-top:1px solid #222832"><td>${esc(r.name)}</td><td align=center>${r.alerts}</td><td align=center>${r.hints}</td><td align=center>${r.police}</td><td align=center>${r.not}</td><td align=center>${r.unmarked}</td><td align=center class="${r.right===null?"":r.right>=70?"ok":r.right<40?"bad":""}">${r.right===null?"–":r.right+"%"}</td></tr>`).join("")+"</table>":"None yet.";
  $("arules").innerHTML=tbl(a.rules);$("avers").innerHTML=tbl(a.versions,"Version")}
 async function loadSt(){try{const s=await api("/api/status");
+ const ready=readiness(s.health||[]);$("overviewmetrics").innerHTML=metric("Equipment ready",ready.working+" / "+ready.active,ready.down?"bad":ready.working===ready.active&&ready.active?"ok":"")+metric("Display",s.display.up?"Linked":"Not linked",s.display.up?"ok":"bad")+metric("USB storage",s.storage.usb?s.storage.free_mb+" MB free":"Not connected",s.storage.usb?"ok":"")+metric("Pi software",s.version);
  $("hl").innerHTML=(s.health||[]).map(h=>row(h.name,HL[h.state][0]+(h.why?": "+h.why:""),HL[h.state][1])).join("");
  $("st").innerHTML=row("Version",s.version)+row("Display",s.display.up?"linked "+s.display.address:"not linked"+(s.display.address?" ("+s.display.address+")":" (not paired yet)"),s.display.up?"ok":"bad")
  +row("Spotter",s.spotter.up?(s.spotter.fw+" on "+s.spotter.port+", BT "+s.spotter.ble+"/s, Wi-Fi "+s.spotter.wifi+"/s"):(s.spotter.state||"not found"),s.spotter.up?"ok":"bad")
@@ -515,9 +559,10 @@ async function loadSt(){try{const s=await api("/api/status");
  +row("USB drive",s.storage.usb?s.storage.free_mb+" MB free":"none: nothing is logged",s.storage.usb?"ok":"bad")+(s.detector.length?row("Detector",s.detector.join(", ")):"");
  $("hits").innerHTML=s.hits.length?s.hits.map(h=>`<div class="hit"><b>${esc(h.score>=70?"! ":"")}${esc(h.rule)}</b> ${esc(h.name)} <span class="mu">${esc(h.rssi)} · ${esc(h.ago)} s ago</span></div>`).join(""):"None."}catch(e){}}
 loadSt();setInterval(()=>{if(!$("t-status").hidden)loadSt()},3000);
-async function loadSet(){const s=await api("/api/settings");$("set").innerHTML=s.fields.map(f=>{const id="s_"+f.name.replace(".","_");
- let inp=f.choices?`<select id="${id}">${f.choices.map(c=>`<option${c===f.value?" selected":""}>${esc(c)}</option>`).join("")}</select>`:`<input id="${id}" value="${esc(f.value)}">`;
- return `<label>${esc(f.label)}</label>${inp}`}).join("");$("set").dataset.names=JSON.stringify(s.fields.map(f=>f.name))}
+async function loadSet(){const s=await api("/api/settings");const groups=[["Hardware",["box","spotter"]],["Area & GPS",["area"]],["Radio receivers",["sdr"]],["Learning & sharing",["learning","share"]],["Software updates",["update"]]];
+ const render=f=>{const id="s_"+f.name.replace(".","_");let inp=f.choices?`<select id="${esc(id)}">${f.choices.map(c=>`<option${c===f.value?" selected":""}>${esc(c)}</option>`).join("")}</select>`:`<input id="${esc(id)}" value="${esc(f.value)}">`;return `<label for="${esc(id)}">${esc(f.label)}</label>${inp}`};
+ const used=new Set(groups.flatMap(g=>g[1]));const group=(title,fields)=>fields.length?`<fieldset><legend>${esc(title)}</legend>${fields.map(render).join("")}</fieldset>`:"";
+ $("set").innerHTML=groups.map(([title,keys])=>group(title,s.fields.filter(f=>keys.includes(f.name.split(".")[0])))).join("")+group("Other",s.fields.filter(f=>!used.has(f.name.split(".")[0])));$("set").dataset.names=JSON.stringify(s.fields.map(f=>f.name))}
 $("save").onclick=async()=>{const b={};JSON.parse($("set").dataset.names||"[]").forEach(n=>b[n]=$("s_"+n.replace(".","_")).value);
  try{const r=await api("/api/settings",b);$("setmsg").textContent=r.message;setTimeout(()=>location.reload(),10000)}catch(e){$("setmsg").textContent="Not saved: "+e.message}};
 let polling=null;function showJob(j){$("job").hidden=!j.lines.length;$("job").textContent=j.lines.join("\n");
@@ -548,7 +593,7 @@ async function openMap(){if(!window.L){const c=document.createElement("link");c.
   if(m.map){try{if(!window.protomapsL)await loadJs("/static/protomaps-leaflet.js");protomapsL.leafletLayer({url:"/tiles/"+m.state+".pmtiles",flavor:"dark",lang:"en",
     attribution:'© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> contributors · <a href="https://protomaps.com">Protomaps</a>'}).addTo(lmap)}catch(e){}}
   else{L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(lmap);
-   $("mapnote").textContent="Online map (needs the phone's internet). Build the offline map on the Update tab."}
+   $("mapnote").textContent="Online map (needs the phone's internet). Build the offline map in Setup."}
   places=L.layerGroup().addTo(lmap);(m.places||[]).forEach(p=>L.marker([p.lat,p.lon],{icon:L.divIcon({className:"",html:`<div style="width:10px;height:10px;background:${p.k==="police"?"#1d4ed8":"#a855f7"}"></div>`})}).bindPopup(esc(p.name)).addTo(places));
   layer=L.layerGroup().addTo(lmap)}
  const d=await api("/api/drives");$("drive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}"${i===d.drives.length-1?" selected":""}>${esc(x.label)}</option>`).join("");
@@ -570,8 +615,8 @@ async function loadAutomatic(){
   const a=await api("/api/automatic");
   if(!a.available){$("autostatus").textContent=a.message;$("autopatterns").textContent="USB drive required.";$("autorecent").textContent="";return}
   $("autostatus").innerHTML=row("Recording",a.enabled?(a.active?"Capturing encounter":"Ready"):"Disabled",a.active?"ok":"")+row("Trigger",a.threshold+"/8 · K ±"+a.tolerance+" MHz")+row("Completed encounters",a.completed_encounters)+row("Partial encounters",a.partial_encounters)+row("Drive database (all logging)",(a.database_bytes/1048576).toFixed(1)+" MB");
-  $("autorecent").innerHTML=a.recent.map(e=>row(new Date(e.started*1000).toLocaleString(),Object.entries(e.triggers).map(([k,v])=>k+" "+v.peak+"/8").join(", ")+(e.complete?"":" · partial")+(e.limited?" · observation cap reached":""))).join("")||"No captured encounters.";
-  $("autopatterns").innerHTML=a.patterns.map((p,i)=>'<div class="tasktext" style="padding:8px 0;border-bottom:1px solid var(--line)"><strong>'+esc(p.signature)+'</strong> <span class="mu">'+esc({b:"BLE",w:"Wi-Fi",r:"SDR"}[p.source]||p.source)+'</span><div>'+p.encounters+' encounters · '+p.background_windows+' background windows · manual +'+p.manual_positive+' / −'+p.manual_negative+'</div><div class="mu">Ka '+p.ka+' · Laser '+p.laser+' · K24.125 '+p.k125+' · K24.150 '+p.k150+' · '+esc(p.review)+'</div><div class="mu">Peak before / during / after: '+[p.pre,p.during,p.after].map(n=>n==null?"—":n).join(" / ")+' '+(p.source==="r"?"dB rise":"dBm")+'</div><div class="btns"><button data-auto-i="'+i+'" data-auto-s="approved">Approve candidate</button><button data-auto-i="'+i+'" data-auto-s="rejected">Reject candidate</button><button data-auto-i="'+i+'" data-auto-s="candidate">Reset review</button></div></div>').join("")||"No completed encounter observations yet.";
+  $("autorecent").innerHTML=a.recent.map(e=>row(new Date(e.started*1000).toLocaleString(),Object.entries(e.triggers).map(([k,v])=>k+(v.peak==null?" confirmed":" "+v.peak+"/8")).join(", ")+(e.complete?"":" · partial")+(e.limited?" · observation cap reached":""))).join("")||"No captured encounters.";
+  $("autopatterns").innerHTML=a.patterns.map((p,i)=>'<div class="tasktext" style="padding:8px 0;border-bottom:1px solid var(--line)"><strong>'+esc(p.signature)+'</strong> <span class="mu">'+esc({b:"BLE",w:"Wi-Fi",r:"SDR"}[p.source]||p.source)+'</span><div>'+p.encounters+' encounters · '+p.background_windows+' background windows · manual +'+p.manual_positive+' / −'+p.manual_negative+'</div><div class="mu">Ka '+p.ka+' · Laser '+p.laser+' · K24.125 '+p.k125+' · K24.150 '+p.k150+' · Manual '+(p.manual_encounters||0)+' · '+esc(p.review)+'</div><div class="mu">Peak before / during / after: '+[p.pre,p.during,p.after].map(n=>n==null?"—":n).join(" / ")+' '+(p.source==="r"?"dB rise":"dBm")+'</div><div class="btns"><button data-auto-i="'+i+'" data-auto-s="approved">Approve candidate</button><button data-auto-i="'+i+'" data-auto-s="rejected">Reject candidate</button><button data-auto-i="'+i+'" data-auto-s="candidate">Reset review</button></div></div>').join("")||"No completed encounter observations yet.";
   $("autopatterns").querySelectorAll("[data-auto-i]").forEach(b=>b.onclick=async()=>{const p=a.patterns[+b.dataset.autoI];try{await api("/api/automatic/review",{source:p.source,signature:p.signature,status:b.dataset.autoS});loadAutomatic()}catch(e){$("autostatus").textContent=e.message}});
  }catch(e){$("autostatus").textContent=e.message}
 }
