@@ -45,7 +45,8 @@ class App:
         h, now = self.hub, time.time()
         st = self.cfg.load_state()
         shown = sorted((x for x in h.hits.values() if x.shown), key=lambda x: -x.score)
-        sp_up = bool(self.reader.path) and now - h.sp_last < 75
+        sp_diag = self.reader.diagnostics() if hasattr(self.reader, 'diagnostics') else {}
+        sp_up = sp_diag.get('up', bool(self.reader.path) and now - h.sp_last < 75)
         g = self.gps
         if g is None or not getattr(g, "port", None):
             gps = "no GPS puck"
@@ -58,7 +59,7 @@ class App:
             "version": VERSION,
             "display": {"up": self.link.up, "address": self.cfg.display_address or st.get("display", ""),
                         **(self.link.diagnostics() if hasattr(self.link, "diagnostics") else {})},
-            "spotter": {"up": sp_up, "fw": h.sp["fw"], "port": self.reader.path or "", "ble": h.sp_rates[0], "wifi": h.sp_rates[1]},
+            "spotter": {"up": sp_up, "fw": h.sp["fw"], "port": self.reader.path or "", "ble": h.sp_rates[0], "wifi": h.sp_rates[1], **sp_diag},
             "sdr": [{"name": n, "bands": [b.b.name for b in dets.values()]} for n, (_t, _k, dets) in self.sdrs.tasks.items()],
             "area": self.area.where, "gps": gps, "speed": speed,
             "hits": [{"rule": x.rule, "name": x.name + (" (passed it)" if x.passed(h.odo) else ""), "score": x.score, "rssi": x.rssi,

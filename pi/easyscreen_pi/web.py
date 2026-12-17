@@ -360,7 +360,7 @@ nav button{flex:none}table{width:100%;border-collapse:collapse}th,td{text-align:
 .card h2{font-size:15px;margin:0 0 8px}button,select,input{font:inherit;color:inherit;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
 button.pri{background:linear-gradient(90deg,#ffb000,#ff9a00);color:#1a1100;border:0;font-weight:700}button.on{background:var(--am);color:#1a1100;border-color:var(--am)}
 button:disabled{opacity:.45}.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #222832}.row:last-child{border:0}
-.row span:first-child{color:var(--mu)}.ok{color:var(--ok)}.bad{color:var(--bad)}.mu{color:var(--mu);font-size:13px}label{display:block;margin:8px 0 3px;color:var(--mu);font-size:13px}
+.row span:first-child{color:var(--mu);flex-shrink:0}.row span:last-child{min-width:0;overflow-wrap:anywhere}.ok{color:var(--ok)}.bad{color:var(--bad)}.mu{color:var(--mu);font-size:13px}label{display:block;margin:8px 0 3px;color:var(--mu);font-size:13px}
 input,select{width:100%}pre{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;background:#0a0c10;border-radius:9px;padding:10px;max-height:60vh;overflow:auto}
 #map{height:62vh;border-radius:12px;margin:0 0 12px;background:#1b1f27}.legend span.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px 0 10px;vertical-align:middle}
 .legend span.sq{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;vertical-align:middle}.btnl{color:inherit;text-decoration:none;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
@@ -500,7 +500,7 @@ async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("
 async function loadSt(){try{const s=await api("/api/status");
  $("hl").innerHTML=(s.health||[]).map(h=>row(h.name,HL[h.state][0]+(h.why?": "+h.why:""),HL[h.state][1])).join("");
  $("st").innerHTML=row("Version",s.version)+row("Display",s.display.up?"linked "+s.display.address:"not linked"+(s.display.address?" ("+s.display.address+")":" (not paired yet)"),s.display.up?"ok":"bad")
- +row("Spotter",s.spotter.up?(s.spotter.fw+" on "+s.spotter.port+", BT "+s.spotter.ble+"/s, Wi-Fi "+s.spotter.wifi+"/s"):"not found",s.spotter.up?"ok":"bad")
+ +row("Spotter",s.spotter.up?(s.spotter.fw+" on "+s.spotter.port+", BT "+s.spotter.ble+"/s, Wi-Fi "+s.spotter.wifi+"/s"):(s.spotter.state||"not found"),s.spotter.up?"ok":"bad")
  +s.sdr.map(d=>row(d.name,d.bands.join(", "))).join("")+row("Area",s.area||"(none set)")+row("GPS",s.gps)+row("Speed source",s.speed)
  +row("Network",s.net.ssid?s.net.ssid+" ("+s.net.ip+")":s.net.ip||"?")+row("SD card",s.protected?"protected (read-only)":"writable",s.protected?"ok":"")
  +row("USB drive",s.storage.usb?s.storage.free_mb+" MB free":"none: nothing is logged",s.storage.usb?"ok":"bad")+(s.detector.length?row("Detector",s.detector.join(", ")):"");

@@ -195,6 +195,79 @@ class SpotterPty(unittest.TestCase):
         heard = os.read(m, 200).decode()
         self.assertIn("hub\n", heard)
 
+    def test_silent_port_retries_then_rescans_and_recovers(self):
+        from unittest.mock import patch
+        clock = [0.0]
+        paths, writes, states = [], [], []
+        r = spmod.SpotterReader("auto", 0, on_line=lambda l: None, on_state=states.append)
+
+        class Serial:
+            def __init__(self, number):
+                self.number, self.reads, self.closed = number, 0, False
+            def write(self, data):
+                writes.append((self.number, data))
+            def read(self, size):
+                clock[0] += 1
+                self.reads += 1
+                if self.number == 1:
+                    return b"# boot noise\nS|bad|0|0|0\n"
+                if self.reads == 1:
+                    return b"I|0.3.0|Spotter|roof|25\n"
+                if self.number == 3:
+                    self.assert_ready()
+                    r.stop.set()
+                return b""
+            def assert_ready(self):
+                self_test.assertTrue(r.diagnostics()["up"])
+            def close(self):
+                self.closed = True
+
+        self_test = self
+        ports = []
+        def scan(setting):
+            return "/dev/ttyUSB%d" % len(paths)
+        def open_port(path):
+            paths.append(path)
+            port = Serial(len(paths))
+            ports.append(port)
+            return port
+        with patch.object(spmod, "find_port", side_effect=scan), patch.object(r, "_open", side_effect=open_port), \
+             patch.object(spmod.time, "monotonic", side_effect=lambda: clock[0]), patch.object(r.paused, "wait"):
+            r._run()
+        self.assertEqual(paths, ["/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyUSB2"])
+        self.assertEqual(states, [True, False, True, False, True, False])
+        self.assertEqual(r.recovery_attempts, 2)
+        self.assertGreaterEqual(writes.count((1, b"hello\n")), 5)
+        self.assertGreaterEqual(writes.count((2, b"hello\n")), 2)
+        self.assertTrue(all(port.closed for port in ports))
+        self.assertFalse(r.diagnostics()["up"])
+
+    def test_delayed_handshake_recovers_without_reopening(self):
+        from unittest.mock import patch
+        clock = [0.0]
+        sent = []
+        r = spmod.SpotterReader("/dev/fake", 0, on_line=lambda l: None)
+        class Serial:
+            def write(self, data):
+                sent.append(data)
+            def read(self, size):
+                clock[0] += 1
+                if len(sent) == 2 and not r.connection_ready:
+                    return b"S|8|0|0|0\n"
+                if r.connection_ready:
+                    self_test.assertTrue(r.diagnostics()["up"])
+                    r.stop.set()
+                return b""
+            def close(self):
+                pass
+        self_test = self
+        with patch.object(r, "_open", return_value=Serial()) as opened, \
+             patch.object(spmod.time, "monotonic", side_effect=lambda: clock[0]), patch.object(r.paused, "wait"):
+            r._run()
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual(sent, [b"hello\n", b"hello\n"])
+        self.assertEqual(r.recovery_attempts, 0)
+
     def test_find_port(self):
         self.assertEqual(spmod.find_port("/dev/ttyUSB7"), "/dev/ttyUSB7")
 
@@ -576,6 +649,22 @@ class HealthAndAccuracy(unittest.TestCase):
         hub.sp_last = now - 200                                                   # a Spotter gone quiet
         self.assertEqual({i["name"]: i["state"] for i in health.check(hub, None, types.SimpleNamespace(path="/dev/ttyUSB0"), None, gps,
                           None, cfg, now)}["Spotter"], "down")
+
+    def test_spotter_recovery_stays_visible_as_fault(self):
+        from easyscreen_pi import health
+        cfg = types.SimpleNamespace(spotter_port="auto", sdr_enabled="off", gps_port="off", usb_expected=False)
+        hub = types.SimpleNamespace(sp_last=time.time())  # even recent debug output cannot mask a fault
+        r = spmod.SpotterReader("auto", 0, on_line=lambda l: None)
+        r.path = "/dev/fake"
+        r.recovery_attempts = 1
+        items = health.check(hub, None, r, None, None, None, cfg)
+        self.assertIn("Spotter", health.down(items))
+        self.assertIn("attempting recovery", next(i["why"] for i in items if i["name"] == "Spotter"))
+        r.last_valid = time.monotonic()
+        r.connection_ready = True
+        self.assertNotIn("Spotter", health.down(health.check(hub, None, r, None, None, None, cfg)))
+        r.paused.set()
+        self.assertIn("Spotter", health.down(health.check(hub, None, r, None, None, None, cfg)))
 
     def test_sdr_health(self):
         from easyscreen_pi.radio import SdrManager
