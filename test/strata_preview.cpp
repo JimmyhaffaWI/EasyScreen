@@ -13,6 +13,8 @@ struct Render {
       rect(x+i,y+j,1,1,((p>>11)*255/31<<16)|(((p>>5)&63)*255/63<<8)|((p&31)*255/31));
     }return true;
   }
+  void textBg(int x,int y,int w,int h,const char* s,unsigned c,int size,unsigned){text(x,y,w,h,s,c,size);}
+  void rowText(int x,int y,int w,int h,const char* s,unsigned c,int size){text(x,y,w,h,s,c,size);}
   void text(int x,int y,int w,int h,const char* s,unsigned c,int size){printf("F %d %d %d %d %u %d %s\n",x,y,w,h,c,size,s);}
 };
 int main(int argc,char** argv) {

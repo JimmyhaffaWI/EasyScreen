@@ -52,6 +52,8 @@ LV_FONT_DECLARE(font_hz130) LV_FONT_DECLARE(font_hz104) LV_FONT_DECLARE(font_hz3
 namespace ui {
 #if THEME_STRATA
 static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
+static int gStAccent=0,gStPiMode=0;
+static bool gStBandMatch=false;
 static bool gStrata12h=true,gStrataClockSync=false;
 static char gStrataClockMsg[90]="";
 static char gStrataModel[24]="";
@@ -64,8 +66,8 @@ static bool gHud = false;                  // "hud": mirror left-right for a win
 static int gColSrc = 0;                    // "colsrc": 0 = match the detector, 1 = manual (per band, "acol" + "frame")
 static int gFrameCol = 5;                  // "frame": manual frame/accent colour, index into r8::BG_PALETTE
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_COBRA, PG_STRATA, PG_STVEH, PG_STCLOCK };
-enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN, K_COBRA, K_STRATA, K_STVEH, K_STCLOCK, K_PI };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_ORIENT, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_COBRA, PG_STRATA, PG_STVEH, PG_STCLOCK, PG_STBRIGHT, PG_STLINK };
+enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_ORIENT, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_UPDATE, K_WIFI, K_KEYS, K_UPRUN, K_COBRA, K_STRATA, K_STVEH, K_STCLOCK, K_PI, K_STALERT, K_STBRIGHT, K_STLINK };
 static Page page = PG_MAIN;
 static Kind cur = K_NONE;
 static PiView gPv;                         // the Pi box's alert and link (spotter_link.h), refreshed by loop()
@@ -122,7 +124,7 @@ static void thLoad();                     // the look's own settings from prefer
 #endif
 static uint32_t accentRGB(const r8::DetSettings& d) {
 #if THEME_STRATA
-  if(!gColSrc)return strata::lime;
+  return strata::palette[gStAccent];
 #endif
   const uint32_t c = v1Look() ? V1_RED : r8::BG_PALETTE[(gColSrc ? gFrameCol : d.bgColor) & 7];
 #if THEME_NEXUS
@@ -2638,7 +2640,7 @@ static void build(Kind k, const Snap& s) {
 #else
     case K_IDLE:
 #if THEME_STRATA
-      stBuildIdle(scr,s.det);
+      stMenuPage=0;stBuildIdle(scr,s.det);
 #elif THEME_NEXUS
       nxBuildIdle(scr, s.det);
 #else
@@ -2647,12 +2649,24 @@ static void build(Kind k, const Snap& s) {
       break;
     case K_ALERT:  buildAlert(scr, s.det); break;
 #endif
-    case K_MENU:   buildMenu(scr, s.det); break;
+    case K_MENU:
+#if THEME_STRATA
+      stListBuild(scr,stMenuTap,6);
+#else
+      buildMenu(scr,s.det);
+#endif
+      break;
     case K_ORIENT: buildOrient(scr, s.det); break;
 #if THEME_GFX
     case K_COLORS: thColorsBuild(scr, s.det); break;
 #else
-    case K_COLORS: buildColors(scr, s.det); break;
+    case K_COLORS:
+#if THEME_STRATA
+      stListBuild(scr,stColorTap,3);
+#else
+      buildColors(scr,s.det);
+#endif
+      break;
 #endif
     case K_DIAG:   buildDiag(scr, s.det); break;
     case K_FORGET: buildForget(scr, s.det); break;
@@ -2666,6 +2680,9 @@ static void build(Kind k, const Snap& s) {
     case K_STRATA: stSettings(scr,s.det);break;
     case K_STVEH: stVehicle(scr,s.det);break;
     case K_STCLOCK: stClock(scr,s.det);break;
+    case K_STALERT: stBuildWarning(scr);break;
+    case K_STBRIGHT: stBrightness(scr,s.det);break;
+    case K_STLINK: stListBuild(scr,stLinkTap,6);break;
 #endif
 
     case K_PI:     piBuild(scr, s.det); break;
@@ -2679,7 +2696,7 @@ static void build(Kind k, const Snap& s) {
   switchedMs = millis();
   rebuild = false;
   static const char* const nm[] = {"none", "idle", "alert", "menu", "orientation", "colors", "diagnostics", "forget",
-                                   "detector", "update", "wifi", "keyboard", "updating", "cobra", "strata", "strata vehicle", "strata clock", "pi alert"};
+                                   "detector", "update", "wifi", "keyboard", "updating", "cobra", "strata", "strata vehicle", "strata clock", "pi alert", "strata alert", "strata brightness", "strata connections"};
   if (t4::touchLog) Serial.printf("[ui] screen: %s (%dx%d)\n", nm[k], t4::width(), t4::height());
 }
 
@@ -2737,6 +2754,7 @@ static void begin() {
   }
   gColSrc = prefs.getUChar("colsrc", 0) ? 1 : 0;
 #if THEME_STRATA
+  gStAccent=strata::colorIndex(prefs.getUChar("staccent",gColSrc?1+(prefs.getUChar("frame",5)&7):0));gStPiMode=strata::piMode(prefs.getUChar("stpimode",0));gStBandMatch=prefs.getBool("stbandmatch",gColSrc!=0);
   gStrataPanel=strata::panel(prefs.getUChar("stpanel",0));gStrataBrand=strata::brand(prefs.getUChar("stbrand",0));
   strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
   gStrataLogo=strata::logoStyle(prefs.getUChar("stlogo",0)); gStrataZone=strata::zone(prefs.getUChar("stzone",0)); gStrata12h=prefs.getUChar("st12h",1)!=0;
@@ -2834,8 +2852,14 @@ static void loop(const View& vIn) {
     case PG_STRATA: want=K_STRATA;break;
     case PG_STVEH: want=K_STVEH;break;
     case PG_STCLOCK: want=K_STCLOCK;break;
+    case PG_STBRIGHT: want=K_STBRIGHT;break;
+    case PG_STLINK: want=K_STLINK;break;
 #endif
-    default:        want = warn ? K_ALERT : piAlert ? K_PI : K_IDLE;
+    default:
+#if THEME_STRATA
+      if(stSimple(v,s)){want=K_STALERT;break;}
+#endif
+      want = warn ? K_ALERT : piAlert ? K_PI : K_IDLE;
   }
   // Any page follows the linked detector's colors: rebuild when its frame color changes (switching from a blue DS1 to a
   // red R4 left the picker and menu blue until you left the page).
@@ -2863,12 +2887,24 @@ static void loop(const View& vIn) {
       break;
     case K_ALERT:  updateAlert(v, s); break;
 #endif
-    case K_MENU:   updateMenu(v); break;
+    case K_MENU:
+#if THEME_STRATA
+      stMenuUpdate(v,s);
+#else
+      updateMenu(v);
+#endif
+      break;
     case K_ORIENT: updateOrient(s.det); break;
 #if THEME_GFX
     case K_COLORS: thColorsUpdate(s.det); break;
 #else
-    case K_COLORS: updateColors(s.det); break;
+    case K_COLORS:
+#if THEME_STRATA
+      stColorUpdate(v,s);
+#else
+      updateColors(s.det);
+#endif
+      break;
 #endif
     case K_DIAG:   updateDiag(v); break;
     case K_FINDDET: updateFindDet(); break;
@@ -2876,6 +2912,10 @@ static void loop(const View& vIn) {
     case K_WIFI:   updateWifi(); break;
     case K_COBRA:  updateCobra(); break;
 
+    #if THEME_STRATA
+    case K_STALERT: stWarning(v,s);break;
+    case K_STLINK: stLinkUpdate(v,s);break;
+#endif
     case K_PI:     piUpdate(v, s); break;
     default: break;
   }
