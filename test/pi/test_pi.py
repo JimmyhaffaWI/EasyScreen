@@ -1255,10 +1255,16 @@ class UpdaterTest(unittest.TestCase):
                 self.files["pi/easyscreen_pi/" + f] = open(os.path.join(ROOT, "pi/easyscreen_pi", f), "rb").read()
         files = self.files
 
+        self.revision = "a" * 40
+        self.urls = []
         def fetch(url, timeout=60):
+            self.urls.append(url)
+            if "/commits/" in url:
+                return json.dumps({"sha": self.revision}).encode()
             if "/git/trees/" in url:
+                self.assertIn("/" + self.revision + "?", url)
                 return json.dumps({"tree": [{"path": p, "type": "blob", "sha": updater.git_sha(d)} for p, d in files.items()]}).encode()
-            path = url.split("/test-branch/", 1)[1]
+            path = url.split("/" + "a" * 40 + "/", 1)[1]
             return files[path]
         self.tmp = tempfile.mkdtemp()
         self.cfg = Config(CONF); self.cfg.branch = "test-branch"; self.cfg.area_state = "WI"
@@ -1282,6 +1288,14 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(open(os.path.join(self.cfg.freqs_dir, "WI.json.gz"), "rb").read(), b"gzdata")
         self.assertFalse(self.u.check("0.3.0")["channels"]["update"])                 # now current
         img = self.u.spotter_image(); self.assertEqual(open(img, "rb").read()[:1], b"\xe9"); os.remove(img)
+
+    def test_install_uses_checked_revision_after_branch_moves(self):
+        self.u.check("0.2.0")
+        self.revision = "b" * 40
+        self.urls.clear()
+        self.assertEqual(self.u.install_channels(), 2)
+        self.assertTrue(all("/" + "a" * 40 + "/" in url for url in self.urls))
+        self.assertEqual(self.u.last["_revision"], "a" * 40)
 
     def test_bad_download_and_broken_program(self):
         self.u.check("0.2.0")

@@ -1,6 +1,6 @@
 """Manual updates from GitHub (the phone page's Update tab). Nothing here runs by itself.
 
-Check: one GitHub API call lists the branch's files with their git hashes; the Pi compares
+Check: resolve the branch to a commit, then list that commit's files and git hashes; the Pi compares
   - its program (pi/easyscreen_pi/*.py): the VERSION in the branch's __init__.py against its own
   - the channel file for its state (pi/freqs/<ST>.json.gz, index.json): the git hash against the file it has
   - the Spotter's firmware (spotter/dist/spotter_esp32-full-0x0.bin): SPOTTER_FW in src/spotter/spotter_main.cpp
@@ -10,7 +10,7 @@ read-only SD card (persist.py). The program folder is swapped whole and the old 
 new one keeps failing to start, guard.sh puts the old one back. The Spotter is flashed over its USB cable with esptool
 (the whole chip is erased first, like the installer page does).
 """
-import hashlib, json, logging, os, re, shutil, subprocess, sys, tempfile, urllib.request
+import hashlib, json, logging, os, re, shutil, subprocess, sys, tempfile, urllib.request, urllib.parse
 
 from . import VERSION
 
@@ -44,11 +44,21 @@ class Updater:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
 
-    def _raw(self, path):
-        return self.fetch("%s/%s/%s/%s" % (self.raw, self.cfg.repo, self.cfg.branch, path))
+    def _revision(self):
+        ref = urllib.parse.quote(self.cfg.branch, safe="")
+        c = json.loads(self.fetch("%s/repos/%s/commits/%s" % (self.api, self.cfg.repo, ref)))
+        revision = c.get("sha", "")
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise IOError("GitHub did not return a valid commit SHA")
+        return revision
 
-    def _tree(self):
-        t = json.loads(self.fetch("%s/repos/%s/git/trees/%s?recursive=1" % (self.api, self.cfg.repo, self.cfg.branch)))
+    def _raw(self, path, revision):
+        return self.fetch("%s/%s/%s/%s" % (self.raw, self.cfg.repo, revision, path))
+
+    def _tree(self, revision):
+        t = json.loads(self.fetch("%s/repos/%s/git/trees/%s?recursive=1" % (self.api, self.cfg.repo, revision)))
+        if t.get("truncated"):
+            raise IOError("GitHub returned an incomplete file list")
         return {e["path"]: e["sha"] for e in t.get("tree", []) if e.get("type") == "blob"}
 
     @staticmethod
@@ -60,10 +70,12 @@ class Updater:
             return None
 
     def check(self, spotter_fw=""):
-        tree = self._tree()
-        out = {"branch": self.cfg.branch}
+        self.last = None
+        revision = self._revision()
+        tree = self._tree(revision)
+        out = {"branch": self.cfg.branch, "_revision": revision}
         new_v = "?"
-        m = re.search(rb'VERSION\s*=\s*"([^"]+)"', self._raw("pi/easyscreen_pi/__init__.py"))
+        m = re.search(rb'VERSION\s*=\s*"([^"]+)"', self._get("pi/easyscreen_pi/__init__.py", tree, revision))
         if m:
             new_v = m.group(1).decode()
         files = sorted(p for p in tree if p.startswith("pi/easyscreen_pi/") and p.endswith(".py"))
@@ -91,7 +103,7 @@ class Updater:
         out["channels"] = {"state": st, "update": bool(ch), "files": ch,
                            "available": bool(st and "pi/freqs/%s.json.gz" % st in tree)}
         sp_new = "?"
-        m = re.search(rb'#define SPOTTER_FW "([^"]+)"', self._raw(SPOTTER_SRC))
+        m = re.search(rb'#define SPOTTER_FW "([^"]+)"', self._get(SPOTTER_SRC, tree, revision))
         if m:
             sp_new = m.group(1).decode()
         out["spotter"] = {"have": spotter_fw or "?", "new": sp_new,
@@ -101,15 +113,20 @@ class Updater:
         self.last = out
         return {k: v for k, v in out.items() if not k.startswith("_")}
 
-    def _get(self, path, tree):
-        data = self._raw(path)
-        if tree.get(path) and git_sha(data) != tree[path]:
+    def _get(self, path, tree, revision):
+        if path not in tree:
+            raise IOError("%s missing from update revision" % path)
+        data = self._raw(path, revision)
+        if git_sha(data) != tree[path]:
             raise IOError("%s didn't download correctly (hash mismatch)" % path)
         return data
 
     def install_pi(self):
         """The program and its guard script. Returns how many files changed (0: already current)."""
-        tree = (self.last or {}).get("_tree") or self.check() and self.last["_tree"]
+        if self.last is None:
+            self.check()
+        snapshot = self.last
+        tree, revision = snapshot["_tree"], snapshot["_revision"]
         files = [p for p in tree if p.startswith("pi/easyscreen_pi/")]
         if not files:
             raise IOError("no program files found on branch %s" % self.cfg.branch)
@@ -119,7 +136,7 @@ class Updater:
             os.makedirs(pkg)
             for p in files:
                 with open(os.path.join(pkg, os.path.basename(p)), "wb") as f:
-                    f.write(self._get(p, tree))
+                    f.write(self._get(p, tree, revision))
             # The program must at least load before it replaces the running one.
             r = subprocess.run([sys.executable, "-c", "import easyscreen_pi.__main__"], cwd=stage, capture_output=True,
                                text=True, timeout=60)
@@ -127,7 +144,7 @@ class Updater:
                 raise IOError("the new version doesn't load: " + (r.stderr.strip().splitlines() or ["?"])[-1])
             for p, (dst, mode) in EXTRA.items():
                 if p in tree:
-                    self.persist.write(dst, self._get(p, tree), mode)
+                    self.persist.write(dst, self._get(p, tree, revision), mode)
             # The backup and durable transaction marker are created together on the real filesystem.
             self.persist.replace_dir(pkg, os.path.join(self.app_dir, "easyscreen_pi"),
                                      marker=os.path.join(self.app_dir, ".updated"))
@@ -137,11 +154,14 @@ class Updater:
         return len(files)
 
     def install_channels(self):
-        tree = (self.last or {}).get("_tree") or self.check() and self.last["_tree"]
+        if self.last is None:
+            self.check()
+        snapshot = self.last
+        tree, revision = snapshot["_tree"], snapshot["_revision"]
         n = 0
         for p in [p for p in tree if p.startswith("pi/freqs/") or p == COMMUNITY]:
             dst = os.path.join(self.cfg.freqs_dir, os.path.basename(p))
-            data = self._get(p, tree)
+            data = self._get(p, tree, revision)
             if p == "pi/freqs/index.json" and os.path.exists(dst):
                 new = json.loads(data)
                 with open(dst) as f:
@@ -158,10 +178,13 @@ class Updater:
         return n
 
     def spotter_image(self):
-        tree = (self.last or {}).get("_tree") or self.check() and self.last["_tree"]
+        if self.last is None:
+            self.check()
+        snapshot = self.last
+        tree, revision = snapshot["_tree"], snapshot["_revision"]
         if SPOTTER_BIN not in tree:
             raise IOError("no Spotter firmware on branch %s" % self.cfg.branch)
-        data = self._get(SPOTTER_BIN, tree)
+        data = self._get(SPOTTER_BIN, tree, revision)
         fd, path = tempfile.mkstemp(suffix=".bin", prefix="spotter-")
         with os.fdopen(fd, "wb") as f:
             f.write(data)
