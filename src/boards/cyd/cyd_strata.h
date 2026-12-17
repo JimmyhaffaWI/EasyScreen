@@ -1,13 +1,21 @@
 #pragma once
 struct StrataTft {
+#if CROWPANEL_STRATA
+  int X(int v){return crowstrata::x(v);}
+  int Y(int v){return crowstrata::y(v);}
+#else
+  int X(int v){return v;}
+  int Y(int v){return v;}
+#endif
   bool changed(int i,const char* k){return chg(i,k);}
-  void rect(int x,int y,int w,int h,unsigned c){tft.fillRect(x,y,w,h,u565(c));}
-  void triangle(int x,int y,int a,int b,int c,int d,unsigned col){tft.fillTriangle(x,y,a,b,c,d,u565(col));}
-  void dot(int x,int y,int r,unsigned c){tft.fillCircle(x,y,r,u565(c));}
+  void rect(int x,int y,int w,int h,unsigned c){tft.fillRect(X(x),Y(y),X(x+w)-X(x),Y(y+h)-Y(y),u565(c));}
+  void triangle(int x,int y,int a,int b,int c,int d,unsigned col){tft.fillTriangle(X(x),Y(y),X(a),Y(b),X(c),Y(d),u565(col));}
+  void dot(int x,int y,int r,unsigned c){tft.fillCircle(X(x),Y(y),Y(r),u565(c));}
   bool logo(int x,int y,int w,int h,int make,int style){
     auto l=strata::image(make,style);if(!l.px)return false;
+    w=X(x+w)-X(x);h=Y(y+h)-Y(y);x=X(x);y=Y(y);
     int dw=w,dh=h;strata::fit(l,dw,dh);x+=(w-dw)/2;y+=(h-dh)/2;
-    uint16_t row[320];tft.setSwapBytes(true);
+    uint16_t row[BOARD_SCREEN_W];tft.setSwapBytes(true);
     for(int iy=0;iy<dh;iy++){for(int ix=0;ix<dw;ix++)row[ix]=strata::pixel(l,ix,iy,dw,dh);
 #ifndef NO_TEXT_SPRITE
       if(gInStrip)gStrip.pushImage(x,y+iy,dw,1,row);else
@@ -17,9 +25,15 @@ struct StrataTft {
   }
   void textBg(int x,int y,int w,int h,const char* s,unsigned c,int size,unsigned back){
     static const Fnt* const big[]={&FB24x2,&FB32,&FB24,&FB18,&FB12,&FB9};
+    #if CROWPANEL_STRATA
+    static const Fnt* const mid[]={&FB32,&FB24,&FB18,&FB12,&FB9,&F2};
+    static const Fnt* const small[]={&FB18,&FB12,&FB9,&F2,&F1};
+    textBox(X(x),Y(y),X(x+w)-X(x),Y(y+h)-Y(y),s,u565(c),size==2?big:size==1?mid:small,size==2?6:size==1?6:5,MC_DATUM,u565(back));
+#else
     textBox(x,y,w,h,s,u565(c),size==2?big:size==1?L_BIG:L_SM,size==2?6:size==1?4:3,MC_DATUM,u565(back));
+#endif
   }
-  void rowText(int x,int y,int w,int h,const char* s,unsigned c,int size){textBox(x,y,w,h,s,u565(c),size?L_BIG:L_SM,size?4:3,ML_DATUM,u565(strata::bg));}
+  void rowText(int x,int y,int w,int h,const char* s,unsigned c,int size){textBox(X(x),Y(y),X(x+w)-X(x),Y(y+h)-Y(y),s,u565(c),size?L_BIG:L_SM,size?4:3,ML_DATUM,u565(strata::bg));}
   void text(int x,int y,int w,int h,const char* s,unsigned c,int size){textBg(x,y,w,h,s,c,size,strata::bg);}
 };
 static void strataIdle(const View& v,const Snap& s){

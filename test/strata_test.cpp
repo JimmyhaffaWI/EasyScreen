@@ -1,5 +1,6 @@
 #include "../src/boards/strata_layout.h"
 #include <cassert>
+#include "../src/boards/crowpanel/strata_geometry.h"
 #include <cstdio>
 #include <string>
 struct Sink {
@@ -13,6 +14,9 @@ struct Sink {
   void text(int x,int y,int w,int h,const char* s,unsigned,int){rect(x,y,w,h,0);assert(s&&strlen(s)<64);}
 };
 int main(){
+  assert(crowstrata::x(320)==480 && crowstrata::y(240)==320);
+  for(int x=0;x<320;x++)for(int p=crowstrata::x(x);p<crowstrata::x(x+1);p++)assert(crowstrata::logicalX(p)==x);
+  for(int y=0;y<240;y++)for(int p=crowstrata::y(y);p<crowstrata::y(y+1);p++)assert(crowstrata::logicalY(p)==y);
   assert(strata::panel(-1)==0&&strata::panel(99)==0);
   assert(strata::brand(-1)==0&&strata::brand(99)==0);
   assert(strata::heading("NW")==7&&strata::heading("")==-1);

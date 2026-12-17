@@ -1,0 +1,7 @@
+{
+  "id": "crowpanel",
+  "button": "CroPanel Advance 3.5",
+  "ds1": true,
+  "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
+  "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin"
+}

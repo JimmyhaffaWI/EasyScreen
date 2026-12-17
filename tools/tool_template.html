@@ -330,8 +330,8 @@ function onReply(l) {
   const p = l.split(" ");
   switch (p[0]) {
     case "@VER": { const m = {}; l.slice(5).split(" ").forEach(kv => { const i = kv.indexOf("="); if (i > 0) m[kv.slice(0, i)] = kv.slice(i + 1); });
-      const el = $("pVer"); el.style.display = ""; el.textContent = (m.board === "t4s3" ? "T4-S3 " : "CYD ") + (m.mode || "?") + " firmware";
-      selectBoard((m.board || "").split("_")[0]); el.className = "pill ok"; el.title = l; verOk = true; setCalAvail(m.board !== "t4s3"); break; }
+      const el = $("pVer"); el.style.display = ""; el.textContent = ((m.board||"").startsWith("crowpanel") ? "CroPanel " : (m.board||"").startsWith("t4s3") ? "T4-S3 " : "CYD ") + (m.mode || "?") + " firmware";
+      selectBoard((m.board || "").split("_")[0]); el.className = "pill ok"; el.title = l; verOk = true; setCalAvail((m.board||"").startsWith("cyd")); break; }
     case "@B": lists.B[+p[1]] = p[2]; break;
     case "@L": lists.L[+p[1]] = p.slice(2).join(" "); break;
     case "@C": lists.C[+p[1]] = p.slice(2).join(" "); break;
@@ -436,7 +436,7 @@ $("bFind").onclick = async () => { if (!confirm("Forget the saved detector and r
 function setCalAvail(yes) {                      // the T4-S3's touch screen is factory calibrated
   $("bCal").disabled = !yes; $("bCal").style.opacity = yes ? "" : ".35";
   $("calMsg").textContent = yes ? "Sends the display into calibration mode: tap the 4 crosses, then tap Done."
-                                : "Not needed on the T4-S3: its touch screen is factory calibrated.";
+                                : "Not needed on this capacitive touch display.";
 }
 $("bCal").onclick = async () => { $("calMsg").textContent = "Look at the display: tap the 4 crosses with a fingertip, then tap Done in the middle."; await cmd("calib"); };
 $("fFile").onchange = () => { document.querySelector("input[name=fw][value=file]").checked = true; };
@@ -538,6 +538,7 @@ $("bFlash").onclick = async () => {
   try {
     if (which === "file") { const f = $("fFile").files[0]; if (!f) { $("flashMsg").textContent = "Choose a .bin file first."; return; } data = new Uint8Array(await f.arrayBuffer()); }
     else { if (!board) throw new Error("choose your board first"); data = await fwBytes(fwFor(which)); }
+    if (board === "crowpanel" && which !== "file" && !confirm("Confirm this is the Elecrow CrowPanel Advance 3.5-inch (480×320, 16 MB flash). The USB chip ID cannot distinguish it from a LilyGO T4-S3. Continue?")) return;
     if (!port) port = await navigator.serial.requestPort();
   } catch (e) { $("flashMsg").textContent = "Cancelled: " + e.message; return; }
   await doFlash(board, which, data, {btn: $("bFlash"), msg: $("flashMsg"), bar: $("pbar"), txt: $("pTxt")});
@@ -562,13 +563,13 @@ async function doFlash(bd, which, data, ui) {
       const got = String(chip).toUpperCase();
       const isS3 = got.includes("ESP32-S3");
       const isClassic = got.includes("ESP32") && !/ESP32-(S\d|C\d|H\d|P\d)/.test(got);
-      const ok = bd === "t4s3" ? isS3 : isClassic;
+      const ok = (bd === "t4s3" || bd === "crowpanel") ? isS3 : isClassic;
       if (!ok) {
         try { await loader.after("hard_reset"); } catch (e) {}
         try { await transport.disconnect(); } catch (e) {}
         port = null;                                     // reconnect cleanly on the next try
         throw Object.assign(new Error(isS3 || isClassic
-          ? (bd === "spotter" ? "this is not a classic ESP32 (it looks like " + (isS3 ? "an ESP32-S3" : "a display") + "). The Spotter firmware needs a classic ESP32 board. Nothing was changed on it." : "wrong display picked. This looks like a " + (isS3 ? "LilyGO T4-S3" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display.")
+          ? (bd === "spotter" ? "this is not a classic ESP32 (it looks like " + (isS3 ? "an ESP32-S3" : "a display") + "). The Spotter firmware needs a classic ESP32 board. Nothing was changed on it." : "wrong display picked. This looks like a " + (isS3 ? "ESP32-S3 display (LilyGO or CroPanel)" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display.")
           : "this display isn't one EasyScreen supports yet. Nothing was changed on it."), {wrongBoard: true});
       }
     }
@@ -580,7 +581,7 @@ async function doFlash(bd, which, data, ui) {
     // image is written whole. A re-flash means pairing it with the display again.
     const wipe = bd === "spotter" && which !== "file";
     if (wipe) say("Erasing the whole chip first (about 15-30 s)…");
-    const parts = ((bd === "t4s3" || bd === "cyd") && which !== "file" && data.length > 0xE000)
+    const parts = ((bd === "t4s3" || bd === "cyd" || bd === "crowpanel") && which !== "file" && data.length > 0xE000)
       ? [{data: data.slice(0, 0x9000), address: 0}, {data: data.slice(0xE000), address: 0xE000}]
       : [{data, address: 0}];
     await loader.writeFlash({fileArray: parts, flashSize: "keep", flashMode: "keep", flashFreq: "keep",
