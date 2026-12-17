@@ -1232,6 +1232,40 @@ class PersistTest(unittest.TestCase):
 
 
 class WebTest(unittest.TestCase):
+    def test_dashboard_navigation_and_health_groups(self):
+        from html.parser import HTMLParser
+        from easyscreen_pi import web
+
+        class Dashboard(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.ids = []
+                self.tabs = []
+                self.sections = []
+                self.active = []
+            def handle_starttag(self, tag, attrs):
+                a = dict(attrs)
+                if "id" in a:
+                    self.ids.append(a["id"])
+                if tag == "button" and "data-t" in a:
+                    self.tabs.append((a["data-t"], a.get("aria-controls")))
+                    if a.get("aria-current") == "page":
+                        self.active.append(a["data-t"])
+                if tag == "section":
+                    self.sections.append(a.get("id"))
+
+        page = Dashboard()
+        page.feed(web.PAGE)
+        self.assertEqual(len(page.ids), len(set(page.ids)))
+        self.assertEqual({target for _, target in page.tabs}, set(page.sections))
+        self.assertEqual(len(page.tabs), 10)
+        self.assertEqual(page.active, ["status"])
+        for key in ("healthrows", "networkrows", "spotrows", "sdrows", "displayrows",
+                    "hwrows", "healthmetrics", "overviewmetrics", "set", "navtoggle"):
+            self.assertIn(key, page.ids)
+        for group in ("Hardware", "Area & GPS", "Radio receivers", "Learning & sharing", "Software updates"):
+            self.assertIn(group, web.PAGE)
+
     def test_bundled_logo(self):
         import base64
         from easyscreen_pi import web, branding
