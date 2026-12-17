@@ -200,61 +200,99 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc)
   }
 }
 template<class D> void draw(D& g,const Data& d,unsigned acc) {
-  char key[128],v[24],n[24];
+  char key[96],v[24],n[24];
   header(g,d,acc);
+  // Keep independent dirty keys for visible fields. Raw telemetry must never
+  // invalidate the vehicle logo or a panel that does not display that value.
+  const bool footer=g.changed(2,"footer");
+  if(footer){g.rect(0,206,320,34,bg);g.rect(5,206,310,1,white);}
+  if(g.changed(14,cardinal(d.heading))||footer)g.text(5,213,55,20,cardinal(d.heading),white,0);
+  const int info=d.hint[0]?2:d.pi[0]?1:0;
+  snprintf(key,sizeof key,"%d",info);
+  const bool footerLayout=g.changed(15,key);
+  if(footerLayout&&!footer)g.rect(60,213,184,20,bg);
   snprintf(v,sizeof v,d.voltageValid?"%.1f V":"-- V",d.voltage);
-  snprintf(key,sizeof key,"%s|%d|%d|%s|%u|%s|%u",v,d.heading,d.gps,d.pi,d.piColor,d.hint,acc);
-  if(g.changed(2,key)) {
-    g.rect(0,206,320,34,bg);g.rect(5,206,310,1,white);
-    g.text(5,213,55,20,cardinal(d.heading),white,0);
-    g.text(60,213,d.hint[0]?60:d.pi[0]?104:180,20,v,white,0);
-    if(d.hint[0])g.text(121,213,120,20,d.hint,d.piColor,0);
-    if(d.pi[0]&&!d.hint[0])g.text(166,213,76,20,d.pi,d.piColor,0);
-    g.dot(298,222,4,d.gps?acc:grey);
-    g.text(249,213,39,20,"GPS",white,0);
+  if(g.changed(16,v)||footer||footerLayout)g.text(60,213,info==2?60:info==1?104:180,20,v,white,0);
+  snprintf(key,sizeof key,"%s|%u",info==2?d.hint:info==1?d.pi:"",info?d.piColor:0);
+  if(g.changed(17,key)||footer||footerLayout){
+    if(info==2)g.text(121,213,120,20,d.hint,d.piColor,0);
+    if(info==1)g.text(166,213,76,20,d.pi,d.piColor,0);
   }
+  snprintf(key,sizeof key,"%u",d.gps?acc:grey);
+  if(g.changed(18,key)||footer){g.dot(298,222,4,d.gps?acc:grey);g.text(249,213,39,20,"GPS",white,0);}
+
   const int p=panel(d.panel);
-  snprintf(key,sizeof key,"%d|%d|%d|%d|%d|%d|%d%d%d%d%d|%s|%s|%s|%u",p,d.brand,d.logo,d.speed,d.heading,d.speedValid,d.radar,d.phone,d.bt,d.fresh,d.kmh,p==CLOCK?d.clock:"",p==CLOCK?d.date:"",p>=BRAND_COMPASS?d.model:"",acc);
-  if(!g.changed(3,key))return;
-  g.rect(0,32,320,174,bg);
+  snprintf(key,sizeof key,"%d",p);
+  const bool frame=g.changed(3,key);
+  if(frame)g.rect(0,32,320,174,bg); // only entering a different panel or an invalidated screen
   if(p==SPEED){
-    // Sixteen segments across the upper half of the arc; no textures or frames.
     const int lit=segments(d.speed,d.speedValid,d.kmh);
-    for(int i=0;i<16;i++) {
-      const float a=3.14159265f*(1.f-(i)/16.f),b=3.14159265f*(1.f-(i+1.f)/16.f);
-      int x1=160+(int)(118*cosf(a)),y1=179-(int)(118*sinf(a)),x2=160+(int)(118*cosf(b)),y2=179-(int)(118*sinf(b));
-      int x3=160+(int)(111*cosf(b)),y3=179-(int)(111*sinf(b)),x4=160+(int)(111*cosf(a)),y4=179-(int)(111*sinf(a));
-      unsigned c=i<lit?acc:0x293037;g.triangle(x1,y1,x2,y2,x3,y3,c);g.triangle(x1,y1,x3,y3,x4,y4,c);
+    snprintf(key,sizeof key,"%d|%u",lit,acc);
+    if(g.changed(10,key)||frame){
+      // Identical opaque triangles overwrite the old segments without a black
+      // intermediate frame; the tick marks do not need to be repainted.
+      for(int i=0;i<16;i++) {
+        const float a=3.14159265f*(1.f-i/16.f),b=3.14159265f*(1.f-(i+1.f)/16.f);
+        int x1=160+(int)(118*cosf(a)),y1=179-(int)(118*sinf(a)),x2=160+(int)(118*cosf(b)),y2=179-(int)(118*sinf(b));
+        int x3=160+(int)(111*cosf(b)),y3=179-(int)(111*sinf(b)),x4=160+(int)(111*cosf(a)),y4=179-(int)(111*sinf(a));
+        unsigned c=i<lit?acc:0x293037;g.triangle(x1,y1,x2,y2,x3,y3,c);g.triangle(x1,y1,x3,y3,x4,y4,c);
+      }
     }
-    for(int i=0;i<=48;i++){
+    if(frame)for(int i=0;i<=48;i++){
       float a=3.14159265f*i/48.f;
       int r=i%4?101:94;
       int x=160+(int)(106*cosf(a)),y=179-(int)(106*sinf(a));
       g.triangle(x,y,x+1,y+1,160+(int)(r*cosf(a)),179-(int)(r*sinf(a)),i%4?grey:white);
     }
     if(d.speedValid)snprintf(n,sizeof n,"%d",d.speed);else strcpy(n,"--");
-    g.text(85,103,150,65,n,white,2);g.text(100,170,120,26,d.kmh?"KM/H":"MPH",white,0);
-  }else if(p==CLOCK){g.text(8,63,304,87,d.clock,white,2);g.text(8,151,304,32,d.date,white,0);}
-  else if(p==BRAND_ONLY){
-    vehicle(g,d,p);
+    if(g.changed(11,n)||frame)g.text(85,103,150,65,n,white,2);
+    if(g.changed(12,d.kmh?"KM/H":"MPH")||frame)g.text(100,170,120,26,d.kmh?"KM/H":"MPH",white,0);
+    return;
   }
-  else if(p==BRAND_LINKS){
-    vehicle(g,d,p);
-    const char* ns[]={"Radar","Phone","Bluetooth"};const bool bs[]={d.radar&&d.fresh,d.phone,d.bt};
-    for(int i=0;i<3;i++){g.text(10,80+i*37,135,32,ns[i],white,0);g.dot(152,96+i*37,4,bs[i]?lime:grey);g.text(164,80+i*37,147,32,i==2?(bs[i]?"Enabled":"Disabled"):(bs[i]?"Connected":"Disconnected"),white,0);}
-  }else{
-    const bool withBrand=p==BRAND_HEADING, logo=p==BRAND_COMPASS;
-    if(withBrand)vehicle(g,d,p);
-    int y=withBrand?77:47;
-    for(int i=-22;i<=22;i++)if(i%10)g.rect(160+i*6,y+30,1,i%5?5:8,grey);
-    for(int i=0;i<5;i++){
-      const int x=40+i*60;
-      g.rect(x,y+26,2,12,white);
-      if(d.heading>=0)g.text(x-27,y,54,25,cardinal((d.heading+i+6)%8),white,0);
+  if(p==CLOCK){
+    if(g.changed(10,d.clock)||frame)g.text(8,63,304,87,d.clock,white,2);
+    if(g.changed(11,d.date)||frame)g.text(8,151,304,32,d.date,white,0);
+    return;
+  }
+  if(p>=BRAND_COMPASS){
+    snprintf(key,sizeof key,"%d|%d|%s",d.brand,d.logo,p==BRAND_COMPASS?d.model:"");
+    if(g.changed(13,key)||frame){
+      if(!frame){
+        const int y=p==BRAND_COMPASS?96:32;
+        const int end=p==BRAND_HEADING||p==BRAND_LINKS?77:206;
+        g.rect(0,y,320,end-y,bg);
+      }
+      vehicle(g,d,p);
     }
+  }
+  if(p==BRAND_ONLY)return;
+  if(p==BRAND_LINKS){
+    const char* ns[]={"Radar","Phone","Bluetooth"};const bool bs[]={d.radar&&d.fresh,d.phone,d.bt};
+    for(int i=0;i<3;i++)if(g.changed(19+i,bs[i]?"1":"0")||frame){
+      if(frame)g.text(10,80+i*37,135,32,ns[i],white,0);
+      g.dot(152,96+i*37,4,bs[i]?lime:grey);
+      g.text(164,80+i*37,147,32,i==2?(bs[i]?"Enabled":"Disabled"):(bs[i]?"Connected":"Disconnected"),white,0);
+    }
+    return;
+  }
+  const bool withBrand=p==BRAND_HEADING, logo=p==BRAND_COMPASS;
+  const int y=withBrand?77:47;
+  if(frame){
+    for(int i=-22;i<=22;i++)if(i%10)g.rect(160+i*6,y+30,1,i%5?5:8,grey);
+    for(int i=0;i<5;i++)g.rect(40+i*60,y+26,2,12,white);
+  }
+  snprintf(key,sizeof key,"%d",d.heading);
+  const bool headingChanged=g.changed(10,key);
+  if(headingChanged||frame)for(int i=0;i<5;i++)
+    g.text(40+i*60-27,y,54,25,d.heading>=0?cardinal((d.heading+i+6)%8):"",white,0);
+  snprintf(key,sizeof key,"%d|%u",d.heading>=0,d.heading>=0?acc:0);
+  if(g.changed(11,key)||frame){
     if(d.heading>=0)g.triangle(160,y+36,153,y+48,167,y+48,acc);
-    if(logo)vehicle(g,d,p);
-    else {if(d.heading>=0)snprintf(n,sizeof n,"~%d DEG",d.heading*45);else strcpy(n,"--");g.text(8,y+51,304,74,n,white,2);}
+    else if(!frame){g.rect(153,y+36,15,13,bg);g.rect(160,y+26,2,12,white);}
+  }
+  if(!logo&&(headingChanged||frame)){
+    if(d.heading>=0)snprintf(n,sizeof n,"~%d DEG",d.heading*45);else strcpy(n,"--");
+    g.text(8,y+51,304,74,n,white,2);
   }
 }
 }

@@ -13,7 +13,50 @@ struct Sink {
   void rowText(int x,int y,int w,int h,const char* s,unsigned c,int size){text(x,y,w,h,s,c,size);}
   void text(int x,int y,int w,int h,const char* s,unsigned,int){rect(x,y,w,h,0);assert(s&&strlen(s)<64);}
 };
+// Mirror the firmware's 24-entry dirty-key cache and count operations in the
+// central display region separately from live footer/status updates.
+struct DirtySink : Sink {
+  std::string keys[24];
+  int center=0, clears=0, logos=0, texts=0, triangles=0, footer=0;
+  bool changed(int i,const char* k){assert(i>=0&&i<24&&strlen(k)<96);if(keys[i]==k)return false;keys[i]=k;return true;}
+  void zero(){center=clears=logos=texts=triangles=footer=0;}
+  void reset(){for(auto& k:keys)k.clear();zero();}
+  void rect(int x,int y,int w,int h,unsigned c){Sink::rect(x,y,w,h,c);if(y>=32&&y<206){center++;if(x==0&&y==32&&w==320&&h==174)clears++;}else if(y>=206)footer++;}
+  void dot(int x,int y,int r,unsigned c){Sink::dot(x,y,r,c);if(y>=32&&y<206)center++;else if(y>=206)footer++;}
+  void triangle(int x,int y,int a,int b,int c,int d,unsigned col){Sink::triangle(x,y,a,b,c,d,col);if(y>=32&&y<206){center++;triangles++;}}
+  bool logo(int x,int y,int w,int h,int make,int style){logos++;center++;return Sink::logo(x,y,w,h,make,style);}
+  void text(int x,int y,int w,int h,const char* s,unsigned c,int size){Sink::text(x,y,w,h,s,c,size);if(y>=32&&y<206){center++;texts++;}else if(y>=206)footer++;}
+};
+static void dirtyTests(){
+  DirtySink g;
+  strata::Data d;d.brand=4;d.speedValid=true;d.speed=40;d.heading=1;
+  strcpy(d.model,"Vehicle");
+  for(int p=0;p<strata::PANEL_COUNT;p++){
+    g.reset();d.panel=p;d.speed=40;d.heading=1;d.phone=false;d.gps=false;
+    strata::draw(g,d,strata::lime);assert(g.clears==1);
+    g.zero();strata::draw(g,d,strata::lime);assert(g.center==0&&g.footer==0);
+    // A 1 MPH change in the same arc segment changes only the speed text.
+    g.zero();d.speed=41;strata::draw(g,d,strata::lime);assert(g.clears==0&&g.logos==0);
+    if(p==strata::SPEED)assert(g.center==1&&g.texts==1&&g.triangles==0);
+    else assert(g.center==0);
+    g.zero();d.heading=2;strata::draw(g,d,strata::lime);assert(g.clears==0&&g.logos==0&&g.footer>0);
+    if(p==strata::COMPASS||p==strata::BRAND_COMPASS||p==strata::BRAND_HEADING)assert(g.texts>0);
+    else assert(g.center==0);
+    g.zero();d.phone=true;strata::draw(g,d,strata::lime);assert(g.clears==0&&g.logos==0);
+    if(p==strata::BRAND_LINKS)assert(g.center==2&&g.texts==1);
+    else assert(g.center==0);
+    g.zero();d.gps=true;d.voltageValid=true;d.voltage+=0.2f;strata::draw(g,d,strata::lime);assert(g.center==0&&g.footer>0);
+    g.zero();d.heading=-1;strata::draw(g,d,strata::lime);assert(g.clears==0&&g.logos==0);
+    g.zero();d.heading=0;strata::draw(g,d,strata::lime);assert(g.clears==0&&g.logos==0);
+    g.reset();strata::draw(g,d,strata::lime);assert(g.clears==1); // return from warning/menu
+  }
+  g.zero();d.panel=strata::BRAND_COMPASS;strata::draw(g,d,strata::lime);assert(g.clears==1&&g.logos==1);
+  g.zero();d.brand=5;strata::draw(g,d,strata::lime);assert(g.clears==0&&g.logos==1);
+  g.zero();strcpy(d.hint,"Pi status");strata::draw(g,d,strata::lime);assert(g.center==0&&g.footer>0);
+  g.zero();d.hint[0]=0;strata::draw(g,d,strata::lime);assert(g.center==0&&g.footer>0);
+}
 int main(){
+  dirtyTests();
   assert(crowstrata::x(320)==480 && crowstrata::y(240)==320);
   for(int x=0;x<320;x++)for(int p=crowstrata::x(x);p<crowstrata::x(x+1);p++)assert(crowstrata::logicalX(p)==x);
   for(int y=0;y<240;y++)for(int p=crowstrata::y(y);p<crowstrata::y(y+1);p++)assert(crowstrata::logicalY(p)==y);
