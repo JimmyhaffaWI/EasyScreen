@@ -355,7 +355,7 @@ PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name
 :root{color-scheme:dark;--bg:#10151c;--card:#18212c;--line:#303d4c;--tx:#edf1f7;--mu:#a3b1c1;--am:#ffad38;--ok:#55d6a0;--bad:#ff8185;--control:#202c3a}
 *{box-sizing:border-box}[hidden]{display:none!important}body{font:15px/1.5 system-ui,sans-serif;margin:0;background:var(--bg);color:var(--tx);display:grid;grid-template-columns:226px minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100vh}
 header{grid-column:1/-1;display:flex;align-items:center;gap:16px;min-height:74px;padding:12px 24px;background:#151e29;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1001}
-header h1{font-size:17px;margin:0;display:flex;align-items:center;gap:14px;min-width:0;flex:1}header h1 img{display:block;width:175px;max-width:100%;height:auto}.branddetail{border-left:1px solid var(--line);padding-left:14px;color:var(--mu);font-size:13px;font-weight:500}
+header h1{font-size:17px;margin:0;display:flex;align-items:center;gap:14px;min-width:0;flex:1}header h1 img{display:block;width:190px;max-width:100%;height:auto}.branddetail{border-left:1px solid var(--line);padding-left:14px;color:var(--mu);font-size:13px;font-weight:500}
 #navtoggle{display:none}#out{margin-left:auto;white-space:nowrap}
 nav{position:sticky;top:74px;align-self:start;height:calc(100dvh - 74px);overflow-y:auto;background:#151e29;border-right:1px solid var(--line);padding:18px 12px;z-index:1000}
 .navgroup{margin-bottom:22px}.navlabel{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.105em;color:var(--mu);font-weight:700;padding:0 11px 7px}
@@ -386,6 +386,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 @media(max-width:850px){main>section,.settingsgrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:670px){body{display:block}header{min-height:62px;padding:10px 12px;gap:8px}header h1 img{width:135px}.branddetail{display:none}#navtoggle{display:block}#out{font-size:13px;padding:8px}nav{display:none;position:fixed;top:62px;left:0;right:0;height:auto;max-height:calc(100dvh - 62px);border-bottom:1px solid var(--line);border-right:0;box-shadow:0 14px 30px #0008;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px}body.nav-open nav{display:grid}.navgroup{margin:0}.navlabel{font-size:10px;padding:0 7px 4px}nav button{font-size:13px;padding:8px 7px}main{padding:18px 12px 28px}.card{padding:15px}.metricgrid{gap:8px}.metric{padding:10px}.metric .metricvalue{font-size:17px}.pagehead{margin-bottom:16px}#map{height:55vh}.row{gap:8px}}
 @media(max-width:350px){header h1 img{width:106px}header{gap:5px}.metricgrid{grid-template-columns:minmax(0,1fr)}}
+.mapcontrols{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.mapcontrols select{flex:1 1 160px;width:auto}.mapcontrols button{flex:none}body.map-expanded{grid-template-columns:minmax(0,1fr)}body.map-expanded nav,body.map-expanded #navtoggle{display:none!important}body.map-expanded main{max-width:none}body.map-expanded #map{height:78vh;height:78dvh;min-height:320px}@media(max-width:670px){body.map-expanded #map{height:68vh;height:68dvh;min-height:260px}.mapcontrols select{flex-basis:115px}}
 </style></head><body>
 <header><button id="navtoggle" aria-expanded="false" aria-controls="navigation" aria-label="Toggle navigation">Menu</button><h1><img src="__LOGO__" alt="EasyScreen"><span class="branddetail">Pi control center</span></h1><button id="out">Log out</button></header>
 <nav id="navigation" aria-label="Pi navigation">
@@ -420,7 +421,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <section id="t-status"><div class="metricgrid" id="overviewmetrics"></div><div class="card"><h2>Was that police?</h2><div class="mu">Tap right after passing something. It saves the spot and what was around, so the Pi learns what police cars near you look like.</div>
 <div class="btns"><button class="pri big" data-m="1">Police here</button><button class="big" data-m="0">Not police</button></div><div class="mu" id="mmsg"></div></div>
 <div class="card"><h2>Equipment readiness</h2><div id="hl"></div></div><div class="card"><h2>Live system details</h2><div id="st"></div></div><div class="card"><h2>Live observations</h2><div id="hits" class="mu">None.</div></div></section>
-<section id="t-map" hidden><div class="card wide"><div class="btns" style="margin:0"><select id="drive" style="flex:1"></select><select id="mapstate" aria-label="Offline map state" style="flex:1" hidden></select></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
+<section id="t-map" hidden><div class="card wide"><div class="mapcontrols"><select id="drive" aria-label="Drive"></select><select id="mapstate" aria-label="Offline map state" hidden></select><button id="mapexpand" aria-controls="map" aria-pressed="false">Expand map</button></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
 <div id="map" class="wide"></div><div class="card legend mu wide"><span class="dot" style="background:#3b82f6"></span>detector alert <span class="dot" style="background:#ff9a00"></span>Pi alert <span class="dot" style="background:#e5c07b;width:9px;height:9px"></span>Pi hint
 <span class="dot" style="background:#3ccf85"></span>police (your mark) <span class="dot" style="background:#9aa4b4"></span>not police <span class="sq" style="background:#1d4ed8"></span>police station <span class="sq" style="background:#a855f7"></span>plate reader
 <div style="margin-top:6px">Filled: matched (a detector alert with a Pi hit within 30 s / 500 m, or the other way round). Hollow: only one of them saw it.</div></div>
@@ -467,9 +468,12 @@ async function api(p,b){const r=await fetch(p,b===undefined?{}:{method:"POST",he
 const descriptions={status:"Live equipment, observations and system status.",health:"Equipment readiness, connectivity, and individual diagnostic details.",map:"View drive activity and export recorded data.",learn:"Review encounter evidence and manage learned signatures.",acc:"Compare marked observations and system performance.",setup:"Prepare equipment, state data, and initial configuration.",settings:"Hardware, location, radio, learning and update preferences.",wifi:"Manage saved network connections.",update:"Check and install available software and data updates.",tools:"Service maintenance and diagnostics."};
 function closeNav(){document.body.classList.remove("nav-open");$("navtoggle").setAttribute("aria-expanded","false")}
 $("navtoggle").onclick=()=>{const open=document.body.classList.toggle("nav-open");$("navtoggle").setAttribute("aria-expanded",String(open))};
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("nav-open")){closeNav();$("navtoggle").focus()}});
+function resizeMap(){requestAnimationFrame(()=>{if(lmap&&!$("t-map").hidden)lmap.invalidateSize({pan:false})})}
+function setMapExpanded(on){closeNav();document.body.classList.toggle("map-expanded",on);$("mapexpand").textContent=on?"Restore layout":"Expand map";$("mapexpand").setAttribute("aria-pressed",String(on));resizeMap()}
+$("mapexpand").onclick=()=>setMapExpanded(!document.body.classList.contains("map-expanded"));
+document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(document.body.classList.contains("nav-open")){closeNav();$("navtoggle").focus()}else if(document.body.classList.contains("map-expanded")){setMapExpanded(false);$("mapexpand").focus()}});
 document.querySelectorAll("nav button[data-t]").forEach(b=>b.onclick=()=>{const t=b.dataset.t;document.querySelectorAll("nav button[data-t]").forEach(x=>{x.classList.toggle("on",x===b);if(x===b)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});
- $("pagetitle").textContent=b.textContent;$("pagesub").textContent=descriptions[t];closeNav();window.scrollTo(0,0);
+ $("pagetitle").textContent=b.textContent;$("pagesub").textContent=descriptions[t];if(t!=="map"&&document.body.classList.contains("map-expanded"))setMapExpanded(false);closeNav();window.scrollTo(0,0);
  document.querySelectorAll("main>section").forEach(s=>s.hidden=s.id!=="t-"+t);if(t==="status")loadSt();if(t==="settings")loadSet();if(t==="wifi")loadNets();
  if(t==="setup")loadSetup(true);if(t==="health")loadHealth();if(t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(t==="acc")loadAcc();if(t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
@@ -596,6 +600,7 @@ async function openMap(){if(!window.L){const c=document.createElement("link");c.
    $("mapnote").textContent="Online map (needs the phone's internet). Build the offline map in Setup."}
   places=L.layerGroup().addTo(lmap);(m.places||[]).forEach(p=>L.marker([p.lat,p.lon],{icon:L.divIcon({className:"",html:`<div style="width:10px;height:10px;background:${p.k==="police"?"#1d4ed8":"#a855f7"}"></div>`})}).bindPopup(esc(p.name)).addTo(places));
   layer=L.layerGroup().addTo(lmap)}
+ resizeMap();
  const d=await api("/api/drives");$("drive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}"${i===d.drives.length-1?" selected":""}>${esc(x.label)}</option>`).join("");
  $("drive").onchange=()=>showDrive().catch(e=>$("mapnote").textContent=e.message);showDrive().catch(e=>$("mapnote").textContent=e.message)}
 const COL={det:"#3b82f6",combo:"#ff9a00",mark:"#3ccf85"};
