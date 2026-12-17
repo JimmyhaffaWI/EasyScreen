@@ -12,6 +12,7 @@ import base64, hashlib, hmac, html, http.server, json, logging, mimetypes, os, r
 from urllib.parse import parse_qs, urlparse
 
 from . import VERSION
+from .branding import LOGO_URI
 
 log = logging.getLogger("web")
 SESSION_S = 12 * 3600
@@ -343,17 +344,17 @@ LOGIN = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name
 <title>EasyScreen Pi box</title><style>
 body{font:16px/1.4 system-ui,sans-serif;margin:0;background:#0f1217;color:#e6e9ef;display:flex;min-height:100vh;align-items:center;justify-content:center}
 form{background:#181c23;border:1px solid #2a303b;border-radius:14px;padding:22px;width:min(340px,90vw)}
-h1{font-size:19px;margin:0 0 14px}h1 b{color:#ff9a00}input,button{font:inherit;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;border:1px solid #363d4a;background:#20252e;color:inherit;margin:6px 0}
+h1{font-size:19px;margin:0 0 14px}h1 img{display:block;width:210px;max-width:100%;height:auto}input,button{font:inherit;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;border:1px solid #363d4a;background:#20252e;color:inherit;margin:6px 0}
 button{background:linear-gradient(90deg,#ffb000,#ff9a00);color:#1a1100;font-weight:700;border:0}.m{color:#9aa4b4;font-size:14px}
-</style></head><body><form method="post" action="/login"><h1>Easy<b>Screen</b> Pi box</h1>
+</style></head><body><form method="post" action="/login"><h1><img src="__LOGO__" alt="EasyScreen Pi box"></h1>
 <input type="password" name="password" placeholder="Pi password" autocomplete="current-password" autofocus>
-<button>Log in</button><div class="m">__MSG__</div></form></body></html>"""
+<button>Log in</button><div class="m">__MSG__</div></form></body></html>""".replace("__LOGO__", LOGO_URI)
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EasyScreen Pi box</title><style>
 :root{--bg:#0f1217;--card:#181c23;--line:#2a303b;--tx:#e6e9ef;--mu:#9aa4b4;--am:#ff9a00;--ok:#3ccf85;--bad:#ff6b6b}
 *{box-sizing:border-box}body{font:15px/1.45 system-ui,sans-serif;margin:0;background:var(--bg);color:var(--tx)}
-header{padding:12px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}header h1{font-size:17px;margin:0;flex:1}header h1 b{color:var(--am)}
+header{padding:12px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}header h1{font-size:17px;margin:0;flex:1}header h1 img{display:block;width:190px;max-width:100%;height:auto}header h1{min-width:0}
 nav{display:flex;overflow-x:auto;gap:6px;padding:10px 12px;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line)}
 nav button{flex:none}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--line)}td input{width:auto}#statechoices{max-height:42vh;overflow:auto} .tasktext{overflow-wrap:anywhere}.warn{color:var(--am)}main{padding:12px;max-width:720px;margin:0 auto}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}
 .card h2{font-size:15px;margin:0 0 8px}button,select,input{font:inherit;color:inherit;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
@@ -366,7 +367,7 @@ input,select{width:100%}pre{white-space:pre-wrap;font:12px/1.4 ui-monospace,mono
 button.big{flex:1;padding:16px;font-size:17px}.lr{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #222832}.lr span{flex:1}.lr button{padding:6px 10px}
 .hit{padding:5px 0;border-bottom:1px solid #222832}.hit b{color:var(--am)}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 </style></head><body>
-<header><h1>Easy<b>Screen</b> Pi box</h1><button id="out">Log out</button></header>
+<header><h1><img src="__LOGO__" alt="EasyScreen Pi box"></h1><button id="out">Log out</button></header>
 <nav><button data-t="setup">Setup</button><button data-t="status" class="on">Status</button><button data-t="health">System Health</button><button data-t="map">Map</button><button data-t="learn">Learn</button><button data-t="acc">Accuracy</button><button data-t="settings">Settings</button><button data-t="update">Update</button><button data-t="wifi">Wi-Fi</button><button data-t="tools">Tools</button></nav>
 <main>
 <section id="t-setup" hidden>
@@ -481,6 +482,8 @@ async function networkTest(id){$(id).textContent="Checking external services…"
 $("snetwork").onclick=()=>networkTest("setupnet");$("hnet").onclick=()=>networkTest("hnetrows");
 async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
  $("healthrows").innerHTML=healthRows(s.health)+row("Drive log",s.logging?"Working":"Not recording",s.logging?"ok":"")+row("SD protection",s.protected?"Enabled":"Disabled",s.protected?"ok":"warn")+row("Wi-Fi",s.net.ssid||"Not connected")+row("IP",s.net.ip||"Unavailable");
+ const b=s.display;
+ if(b.attempts!==undefined) $("healthrows").innerHTML+=row("BLE attempts / successful",b.attempts+" / "+b.connections)+row("BLE disconnects (since service start)",b.disconnects,b.disconnects?"warn":"")+row("Current link age",b.connected_s==null?"Not linked":b.connected_s+" s")+row("Previous link duration",b.last_duration_s==null?"—":b.last_duration_s+" s")+row("Last Bluetooth issue",b.last_error||"None");
  $("hwrows").innerHTML=row("Pi",h.model)+row("OS",h.os)+row("Kernel",h.kernel)+row("Pi software",s.version)+row("Uptime",h.uptime_s==null?"Unknown":Math.round(h.uptime_s/60)+" min")+row("CPU temperature",h.temperature_c==null?"Unavailable":h.temperature_c+" °C")+row("System load",h.load.map(n=>n.toFixed(2)).join(" / "))+row("Memory available",h.memory.MemAvailable+" / "+h.memory.MemTotal+" MB")+row("Power / throttling",h.power,h.power==="throttled=0x0"?"ok":"warn")+row("SD storage",h.system_disk.free_mb+" / "+h.system_disk.total_mb+" MB free")+row("USB storage",h.usb_disk.total_mb?h.usb_disk.free_mb+" / "+h.usb_disk.total_mb+" MB free":"Not connected")+row("Spotter",s.spotter.fw||"Not identified")+row("GPS",s.gps)+s.sdr.map(d=>row(d.name,d.bands.join(", "))).join("")+h.usb_devices.map(d=>row(d.id,d.model||"USB device")).join("");
  $("hdata").innerHTML=dataRows(s.setup,false);
  }catch(e){$("healthrows").textContent=e.message}}
@@ -595,4 +598,4 @@ $("logb").onclick=async()=>{const r=await api("/api/log");$("log").hidden=false;
 $("logc").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("log").textContent);
 $("out").onclick=async()=>{await api("/logout",{});location.reload()};
 api("/api/setup").then(q=>{if(!q.setup.complete)nav("setup")}).catch(()=>{});
-</script></body></html>"""
+</script></body></html>""".replace("__LOGO__", LOGO_URI)

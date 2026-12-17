@@ -33,6 +33,8 @@ async def cmd_run(cfg, conf_path):
     loop = asyncio.get_running_loop()
     persist = Persist()
     cfg.persist = persist
+    update_marker = "/opt/easyscreen-pi/.updated"
+    boot_update = persist.pending_update(update_marker)
     hub = Hub(cfg.label, ride_path=ride_path(cfg))
     hub.persist = persist
     hub.load_community(cfg.community_path)
@@ -108,8 +110,8 @@ async def cmd_run(cfg, conf_path):
                     os.remove("/run/easyscreen-pi.starts")
                 except OSError:
                     pass
-                if os.path.exists("/opt/easyscreen-pi/.updated"):
-                    await loop.run_in_executor(None, persist.remove, "/opt/easyscreen-pi/.updated")
+                if boot_update is not None:
+                    await loop.run_in_executor(None, persist.confirm_update, update_marker, boot_update)
 
     if cfg.web_port:
         try:
