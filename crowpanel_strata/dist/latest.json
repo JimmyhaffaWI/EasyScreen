@@ -1,0 +1,12 @@
+{
+ "build_real": "Dec 17 2026 13:36:11",
+ "file_real": "crowpanel_strata-update.bin",
+ "size_real": 1661904,
+ "md5_real": "842ad958dad80cf1cd748a8ef971131f",
+ "sha256_real": "990849941b9131447997bf8e699cdb255531db8b937b63bfd3abd4b951a51da4",
+ "build_demo": "Dec 17 2026 13:37:05",
+ "file_demo": "crowpanel_strata_demo-update.bin",
+ "size_demo": 1365184,
+ "md5_demo": "6d23d32d37f2ebcc014e446adb55d2fc",
+ "sha256_demo": "f09490cd8166130c0ffb73b4fb9aa90e3f11b762ff27621acf6f291343d0e9ed"
+}
