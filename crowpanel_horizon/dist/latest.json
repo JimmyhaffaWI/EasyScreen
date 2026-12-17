@@ -1,0 +1,12 @@
+{
+ "build_real": "Dec 17 2026 16:58:57",
+ "file_real": "crowpanel_horizon-update.bin",
+ "size_real": 1467552,
+ "md5_real": "2a59415accb77c2c07bef204126be058",
+ "sha256_real": "4b425071cddf014abc749129feef979980fef79d08a468f003842d9664eb1ae2",
+ "build_demo": "Dec 17 2026 17:00:12",
+ "file_demo": "crowpanel_horizon_demo-update.bin",
+ "size_demo": 1170816,
+ "md5_demo": "5cea6ff0c8746fade3ac8bd9ef643c87",
+ "sha256_demo": "5b46298111c447acd300d00922f2a50976a0e5f88af5d77a8b42820db48d71bb"
+}
