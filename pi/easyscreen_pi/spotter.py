@@ -8,6 +8,10 @@ HELLO_RETRY_S = 5
 STARTUP_TIMEOUT_S = 30
 QUIET_PROBE_S = 35      # normal Spotter status interval is 30 seconds
 QUIET_TIMEOUT_S = 75
+RADIO_DIAG_STALE_S = 20
+RESET_REASONS = {0: "Unknown", 1: "Power-on", 2: "External reset", 3: "Software reset",
+                 4: "Panic", 5: "Interrupt watchdog", 6: "Task watchdog", 7: "Other watchdog",
+                 8: "Deep sleep", 9: "Brownout", 10: "SDIO reset"}
 
 # USB-serial chips used on ESP32 dev boards: CP210x (Silicon Labs), CH340/CH9102 (QinHeng / WCH), FTDI.
 _HINTS = ("cp210", "silicon_labs", "ch340", "ch341", "ch9102", "1a86", "qinheng", "wch", "ftdi", "usb-serial", "uart")
@@ -44,25 +48,49 @@ class SpotterReader:
         self.last_valid = None
         self.recovery_attempts = 0
         self.connection_ready = False
+        self.radio_diag = None
 
     def diagnostics(self):
         """USB enumeration is not proof that the ESP32 is communicating."""
         age = None if self.last_valid is None else int(max(0, time.monotonic() - self.last_valid))
         ready = self.connection_ready and bool(self.path) and not self.paused.is_set()
         working = ready and age is not None and age < QUIET_TIMEOUT_S
+        diag = self.radio_diag
+        radio = {}
+        if ready and diag is not None:
+            stamp, values = diag
+            radio = dict(values, diagnostic_age_s=int(max(0, time.monotonic() - stamp)))
+            if radio["diagnostic_age_s"] >= RADIO_DIAG_STALE_S:
+                radio["radio_issue"] = "scanner diagnostics are stale"
+            elif not radio["ble_scanning"] or not radio["wifi_scanning"]:
+                names = [name for name, key in (("Bluetooth", "ble_scanning"), ("Wi-Fi", "wifi_scanning")) if not radio[key]]
+                radio["radio_issue"] = " / ".join(names) + " scanner recovering"
         if self.setting == "off":
             state = "off"
         elif self.paused.is_set():
             state = "paused"
         elif working:
-            state = "working"
+            state = "scanner recovery" if radio.get("radio_issue") else "working"
         elif self.recovery_attempts:
             state = "recovering"
         elif self.path:
             state = "connecting"
         else:
             state = "not found"
-        return {"state": state, "up": working, "recovery_attempts": self.recovery_attempts, "last_valid_s": age}
+        return {"state": state, "up": bool(working and not radio.get("radio_issue")),
+                "recovery_attempts": self.recovery_attempts, "last_valid_s": age, **radio}
+
+    @staticmethod
+    def _radio_diagnostics(line):
+        f = line.split("|")
+        if len(f) != 8 or f[0] != "D" or not all(x.isascii() and x.isdecimal() and len(x) <= 10 for x in f[1:]):
+            return None
+        reset, heap, drops, ble_recoveries, wifi_recoveries, ble, wifi = map(int, f[1:])
+        if any(x > 0xffffffff for x in (reset, heap, drops, ble_recoveries, wifi_recoveries)) or ble not in (0, 1) or wifi not in (0, 1):
+            return None
+        return {"reset_reason": RESET_REASONS.get(reset, "Unknown (%d)" % reset), "free_heap": heap,
+                "dropped_sightings": drops, "ble_recoveries": ble_recoveries, "wifi_recoveries": wifi_recoveries,
+                "ble_scanning": bool(ble), "wifi_scanning": bool(wifi)}
 
     @staticmethod
     def _valid(line):
@@ -154,6 +182,7 @@ class SpotterReader:
             last_open_error = None
             log.info("Spotter on %s", path)
             self.connection_ready = False
+            self.radio_diag = None
             self.path = path
             with self.lock:
                 self.ser = ser
@@ -186,10 +215,14 @@ class SpotterReader:
                         line, buf = buf.split(b"\n", 1)
                         line = line.decode(errors="replace").strip("\r")
                         if line:
-                            if self._valid(line):
+                            radio = self._radio_diagnostics(line) if line.startswith("D|") else None
+                            if radio is not None:
+                                self.radio_diag = (time.monotonic(), radio)
+                            if radio is not None or self._valid(line):
                                 self.last_valid = last = time.monotonic()
                                 self.connection_ready = True
-                            self.on_line(line)
+                            if not line.startswith("D|"):
+                                self.on_line(line)
                     if len(buf) > 4096:
                         buf = b""
             except Exception as e:
@@ -197,6 +230,7 @@ class SpotterReader:
                     self.recovery_attempts += 1
                 log.warning("Spotter link lost: %s", e)
             self.connection_ready = False
+            self.radio_diag = None
             with self.lock:
                 self.ser = None
             try:

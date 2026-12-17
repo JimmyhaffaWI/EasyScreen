@@ -86,13 +86,27 @@ to the display's Spotter characteristic (service `e5c0a000-7d3b-4c6e-9e1d-53706f
 | `I\|<fw>\|<label>\|<position>\|<schema>` | hello, on every connect |
 | `H\|<b\|w\|r>\|<address>\|<P\|R\|F\|C\|L>\|<score>\|<best>\|<rssi>\|<rule>\|<name>[\|<tag>]` | a match: new, every 10 s while heard, or at once when 6 dB stronger. `tag` (from the Pi box, 0.3.1+): the short name the display shows for an alert, like a laser gun's name ("Body cam", "Flock cam", "Router + Ka") |
 | `G\|<b\|w\|r>\|<address>` | not heard for 60 s |
-| `S\|<uptime s>\|<ble adv/s>\|<wifi frames/s>\|<tracked>` | status, every 30 s |
+| `S\|<uptime s>\|<ble adv/s>\|<wifi frames/s>\|<tracked>` | status, every 5 s in Spotter 0.3.1 (30 s in older versions) |
 | `W\|<n>\|<names>` | (Pi box 0.3.3+) how many of the Pi's inputs aren't working, and which (Spotter, SDR1/SDR2, USB drive). The display shows `+PI ?` in amber while n > 0, and the names in Diagnostics |
 
 `b` Bluetooth, `w` Wi-Fi, `r` radio (a Pi box's SDR). Categories: `P` police / public safety, `R` road camera / plate
 reader, `F` fleet router, `C` security camera, `L` Band 14 LTE. A Pi box's hello has `pi<version>/<Spotter version>` as
 its fw (the display then says "Pi box"). `best` >= 70 is an alert. The display keeps up to 12 hits and drops one not updated for 90 s
 (`src/core/spotter_link.h`). Lines starting with `#` on USB serial are the Spotter's own notes, not reports.
+
+Spotter 0.3.1 adds an optional Pi-only line:
+`D|reset reason (ESP-IDF code)|free heap bytes|dropped sightings|BLE recovery attempts|Wi-Fi recovery attempts|BLE scanning 0/1|Wi-Fi scanning 0/1`.
+It is sent at boot, on hello/status, and every five seconds; older Pi versions ignore it. Recovery checks use actual radio
+state, not observation counts (quiet surroundings are normal). The Pi health page reports reset reason, memory,
+drops and scanner status. Counts are since the Spotter boot.
+
+### Spotter-only releases
+
+Create a branch named `spotter-release/<version>` based on current main, update the Spotter firmware version and
+sources, and push the branch. The Spotter release workflow validates the Pi and matcher tests, builds only
+`spotter_esp32`, validates the images and refreshes the embedded installer. It publishes the candidate and new binary
+together to main only if main has not advanced. No display version bump or display firmware rebuild is required.
+Do not push a Spotter version change to main without its matching validated binary.
 
 ## Alerts on the display
 

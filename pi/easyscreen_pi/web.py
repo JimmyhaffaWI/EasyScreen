@@ -484,6 +484,7 @@ async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
  $("healthrows").innerHTML=healthRows(s.health)+row("Drive log",s.logging?"Working":"Not recording",s.logging?"ok":"")+row("SD protection",s.protected?"Enabled":"Disabled",s.protected?"ok":"warn")+row("Wi-Fi",s.net.ssid||"Not connected")+row("IP",s.net.ip||"Unavailable");
  const sp=s.spotter;
  if(sp.recovery_attempts!==undefined) $("healthrows").innerHTML+=row("Spotter recovery attempts",sp.recovery_attempts,sp.recovery_attempts?"warn":"")+row("Last valid Spotter message",sp.last_valid_s==null?"None yet":sp.last_valid_s+" s ago");
+ if(sp.reset_reason!==undefined) $("healthrows").innerHTML+=row("Spotter last reset",sp.reset_reason)+row("Spotter free heap",sp.free_heap+" bytes")+row("Spotter dropped sightings",sp.dropped_sightings)+row("Spotter Bluetooth scanner",sp.diagnostic_age_s>=20?"Status stale":sp.ble_scanning?"Scanning":"Recovering",sp.diagnostic_age_s>=20||!sp.ble_scanning?"warn":"ok")+row("Spotter Wi-Fi scanner",sp.diagnostic_age_s>=20?"Status stale":sp.wifi_scanning?"Scanning":"Recovering",sp.diagnostic_age_s>=20||!sp.wifi_scanning?"warn":"ok")+row("Spotter radio recovery attempts (BT / Wi-Fi)",sp.ble_recoveries+" / "+sp.wifi_recoveries);
  for(const d of s.sdr){if(d.restarts!==undefined){const secs=v=>v==null?"—":v+" s";
    $("healthrows").innerHTML+=row(d.name+" last sweep",secs(d.last_sweep_s))
      +row(d.name+" latest interval",secs(d.interval_s))
