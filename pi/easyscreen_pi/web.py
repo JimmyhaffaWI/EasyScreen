@@ -579,7 +579,7 @@ $("autorefresh").onclick=loadAutomatic;$("autosettings").onclick=()=>nav("settin
 $("autoclear").onclick=async()=>{if(!confirm("Clear only automatic radar-learning evidence? Drive logs, maps and manual marks will be kept."))return;try{await api("/api/automatic/clear",{});autoShare=null;$("autosharepreview").hidden=$("autodownload").hidden=$("autoemail").hidden=true;loadAutomatic()}catch(e){$("autostatus").textContent=e.message}};
 $("autopreview").onclick=async()=>{try{autoShare=await api("/api/automatic/share");$("autosharepreview").textContent=JSON.stringify(autoShare.data,null,2);$("autosharepreview").hidden=false;$("autodownload").hidden=false;$("autoemail").hidden=!autoShare.email;$("autosharemsg").textContent=autoShare.data.patterns.length+" repeated shareable patterns. "+(autoShare.email?"Review before sending.":"Set the share email in Settings, or download and attach manually.")}catch(e){$("autosharemsg").textContent=e.message}};
 $("autodownload").onclick=()=>{if(!autoShare)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(autoShare.data,null,2)],{type:"application/json"}));a.download="easyscreen-radar-learning.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
-$("autoemail").onclick=()=>{if(!autoShare||!autoShare.email)return;$("autodownload").click();location.href="mailto:"+encodeURIComponent(autoShare.email)+"?subject="+encodeURIComponent("EasyScreen automatic learning report")+"&body="+encodeURIComponent("Attach easyscreen-radar-learning.json from Downloads. This is a cumulative privacy-filtered report.")};
+$("autoemail").onclick=()=>{if(!autoShare)return;const d=autoShare.data;return shareReport(reportFile(d,"easyscreen-radar-learning.json"),autoShare.email,"EasyScreen automatic learning report","EasyScreen cumulative privacy-filtered automatic learning report.\nPatterns: "+d.patterns.length+"\nSee attached JSON report.",$("autosharemsg"))};
 async function loadLearn(){const l=await api("/api/learn");
  $("lsp").innerHTML=lrows(l.suggest_police,[["rule","Police gear"],["ignore","Ignore"]])||"Nothing yet: mark a few police cars.";
  $("lsi").innerHTML=lrows(l.suggest_ignore,[["ignore","Ignore"],["rule","Police gear"]])||"Nothing yet.";
@@ -593,12 +593,19 @@ $("shp").onclick=async()=>{try{SH=await api("/api/share")}catch(e){$("shmsg").te
  $("shb").hidden=false;$("shm").hidden=!SH.email;$("shmsg").textContent=SH.email?"":"No share email set (Settings). Download the file and send it yourself."}
 function shData(){const d=JSON.parse(JSON.stringify(SH.data));d.patterns=[...document.querySelectorAll("#shl [data-i]")].filter(c=>c.checked).map(c=>SH.data.patterns[+c.dataset.i]);return d}
 const shFile=()=>"easyscreen-learned-"+SH.data.box+"-"+SH.data.month+".json";
-$("shd").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(shData(),null,1)],{type:"application/json"}));
- a.download=shFile();document.body.appendChild(a);a.click();a.remove();$("shmsg").textContent="Saved as "+shFile()+"."};
-$("shm").onclick=()=>{const t=JSON.stringify(shData()),big=t.length>6000;
- if(big)$("shd").click();
- const body=big?"My EasyScreen learned data is attached ("+shFile()+": it was just downloaded; attach it from Files / Downloads).":"EasyScreen learned data. Please send it as it is:\n\n"+t;
- location.href="mailto:"+SH.email+"?subject="+encodeURIComponent("EasyScreen learned data "+SH.data.month+" "+SH.data.box)+"&body="+encodeURIComponent(body)};
+function reportFile(data,name){return new File([JSON.stringify(data,null,2)+"\n"],name,{type:"application/json"})}
+function downloadReport(file){const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+async function shareReport(file,email,subject,summary,msg){
+ const payload={files:[file],title:subject,text:summary+(email?"\nSend to: "+email:"")};
+ if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+  try{await navigator.share(payload);msg.textContent="Share sheet completed. Verify the recipient and send in your mail app.";return}
+  catch(e){if(e.name==="AbortError"){msg.textContent="Sharing canceled.";return}}
+ }
+ downloadReport(file);msg.textContent="File saved. This browser cannot share attachments directly. Attach "+file.name+" from Files / Downloads.";
+ if(email)location.href="mailto:"+encodeURIComponent(email)+"?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(summary+"\nPlease attach "+file.name+" from Files / Downloads.");
+}
+$("shd").onclick=()=>{if(!SH)return;const f=reportFile(shData(),shFile());downloadReport(f);$("shmsg").textContent="Saved as "+f.name+"."};
+$("shm").onclick=()=>{if(!SH)return;const d=shData();return shareReport(reportFile(d,shFile()),SH.email,"EasyScreen learned data "+d.month+" "+d.box,"EasyScreen community learned data\nPeriod: "+d.month+"\nRegion: "+(d.state||"not set")+"\nPi: "+d.pi+"\nSpotter: "+d.spotter+"\nPatterns: "+d.patterns.length+"\nSee attached JSON report.",$("shmsg"))};
 async function loadNets(){const r=await api("/api/wifi");$("nets").innerHTML=r.networks.length?r.networks.map(n=>row(n.name,n.active?"connected":"",n.active?"ok":"")).join(""):"None found."}
 $("wadd").onclick=async()=>{try{const r=await api("/api/wifi/add",{ssid:$("wssid").value,password:$("wpsk").value});$("wmsg").textContent=r.message;$("wpsk").value="";loadNets()}catch(e){$("wmsg").textContent="Not added: "+e.message}};
 document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{if(["reboot","protect-on","protect-off"].includes(b.dataset.a)&&!confirm(b.textContent+"?"))return;
