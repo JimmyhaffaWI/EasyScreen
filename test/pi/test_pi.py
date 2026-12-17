@@ -268,6 +268,35 @@ class SpotterPty(unittest.TestCase):
         self.assertEqual(sent, [b"hello\n", b"hello\n"])
         self.assertEqual(r.recovery_attempts, 0)
 
+    def test_radio_diagnostics_and_legacy_compatibility(self):
+        from unittest.mock import patch
+        from easyscreen_pi import health
+        r = spmod.SpotterReader("auto", 0, on_line=lambda l: None)
+        cfg = types.SimpleNamespace(spotter_port="auto", sdr_enabled="off", gps_port="off", usb_expected=False)
+        r.path = "/dev/fake"
+        r.connection_ready = True
+        r.last_valid = 100
+        with patch.object(spmod.time, "monotonic", return_value=105):
+            self.assertTrue(r.diagnostics()["up"])  # older firmware has no D line
+            self.assertNotIn("reset_reason", r.diagnostics())
+            for bad in ("D|9|1|0|0|0|2|1", "D|9|1|0|0|0|1", "D|9|-1|0|0|0|1|1",
+                        "D|9|4294967296|0|0|0|1|1", "D|9|1|0|0|0|1|1|extra"):
+                self.assertIsNone(r._radio_diagnostics(bad))
+            r.radio_diag = (100, r._radio_diagnostics("D|9|30000|4|1|2|0|1"))
+            d = r.diagnostics()
+            self.assertEqual(d["reset_reason"], "Brownout")
+            self.assertEqual(d["free_heap"], 30000)
+            self.assertEqual(d["dropped_sightings"], 4)
+            self.assertFalse(d["up"])
+            items = health.check(None, None, r, None, None, None, cfg)
+            self.assertIn("Bluetooth scanner recovering", next(i["why"] for i in items if i["name"] == "Spotter"))
+            r.radio_diag = (100, r._radio_diagnostics("D|1|30000|4|1|2|1|1"))
+            self.assertTrue(r.diagnostics()["up"])
+            r.radio_diag = (80, r.radio_diag[1])
+            self.assertFalse(r.diagnostics()["up"])
+            r.connection_ready = False
+            self.assertNotIn("reset_reason", r.diagnostics())
+
     def test_find_port(self):
         self.assertEqual(spmod.find_port("/dev/ttyUSB7"), "/dev/ttyUSB7")
 

@@ -23,9 +23,11 @@
 #include <NimBLEDevice.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <esp_system.h>
+#include <atomic>
 #include "spotter_match.h"
 
-#define SPOTTER_FW "0.3.0"
+#define SPOTTER_FW "0.3.1"
 
 static Preferences prefs;
 static char gLabel[16] = "Spotter", gPos[10] = "roof";
@@ -40,7 +42,11 @@ struct Sighting {
   uint8_t data[62];         // b: advertisement payload; w: SSID (not terminated)
 };
 static QueueHandle_t gQ;
-static volatile uint32_t gBleN = 0, gWifiN = 0, gDropN = 0;
+static std::atomic<uint32_t> gBleN{0}, gWifiN{0}, gDropN{0};
+static uint32_t gBleRecoveries = 0, gWifiRecoveries = 0;
+static bool gWifiReady = false;
+static uint8_t gHopFailures = 0;
+static constexpr uint32_t RADIO_CHECK_MS = 5000;
 
 class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
   void onResult(NimBLEAdvertisedDevice* d) override {
@@ -59,14 +65,14 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
 };
 static ScanCb scanCb;
 
-static void scanStart() {
+static bool scanStart() {
   NimBLEScan* sc = NimBLEDevice::getScan();
-  if (sc->isScanning()) return;
+  if (sc->isScanning()) return true;
   sc->setAdvertisedDeviceCallbacks(&scanCb, true);       // wantDuplicates: every advert, for RSSI and liveness
   sc->setActiveScan(false);                              // passive: never sends scan requests
   sc->setInterval(160); sc->setWindow(120);              // 100 ms / 75 ms: leaves the radio some time for Wi-Fi
   sc->setMaxResults(0);                                  // don't keep results in memory
-  sc->start(0, nullptr, false);
+  return sc->start(0, nullptr, false);
 }
 
 // ------------------------------------------------------------------ Wi-Fi beacons
@@ -95,15 +101,15 @@ static void wifiRx(void* buf, wifi_promiscuous_pkt_type_t type) {
   if (xQueueSend(gQ, &s, 0) != pdTRUE) gDropN++;             // runs in the Wi-Fi task, not an interrupt
 }
 static const uint8_t HOP[] = {1, 6, 11, 2, 1, 6, 11, 3, 1, 6, 11, 4, 1, 6, 11, 5, 1, 6, 11, 7, 1, 6, 11, 8, 1, 6, 11, 9, 1, 6, 11, 10, 1, 6, 11, 12, 1, 6, 11, 13};
-static void wifiStart() {
-  WiFi.mode(WIFI_STA);
+static bool wifiStart() {
+  if (!WiFi.mode(WIFI_STA)) return false;
   WiFi.disconnect();
-  esp_wifi_set_promiscuous(false);
+  if (esp_wifi_set_promiscuous(false) != ESP_OK) return false;
   wifi_promiscuous_filter_t flt = {.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT};
-  esp_wifi_set_promiscuous_filter(&flt);
-  esp_wifi_set_promiscuous_rx_cb(&wifiRx);
-  esp_wifi_set_promiscuous(true);
-  esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
+  return esp_wifi_set_promiscuous_filter(&flt) == ESP_OK &&
+         esp_wifi_set_promiscuous_rx_cb(&wifiRx) == ESP_OK &&
+         esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE) == ESP_OK &&
+         esp_wifi_set_promiscuous(true) == ESP_OK;
 }
 
 // ------------------------------------------------------------------ tracked devices and reports
@@ -202,16 +208,28 @@ static void hello() {
   send(line);
 }
 
+// Optional Pi-only diagnostics. Older readers ignore the unfamiliar line.
+static void diagnostics() {
+  char line[128];
+  snprintf(line, sizeof line, "D|%u|%u|%lu|%lu|%lu|%u|%u",
+           (unsigned)esp_reset_reason(), (unsigned)ESP.getFreeHeap(),
+           (unsigned long)gDropN.load(), (unsigned long)gBleRecoveries,
+           (unsigned long)gWifiRecoveries, (unsigned)NimBLEDevice::getScan()->isScanning(),
+           (unsigned)gWifiReady);
+  send(line);
+}
+
 // ------------------------------------------------------------------ USB commands
 static void command(char* l) {
   while (*l == ' ') l++;
   if (!strncmp(l, "label ", 6)) { strlcpy(gLabel, l + 6, sizeof gLabel); clean(gLabel); prefs.putString("label", gLabel); hello(); }
   else if (!strncmp(l, "pos ", 4)) { strlcpy(gPos, l + 4, sizeof gPos); clean(gPos); prefs.putString("pos", gPos); hello(); }
-  else if (!strcmp(l, "hello")) { hello(); for (auto& t : gT) if (t.used) report(t); }   // and what's around right now
+  else if (!strcmp(l, "hello")) { hello(); diagnostics(); for (auto& t : gT) if (t.used) report(t); }   // and what's around right now
   else if (!strcmp(l, "hub")) {}                         // Spotter 0.1.2's Pi heartbeat: nothing to do now
   else if (!strcmp(l, "status")) {
     Serial.printf("# %s %s, %d tracked, %u hits, %u dropped sightings, heap %u\n", gLabel, gPos, tracked(),
-                  (unsigned)gHits, (unsigned)gDropN, (unsigned)ESP.getFreeHeap());
+                  (unsigned)gHits, (unsigned)gDropN.load(), (unsigned)ESP.getFreeHeap());
+    diagnostics();
   } else if (!strcmp(l, "help")) Serial.println("# commands: label <text> | pos <front|roof|rear> | hello | status");
   // Anything else is ignored silently: the EasyScreen installer page and serial monitors send their own probe lines.
 }
@@ -227,29 +245,57 @@ void setup() {
   Serial.printf("# EasyScreen Spotter %s, %d signatures (SignalSweep schema %d), USB only (Pi box)\n", SPOTTER_FW, SPOT_SIG_N,
                 SPOTTER_SIG_SCHEMA);
   gQ = xQueueCreate(64, sizeof(Sighting));
+  if (!gQ) {  // Do not start radio callbacks with a null queue.
+    Serial.println("# sighting queue allocation failed; restarting");
+    delay(5000);
+    ESP.restart();
+    return;
+  }
   NimBLEDevice::init("EasyScreen-Spotter");
-  wifiStart();
+  gWifiReady = wifiStart();
   scanStart();
   hello();
+  diagnostics();
 }
 
 void loop() {
-  static uint32_t hopMs = 0, statMs = 0, expMs = 0, lastBle = 0, lastWifi = 0;
+  static uint32_t hopMs = 0, statMs = 0, expMs = 0, checkMs = 0, lastBle = 0, lastWifi = 0;
   static uint8_t hop = 0;
   static char cmd[64]; static size_t cl = 0;
   Sighting s;
-  const uint32_t until = millis() + 20;
-  while (millis() < until && xQueueReceive(gQ, &s, pdMS_TO_TICKS(5)) == pdTRUE) handle(s);
+  const uint32_t started = millis();
+  while (millis() - started < 20 && xQueueReceive(gQ, &s, pdMS_TO_TICKS(5)) == pdTRUE) handle(s);
   const uint32_t now = millis();
-  if (now - hopMs >= 150) { hopMs = now; hop = (hop + 1) % sizeof HOP; esp_wifi_set_channel(HOP[hop], WIFI_SECOND_CHAN_NONE); }
+  if (gWifiReady && now - hopMs >= 150) {
+    hopMs = now; hop = (hop + 1) % sizeof HOP;
+    if (esp_wifi_set_channel(HOP[hop], WIFI_SECOND_CHAN_NONE) == ESP_OK) gHopFailures = 0;
+    else if (++gHopFailures >= 3) gWifiReady = false;
+  }
+  // Quiet air is normal. Recover only when the radio API confirms a stopped
+  // scan or repeated channel failures; bound attempts to once per five seconds.
+  if (now - checkMs >= RADIO_CHECK_MS) {
+    checkMs = now;
+    if (!NimBLEDevice::getScan()->isScanning()) {
+      ++gBleRecoveries;
+      scanStart();
+    }
+    bool promiscuous = false;
+    if (!gWifiReady || esp_wifi_get_promiscuous(&promiscuous) != ESP_OK || !promiscuous) {
+      ++gWifiRecoveries;
+      gWifiReady = wifiStart();
+      gHopFailures = 0;
+    }
+  }
   if (now - expMs >= 2000) { expMs = now; expire(); }
-  if (now - statMs >= 30000) {
-    const uint32_t dt = (now - statMs) / 1000 ? (now - statMs) / 1000 : 1;
+  if (now - statMs >= 5000) {
+    const uint32_t dt = now - statMs;
+    const uint32_t ble = gBleN.load(), wifi = gWifiN.load();
     char line[64];
-    snprintf(line, sizeof line, "S|%lu|%lu|%lu|%d", (unsigned long)(now / 1000), (unsigned long)((gBleN - lastBle) / dt),
-             (unsigned long)((gWifiN - lastWifi) / dt), tracked());
-    lastBle = gBleN; lastWifi = gWifiN; statMs = now;
+    snprintf(line, sizeof line, "S|%lu|%lu|%lu|%d", (unsigned long)(now / 1000), (unsigned long)((uint64_t)(ble - lastBle) * 1000 / dt),
+             (unsigned long)((uint64_t)(wifi - lastWifi) * 1000 / dt), tracked());
+    lastBle = ble; lastWifi = wifi; statMs = now;
     send(line);
+    diagnostics();
   }
   while (Serial.available()) {
     const char c = (char)Serial.read();

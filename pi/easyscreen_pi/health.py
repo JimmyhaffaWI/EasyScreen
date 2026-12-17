@@ -27,7 +27,7 @@ def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
             add("Spotter", "ok")
         else:
             # Keep the fault visible on the display while automatic recovery runs.
-            why = {"connecting": "connecting; waiting for valid data",
+            why = d.get("radio_issue") or {"connecting": "connecting; waiting for valid data",
                    "recovering": "not responding; attempting recovery",
                    "paused": "temporarily paused for update",
                    "not found": "not found on USB; rescanning"}.get(d["state"], d["state"])
@@ -60,3 +60,4 @@ def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
 
 def down(items):
     return [i["name"] for i in items if i["state"] == "down"]
+
