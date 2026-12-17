@@ -148,6 +148,11 @@ class Hub:
         self.position = lambda: None                   # () -> (lat, lon) with a GPS fix, else None
         self.places = []                               # police stations / plate readers (maps.fetch_places)
         self.descs = {}                                # feature key -> description, for marks
+        self.manual_last = -1e9
+        self.manual_id = ""
+        self.manual_result = "ERR"
+        self.display_mph = None
+        self.display_heading = None
         self.combo_score_logged = 0
         self.health_down = []                          # inputs that are down (health.py), sent to the display as a W line
         self.community = {}                            # feature key -> description: police gear learned by many boxes
@@ -209,11 +214,39 @@ class Hub:
                     mph = int(f[1])
                 except ValueError:
                     continue
+                self.display_mph = mph if 0 <= mph < 300 else None
+                self.display_heading = f[2] if len(f)>2 and f[2] in ("N","NE","E","SE","S","SW","W","NW") else None
                 self.speed(mph * 0.44704 if mph >= 0 else None)
             elif len(f) >= 2 and f[0] == "A":
                 self._det_alerts(f[2] if len(f) > 2 else "")
             elif len(f) >= 4 and f[0] == "M" and f[1] == "N":
                 self.lockout(f[2], f[3])
+            elif len(f)==3 and f[0]=="M" and f[1]=="P":
+                self.manual_observation(f[2])
+
+    def manual_observation(self, ident):
+        if len(ident)!=8 or any(c not in "0123456789abcdef" for c in ident):
+            return
+        now = self.clock()
+        if ident==self.manual_id and now-self.manual_last<30:
+            self.send("Q|%s|%s" % (ident,self.manual_result))
+            return
+        if now-self.manual_last<10:
+            self.send("Q|%s|ERR" % ident)
+            return
+        self.manual_last, self.manual_id, self.manual_result = now, ident, "ERR"
+        if self.events:
+            try:
+                pos = self.position()
+                self.events.mark(True,pos,t=now,descs=self.descs,info={
+                    "origin":"display", "speed_mph":self.display_mph, "heading":self.display_heading,
+                    "radar":[{"band":a.band,"ghz":a.ghz,"strength":a.strength,"direction":a.dir}
+                             for a in self.det.values() if now-a.last<=3]})
+                self.events.manual_capture(now,pos)
+                self.manual_result="OK"
+            except Exception:
+                log.exception("Display observation could not be saved")
+        self.send("Q|%s|%s" % (ident,self.manual_result))
 
     def lockout(self, proto, ident):
         """LOCK OUT on a Pi alert on the display: hide it for this drive and count it as "not police" (its own
