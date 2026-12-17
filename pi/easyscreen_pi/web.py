@@ -360,7 +360,7 @@ nav button{flex:none}table{width:100%;border-collapse:collapse}th,td{text-align:
 .card h2{font-size:15px;margin:0 0 8px}button,select,input{font:inherit;color:inherit;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
 button.pri{background:linear-gradient(90deg,#ffb000,#ff9a00);color:#1a1100;border:0;font-weight:700}button.on{background:var(--am);color:#1a1100;border-color:var(--am)}
 button:disabled{opacity:.45}.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #222832}.row:last-child{border:0}
-.row span:first-child{color:var(--mu);flex-shrink:0}.row span:last-child{min-width:0;overflow-wrap:anywhere}.ok{color:var(--ok)}.bad{color:var(--bad)}.mu{color:var(--mu);font-size:13px}label{display:block;margin:8px 0 3px;color:var(--mu);font-size:13px}
+.row span:first-child{color:var(--mu);flex:1 1 55%;min-width:0;overflow-wrap:anywhere}.row span:last-child{flex:0 1 45%;min-width:0;overflow-wrap:anywhere;text-align:right}.ok{color:var(--ok)}.bad{color:var(--bad)}.mu{color:var(--mu);font-size:13px}label{display:block;margin:8px 0 3px;color:var(--mu);font-size:13px}
 input,select{width:100%}pre{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;background:#0a0c10;border-radius:9px;padding:10px;max-height:60vh;overflow:auto}
 #map{height:62vh;border-radius:12px;margin:0 0 12px;background:#1b1f27}.legend span.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px 0 10px;vertical-align:middle}
 .legend span.sq{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;vertical-align:middle}.btnl{color:inherit;text-decoration:none;background:#20252e;border:1px solid #363d4a;border-radius:9px;padding:9px 12px}
@@ -486,7 +486,9 @@ async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
  if(sp.recovery_attempts!==undefined) $("healthrows").innerHTML+=row("Spotter recovery attempts",sp.recovery_attempts,sp.recovery_attempts?"warn":"")+row("Last valid Spotter message",sp.last_valid_s==null?"None yet":sp.last_valid_s+" s ago");
  for(const d of s.sdr){if(d.restarts!==undefined){const secs=v=>v==null?"—":v+" s";
    $("healthrows").innerHTML+=row(d.name+" last sweep",secs(d.last_sweep_s))
-     +row(d.name+" sweep interval (last / avg / max)",[d.interval_s,d.avg_interval_s,d.max_interval_s].map(secs).join(" / "))
+     +row(d.name+" latest interval",secs(d.interval_s))
+     +row("Average sweep interval",secs(d.avg_interval_s))
+     +row("Maximum sweep interval",secs(d.max_interval_s))
      +row(d.name+" recovery attempts",d.restarts,d.restarts?"warn":"")+row(d.name+" last issue",d.last_error||"None");}}
  const b=s.display;
  if(b.attempts!==undefined) $("healthrows").innerHTML+=row("BLE attempts / successful",b.attempts+" / "+b.connections)+row("BLE disconnects (since service start)",b.disconnects,b.disconnects?"warn":"")+row("Current link age",b.connected_s==null?"Not linked":b.connected_s+" s")+row("Previous link duration",b.last_duration_s==null?"—":b.last_duration_s+" s")+row("Last Bluetooth issue",b.last_error||"None");
