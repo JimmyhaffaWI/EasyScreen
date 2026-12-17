@@ -176,6 +176,40 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.out[-1], "S|40|0|0|0")
 
 
+class DisplayManualObservation(unittest.TestCase):
+    def test_manual_only_and_duplicate(self):
+        from easyscreen_pi.eventlog import EventLog
+        now = [1000.0]
+        sent = []
+        hub = hubmod.Hub(send=sent.append, clock=lambda: now[0])
+        hub.position = lambda: (43.0, -89.0)
+        with tempfile.TemporaryDirectory() as d:
+            ev = hub.events = EventLog(os.path.join(d, "drives.db"), clock=lambda: now[0])
+            try:
+                ev.seen(["cid:1234"], t=990, source="b", value=-60)
+                hub.display_notify("V|45|NW\nA|0|\nM|P|00000001\n")
+                self.assertIn("Q|00000001|OK", sent)
+                hub.display_notify("M|P|00000001\nM|P|00000002\n")
+                self.assertIn("Q|00000002|ERR", sent)
+                self.assertEqual(ev.db.execute("SELECT count(*) FROM events WHERE src='mark'").fetchone()[0], 1)
+                info = json.loads(ev.db.execute("SELECT info FROM events WHERE src='mark'").fetchone()[0])
+                self.assertEqual((info["origin"], info["speed_mph"], info["heading"]), ("display", 45, "NW"))
+                self.assertEqual(info["radar"], [])
+                now[0] += 31
+                ev.auto_tick(now[0])
+                self.assertEqual(ev.automatic()["completed_encounters"], 1)
+                row = ev.automatic()["patterns"][0]
+                self.assertEqual((row["manual_encounters"], row["ka"]), (1, 0))
+            finally:
+                ev.close()
+
+    def test_missing_storage(self):
+        sent = []
+        hub = hubmod.Hub(send=sent.append)
+        hub.display_notify("M|P|00000003\n")
+        self.assertEqual(sent[-1], "Q|00000003|ERR")
+
+
 class SpotterPty(unittest.TestCase):
     """A fake Spotter on a pseudo-terminal: the reader gets its lines and sends it "hub"."""
 

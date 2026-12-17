@@ -135,6 +135,7 @@ class Evidence:
             counts = self.db.execute("SELECT COUNT(*),COALESCE(SUM(complete),0) FROM auto_encounter").fetchone()
             rows = self.db.execute("""
                 SELECT f.source,f.key,COUNT(*),SUM(e.ka),SUM(e.laser),SUM(e.k125),SUM(e.k150),
+                    SUM(instr(e.triggers, '"Manual"') > 0),
                     MAX(f.pre),MAX(f.during),MAX(f.after),AVG(f.pre),AVG(f.during),AVG(f.after),COALESCE(b.windows,0),COALESCE(l.pos,0),
                     COALESCE(l.neg,0),COALESCE(r.status,'candidate')
                 FROM auto_feature f JOIN auto_encounter e ON e.id=f.encounter
@@ -147,11 +148,11 @@ class Evidence:
             recent = [] if public else self.db.execute(
                 "SELECT started,ended,triggers,complete,limited FROM auto_encounter ORDER BY started DESC LIMIT 30").fetchall()
         result = []
-        for source,key,n,ka,laser,k125,k150,pre,during,after,avgpre,avgduring,avgafter,bg,pos,neg,status in rows:
+        for source,key,n,ka,laser,k125,k150,manual,pre,during,after,avgpre,avgduring,avgafter,bg,pos,neg,status in rows:
             if public and (not shareable(key) or n < 2):
                 continue
             row = {"source":source,"signature":key,"encounters":n,"ka":ka,"laser":laser,
-                   "k125":k125,"k150":k150,"background_windows":bg,"manual_positive":pos,"manual_negative":neg,
+                   "k125":k125,"k150":k150,"manual_encounters":manual,"background_windows":bg,"manual_positive":pos,"manual_negative":neg,
                    "review":status}
             if not public:
                 row.update(pre=pre,during=during,after=after)
@@ -214,6 +215,23 @@ class Capture:
                 if len(self.recent)==MAX_RECENT:
                     self.enc["limited"]=True
             self.recent.append([now,source,key,value,self.enc is not None,eligible])
+
+    def manual(self, now, pos=None):
+        """Confirmed observation: capture real sensor data, never invent a radar alert."""
+        if not self.enabled:
+            return
+        self._advance(now)
+        self._age(now)
+        if self.enc is None:
+            self.enc = {"id":uuid.uuid4().hex,"start":now,"last":now,"pos":pos,"triggers":{},
+                        "features":{},"limited":len(self.recent)==MAX_RECENT}
+            self.last_save = now-CHECKPOINT
+            for item in self.recent:
+                self._add(item[1],item[2],item[3],0)
+                item[4] = True
+        self.enc["triggers"]["Manual"] = {"confirmed": True}
+        self.enc["last"] = now
+        self.evidence.save(self.enc, False)
 
     def frame(self, alerts, now, pos=None):
         if not self.enabled:

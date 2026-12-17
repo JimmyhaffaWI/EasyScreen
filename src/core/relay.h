@@ -850,6 +850,19 @@ static void spotSpeedNotify() {
   }
   gSpotChr->setValue((const uint8_t*)line, strlen(line));
   gSpotChr->notify();
+  // Separate short packet fits the minimum ATT payload.
+  char mark[20]="";
+  {
+    Guard gd;
+    if (gManualState==1 && millis()-gManualAt<5000) {
+      snprintf(mark,sizeof mark,"M|P|%08lx\n",(unsigned long)gManualId);
+      gManualState=2;
+    }
+  }
+  if (mark[0]) {
+    gSpotChr->setValue((const uint8_t*)mark,strlen(mark));
+    gSpotChr->notify();
+  }
 }
 
 // Called from loop(): pairing-mode timeout, "Forget phones", and dropping links that never became authorized.

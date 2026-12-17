@@ -42,6 +42,8 @@ struct SpotState {
 };
 // On the heap, made when a Spotter first talks (1.3 KB of static RAM the CYD doesn't have to spare); under gLock (Guard)
 static SpotState* gSpotP = nullptr;
+static uint32_t gManualId=0, gManualAt=0, gManualResultAt=0;
+static uint8_t gManualState=0; // 0 idle, 1 queued, 2 sent, 3 saved, 4 failed (under gLock)
 static const uint32_t SPOT_STALE_MS = 90000;   // a hit with no update for this long is dropped (the Spotter sends G at 60 s)
 
 static bool spotSeen() { Guard gd; return gSpotP && gSpotP->lastMs && millis() - gSpotP->lastMs < 75000; }   // a Spotter is talking to us
@@ -67,6 +69,13 @@ static void spotLine(const char* line) {
   if (f[0][0] == 'I' && !f[0][1] && k >= 4) {
     strlcpy(gSpot.fw, f[1], sizeof gSpot.fw); strlcpy(gSpot.label, f[2], sizeof gSpot.label); strlcpy(gSpot.pos, f[3], sizeof gSpot.pos);
     gSpot.helloMs = now;
+    return;
+  }
+  if (!strcmp(f[0],"Q") && k==3) {
+    char expected[9]; snprintf(expected,sizeof expected,"%08lx",(unsigned long)gManualId);
+    if (gManualState==2 && !strcmp(f[1],expected) && (!strcmp(f[2],"OK") || !strcmp(f[2],"ERR"))) {
+      gManualState=!strcmp(f[2],"OK")?3:4; gManualResultAt=now;
+    }
     return;
   }
   if (f[0][0] == 'Z' && !f[0][1] && k >= 2 && !strcmp(f[1], "snapshot")) { gSpot.n = 0; return; }
@@ -195,6 +204,25 @@ static PiView piView() {
     pv.proto = h.proto; strlcpy(pv.id, h.id, sizeof pv.id); pv.best = h.best;
   }
   return pv;
+}
+static void piManualMark(const PiView& pv) {
+  if (pv.link!=1) return;
+  Guard gd;
+  uint32_t now=millis();
+  if (gManualId && now-gManualAt<10000) return;
+  gManualId=now?now:1; gManualAt=now; gManualState=1;
+}
+static void piManualStatus(char* buf,size_t n,unsigned& color) {
+  Guard gd;
+  uint32_t now=millis();
+  if ((gManualState==1 || gManualState==2) && now-gManualAt>=5000) {
+    gManualState=4; gManualResultAt=now;
+  }
+  if (gManualState==1 || gManualState==2) { snprintf(buf,n,"Logging"); color=0xFFB000; }
+  else if (gManualState>=3 && now-gManualResultAt<2500) {
+    snprintf(buf,n,gManualState==3?"Logged":"Not saved");
+    color=gManualState==3?0x55E080:0xFF3B30;
+  }
 }
 static void piMute(const PiView& pv) { if (pv.on) piQuietAdd(pv.id); }
 static void piLockOut(const PiView& pv) {                 // NOT POLICE: quiet here, and the Pi counts it against the device

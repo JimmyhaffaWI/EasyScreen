@@ -190,7 +190,7 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc)
   if(g.changed(8,k)){
     g.rect(0,183,320,18,bg);
     if(w.note[0])g.text(4,183,d.pi[0]?208:312,18,w.note,white,0);
-    if(d.pi[0])g.text(w.note[0]?216:4,183,w.note[0]?100:312,18,d.pi,d.piColor,0);
+    if(d.pi[0])g.text(216,183,100,18,d.pi,d.piColor,0);
   }
   snprintf(k,sizeof k,"%s|%s",w.mute,w.lock);
   if(g.changed(7,k)){
