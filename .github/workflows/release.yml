@@ -68,7 +68,7 @@ jobs:
           bash -n pi/install.sh pi/guard.sh
           test/spotter/run.sh
           sudo apt-get install -y -qq python3-serial
-          python3 -m pip install --quiet --user --break-system-packages "pmtiles==3.8.2"
+          python3 -m pip install --quiet --user --break-system-packages "pmtiles==3.8.2" "dbus-fast"
           test/pi/run.sh
 
   build:
