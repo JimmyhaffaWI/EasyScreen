@@ -1458,5 +1458,121 @@ class SetupRecovery(unittest.TestCase):
         self.assertEqual(b"".join(c.chunks), b"x"*53+b"\n")
 
 
+class RadarLearning(unittest.TestCase):
+    def setUp(self):
+        from easyscreen_pi.eventlog import EventLog
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.now = 1000.
+        self.path = os.path.join(self.tmp.name,"drives.db")
+        self.ev = EventLog(self.path, clock=lambda:self.now)
+        self.addCleanup(self.ev.close)
+
+    def test_k_tolerance_and_strength(self):
+        from easyscreen_pi.learning import radar_class
+        for freq in (24.120,24.125,24.130):
+            self.assertEqual(radar_class("K",freq),"K24.125")
+        for freq in (24.145,24.150,24.155):
+            self.assertEqual(radar_class("K",freq),"K24.150")
+        for freq in (24.119,24.131,24.144,24.156,24.100,0,float("nan")):
+            self.assertIsNone(radar_class("K",freq))
+        self.assertIsNone(radar_class("MRCD",24.125))
+        self.assertEqual(radar_class("KA",34.7),"Ka")
+        self.assertEqual(radar_class("LASER",0),"Laser")
+        self.ev.auto_frame([("Ka",34.7,4,"F"),("K",24.100,8,"F")],1000)
+        self.assertIsNone(self.ev.capture.enc)
+        self.ev.auto_frame([("K",24.150,5,"F")],1001)
+        self.assertIsNotNone(self.ev.capture.enc)
+
+    def test_encounter_phases_release_and_privacy(self):
+        from easyscreen_pi.learning import shareable
+        h = hubmod.Hub(clock=lambda:self.now)
+        h.events=self.ev
+        h.position=lambda:(43.123456,-89.234567)
+        # One clear background window, far enough from subsequent alert.
+        h.display_notify("A|0")
+        self.ev.seen(["oui:00:11:22"],self.now,source="b",value=-91)
+        self.now+=31; h.tick()
+        self.now=1100.
+        h.display_notify("A|0")
+        # The exact same feature inside the 30-second pre-window must not count against it.
+        self.ev.seen(["oui:00:11:22"],self.now,source="b",value=-72)
+        self.now=1129.
+        h.display_notify("A|1|Ka,34.700,5,F")
+        self.assertIsNotNone(self.ev.capture.enc)
+        h.spotter_line("U|b|00:11:22:33:44:55|-50|1|abcd|180f|SecretPersonalName")
+        h.spotter_line("U|w|02:aa:bb:cc:dd:ee|-45|1|-|-|PrivateHomeSSID")
+        self.ev.seen(["sdr:band14_ul"],self.now,source="r",value=18)
+        self.now=1133.
+        h.display_notify("A|1|Ka,34.700,2,R") # keep capture alive below threshold until clear
+        self.assertTrue(self.ev.capture.active)
+        self.now=1134.; h.display_notify("A|0")
+        self.now=1150.; self.ev.seen(["oui:00:11:22"],self.now,source="b",value=-67)
+        self.now=1164.; h.tick()
+        report=self.ev.automatic()
+        self.assertEqual(report["completed_encounters"],1)
+        oui=next(r for r in report["patterns"] if r["signature"]=="oui:00:11:22")
+        self.assertEqual((oui["pre"],oui["during"],oui["after"]),(-72,-50,-67))
+        self.assertEqual(oui["background_windows"],1)
+        self.assertEqual(self.ev.evidence.report(public=True)["patterns"],[]) # single encounter is never shared
+        self.now=1200.;h.display_notify("A|1|K,24.125,6,F")
+        h.spotter_line("U|b|00:11:22:33:44:55|-44|1|abcd|180f|SecretPersonalName")
+        h.spotter_line("U|w|02:aa:bb:cc:dd:ee|-45|1|-|-|PrivateHomeSSID")
+        self.now=1201.;h.display_notify("A|0")
+        self.now=1231.;h.tick()
+        pub=self.ev.evidence.report(public=True)
+        self.assertEqual(pub["completed_encounters"],2)
+        oui=next(r for r in pub["patterns"] if r["signature"]=="oui:00:11:22")
+        self.assertEqual((oui["encounters"],oui["ka"],oui["k125"]),(2,1,1))
+        self.assertTrue(all(shareable(r["signature"]) for r in pub["patterns"]))
+        raw=json.dumps(pub)
+        for secret in ("43.123456","89.234567","00:11:22:33:44:55","02:aa:bb","SecretPersonalName","PrivateHomeSSID","started","ended","lat","lon","ssid:","id:00"):
+            self.assertNotIn(secret,raw)
+        self.ev.evidence.review("b","oui:00:11:22","approved")
+        self.assertIsNone(self.ev.status_of(["oui:00:11:22"])) # review never activates a live rule
+        self.assertEqual(self.ev.evidence.report(public=True)["patterns"][0]["encounters"],2)
+
+    def test_checkpoint_disable_and_clear_preserve_manual_data(self):
+        self.ev.capture.enabled=False
+        self.ev.auto_frame([("Ka",34.7,8,"F")],1000)
+        self.assertIsNone(self.ev.capture.enc)
+        self.ev.capture.enabled=True
+        self.ev.auto_frame([("Laser",0,8,"F")],1010)
+        self.ev.seen(["cid:1234"],1010,source="b",value=-55)
+        self.ev.auto_tick(1010)
+        self.assertEqual(self.ev.automatic()["partial_encounters"],1)
+        self.assertEqual(self.ev.evidence.report(public=True)["completed_encounters"],0)
+        self.ev.mark_keys(True,["bname:TEST-#"])
+        self.ev.add("det","Ka",score=8)
+        self.ev.clear_automatic()
+        self.assertEqual(self.ev.automatic()["partial_encounters"],0)
+        self.assertEqual(len(self.ev.events()),2)
+        self.assertEqual(self.ev.db.execute("SELECT pos FROM learn WHERE key='bname:TEST-#'").fetchone()[0],1)
+
+    def test_maintainer_summary_deduplicates_and_filters(self):
+        import runpy
+        summarize=runpy.run_path(os.path.join(ROOT,"tools","summarize_radar_learning.py"))["summarize"]
+        row={"source":"b","signature":"cid:abcd","encounters":2,"ka":2,"laser":0,"k125":0,"k150":0,
+             "background_windows":1,"manual_positive":0,"manual_negative":0}
+        report={"kind":"easyscreen-radar-learning","format":1,"patterns":[row,dict(row,signature="ssid:Private")]}
+        result=summarize([report,report])
+        self.assertEqual(result["distinct_reports"],1)
+        self.assertEqual(len(result["patterns"]),1)
+        self.assertEqual(result["patterns"][0]["encounters"],2)
+        self.assertNotIn("Private",json.dumps(result))
+
+    def test_ota_build_branches(self):
+        import runpy
+        from unittest.mock import patch
+        class Env:
+            def __init__(self): self.defines=[]
+            def Append(self,**kw): self.defines+=kw["CPPDEFINES"]
+        for branch,expected in (("main",[]),("merge-test",["EASYSCREEN_MERGE_TEST"]),("test-branch",["EASYSCREEN_TEST_BRANCH"])):
+            env=Env()
+            with patch.dict(os.environ,{"EASYSCREEN_UPDATE_BRANCH":branch}):
+                runpy.run_path(os.path.join(ROOT,"tools","update_branch.py"),init_globals={"env":env,"Import":lambda _:None})
+            self.assertEqual(env.defines,expected)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

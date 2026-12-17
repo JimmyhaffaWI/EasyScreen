@@ -63,7 +63,8 @@ async def cmd_run(cfg, conf_path):
         d = storage.find()
         if storage.usb() and hub.events is None:
             try:
-                hub.events = EventLog(os.path.join(d, "drives.db"))
+                hub.events = EventLog(os.path.join(d, "drives.db"), auto_enabled=cfg.auto_learning,
+                                      auto_threshold=cfg.auto_strength, auto_tolerance=cfg.auto_k_tol)
                 logging.info("drive log on the USB drive (%s)", d)
             except Exception as e:
                 logging.warning("drive log not opened: %s", e)

@@ -64,6 +64,7 @@ DEFAULTS = {
     },
     # Updates from the phone page (never by themselves): the GitHub repository and branch.
     # Share what it learned (Learn tab): the anonymous file goes by email to whoever keeps the community list.
+    "learning": {"enabled": "yes", "min_strength": "5", "k_tolerance_mhz": "5"},
     "share": {
         "email": "",                 # where the Email button sends it; empty: Download only
     },
@@ -143,6 +144,9 @@ class Config:
         self.auto_protect = g("box", "auto_protect").lower() in ("yes", "true", "1", "on")
         self.name_suffix = g("display", "name_suffix")
         self.share_email = g("share", "email")
+        self.auto_learning = g("learning", "enabled").lower() in ("yes","true","1","on")
+        self.auto_strength = max(1,min(8,int(g("learning", "min_strength"))))
+        self.auto_k_tol = max(0,min(10,int(g("learning", "k_tolerance_mhz"))))
         self.community_path = os.path.join(self.freqs_dir, "learned.json")   # pi/community/learned.json, with the channels
 
     def data_dir(self):

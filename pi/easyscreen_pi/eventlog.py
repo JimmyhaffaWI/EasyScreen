@@ -12,7 +12,11 @@ often they were around when you marked police (pos) or not police (neg). The pho
                                          police gear in combinations)
     ignore        neg >= 2, pos == 0  -> a single device's own address is ignored by itself; patterns need your OK
 """
-import csv, io, json, math, os, re, sqlite3, threading, time
+import csv, io, json, logging, math, os, re, sqlite3, threading, time
+
+from .learning import Evidence, Capture
+
+log = logging.getLogger("learning")
 
 MARK_BEFORE_S = 120          # a mark covers what was around in the two minutes before it...
 MARK_AFTER_S = 15            # ...and just after
@@ -60,7 +64,7 @@ def km(lat1, lon1, lat2, lon2):
 
 
 class EventLog:
-    def __init__(self, path, clock=time.time):
+    def __init__(self, path, clock=time.time, auto_enabled=True, auto_threshold=5, auto_tolerance=5):
         self.path, self.clock = path, clock
         self.lock = threading.Lock()
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=10)
@@ -76,6 +80,9 @@ class EventLog:
         self.db.commit()
         self._status = {r[0]: r[1] for r in self.db.execute("SELECT key, status FROM learn WHERE status != 'candidate'")}
         self.recent = []                                      # (t, [feature keys]) of the last few minutes, for marks
+        self.evidence = Evidence(self.db, self.lock)
+        self.capture = Capture(self.evidence, auto_enabled, auto_threshold, auto_tolerance)
+        self._auto_error_t = -1e9
 
     def close(self):
         with self.lock:
@@ -90,13 +97,43 @@ class EventLog:
                             (t, lat, lon, src, kind, key, label, int(score or 0), int(rssi or 0), json.dumps(info or {})))
             self.db.commit()
 
-    def seen(self, keys, t=None):
+    def seen(self, keys, t=None, source=None, value=None):
         """Feature keys of a device that's around now (kept a few minutes, for marks)."""
         t = self.clock() if t is None else t
         self.recent.append((t, list(keys)))
         cut = t - MARK_BEFORE_S - 60
         while self.recent and self.recent[0][0] < cut:
             self.recent.pop(0)
+        if source:
+            self.auto_call(self.capture.observe, source, keys, value, t)
+
+    def auto_call(self, fn, *args):
+        # An unplugged drive or a learning-write error must not break live alerts.
+        try:
+            fn(*args)
+        except Exception as e:
+            now = self.clock()
+            if now-self._auto_error_t >= 60:
+                log.warning("Automatic learning could not save observations: %s", e)
+                self._auto_error_t = now
+
+    def auto_frame(self, alerts, t, pos=None):
+        self.auto_call(self.capture.frame, alerts, t, pos)
+
+    def auto_tick(self, t):
+        self.auto_call(self.capture.tick, t)
+
+    def automatic(self):
+        report = self.evidence.report()
+        report.update(enabled=self.capture.enabled, threshold=self.capture.threshold, tolerance=self.capture.tolerance,
+                      active=self.capture.enc is not None,
+                      database_bytes=sum(os.path.getsize(p) for p in (self.path,self.path+"-wal") if os.path.exists(p)))
+        return report
+
+    def clear_automatic(self):
+        self.evidence.clear()
+        self.capture = Capture(self.evidence,self.capture.enabled,self.capture.threshold,self.capture.tolerance)
+
 
     def mark(self, police, pos=None, t=None, descs=None):
         """Your mark: everything seen around it counts for (police) or against (not police). Returns the keys counted."""

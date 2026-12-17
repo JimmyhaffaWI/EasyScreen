@@ -27,6 +27,8 @@ extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_star
 #ifndef UPDATE_BRANCH
 #ifdef EASYSCREEN_MERGE_TEST
 #define UPDATE_BRANCH "merge-test"
+#elif defined(EASYSCREEN_TEST_BRANCH)
+#define UPDATE_BRANCH "test-branch"
 #else
 #define UPDATE_BRANCH "main"
 #endif
