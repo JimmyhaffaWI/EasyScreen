@@ -21,6 +21,17 @@ def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
     add("Display", "ok" if link and link.up else "down", "" if link and link.up else "not linked (Menu > Pair phone on the display)")
     if cfg.spotter_port == "off":
         add("Spotter", "off", "turned off in the settings")
+    elif reader is not None and hasattr(reader, "diagnostics"):
+        d = reader.diagnostics()
+        if d["up"]:
+            add("Spotter", "ok")
+        else:
+            # Keep the fault visible on the display while automatic recovery runs.
+            why = {"connecting": "connecting; waiting for valid data",
+                   "recovering": "not responding; attempting recovery",
+                   "paused": "temporarily paused for update",
+                   "not found": "not found on USB; rescanning"}.get(d["state"], d["state"])
+            add("Spotter", "down", why)
     elif reader is not None and reader.path and now - hub.sp_last < SPOTTER_STALE_S:
         add("Spotter", "ok")
     elif reader is not None and reader.path:
