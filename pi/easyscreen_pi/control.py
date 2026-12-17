@@ -56,7 +56,8 @@ class App:
         speed = "GPS" if now - h.gps_speed_t < 3 else ("display (detector)" if h.speed_t and now - h.speed_t < 3 else "none yet")
         return {
             "version": VERSION,
-            "display": {"up": self.link.up, "address": self.cfg.display_address or st.get("display", "")},
+            "display": {"up": self.link.up, "address": self.cfg.display_address or st.get("display", ""),
+                        **(self.link.diagnostics() if hasattr(self.link, "diagnostics") else {})},
             "spotter": {"up": sp_up, "fw": h.sp["fw"], "port": self.reader.path or "", "ble": h.sp_rates[0], "wifi": h.sp_rates[1]},
             "sdr": [{"name": n, "bands": [b.b.name for b in dets.values()]} for n, (_t, _k, dets) in self.sdrs.tasks.items()],
             "area": self.area.where, "gps": gps, "speed": speed,
@@ -543,8 +544,12 @@ class App:
                     self._say("  %d file(s) installed; the previous version is kept in case this one fails." % n)
                     restart = True
                 if restart:
-                    self.job["note"] = "The Pi box restarts in a few seconds with the new version; reload this page in about 15 s."
-                    self.later(3, ["systemctl", "restart", "easyscreen-pi"])
+                    if self.persist.active:
+                        self.job["note"] = "The Pi reboots to activate the update with SD protection still enabled. Reopen this page in about a minute."
+                        self.later(3, ["systemctl", "reboot"])
+                    else:
+                        self.job["note"] = "The Pi box restarts in a few seconds with the new version; reload this page in about 15 s."
+                        self.later(3, ["systemctl", "restart", "easyscreen-pi"])
         except Exception as e:
             self.job["error"] = str(e)
             self._say("Failed: %s" % e)

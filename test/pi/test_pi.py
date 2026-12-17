@@ -238,6 +238,7 @@ class DisplayLinkFake(unittest.TestCase):
 
     def test_link(self):
         written = []
+        clients = []
 
         class Chr: pass
 
@@ -247,6 +248,8 @@ class DisplayLinkFake(unittest.TestCase):
         class FakeClient:
             def __init__(self, dev, timeout=0, disconnected_callback=None):
                 self.is_connected, self.services, self.mtu_size = True, Services(), 64
+                self.on_disconnect = disconnected_callback
+                clients.append(self)
             async def __aenter__(self): return self
             async def __aexit__(self, *a): return False
             async def write_gatt_char(self, u, data, response=True): written.append(bytes(data))
@@ -271,9 +274,18 @@ class DisplayLinkFake(unittest.TestCase):
                 if link.up: break
             h.spotter_line("G|b|aa:bb:cc:dd:ee:01")
             await asyncio.sleep(0.1)
+            self.assertEqual(link.diagnostics()["connections"], 1)
+            clients[0].is_connected = False
+            clients[0].on_disconnect(clients[0])
+            self.assertFalse(link.up)
+            for _ in range(125):
+                await asyncio.sleep(0.02)
+                if link.disconnects: break
+            self.assertEqual(link.diagnostics()["disconnects"], 1)
+            self.assertIn("no Bluetooth reason", link.diagnostics()["last_error"])
             t.cancel()
         asyncio.run(go())
-        self.assertTrue(all(len(w) <= 61 for w in written))
+        self.assertTrue(all(len(w) <= 20 for w in written))
         text = b"".join(written).decode()
         self.assertTrue(text.startswith("I|pi%s/0.1.2|Spotter|roof|25\nZ|snapshot\nH|b|aa:bb:cc:dd:ee:01|" % SHORT), text)
         self.assertTrue(text.endswith("G|b|aa:bb:cc:dd:ee:01\n"), text)
@@ -426,8 +438,20 @@ class AuditFixes(unittest.TestCase):
         self.assertEqual(open(os.path.join(d, "easyscreen_pi", "v")).read(), "old")   # first start, no marker needed
 
     def test_f02_marker_written_before_swap(self):
-        src = open(os.path.join(ROOT, "pi", "easyscreen_pi", "updater.py")).read()
-        self.assertLess(src.index('".updated"'), src.index("self.persist.replace_dir(pkg"))
+        from easyscreen_pi.persist import Persist
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as root:
+            app, new, marker = (os.path.join(root, n) for n in ("app", "new", ".updated"))
+            os.mkdir(app); os.mkdir(new)
+            real = os.rename
+            def rename(a, b):
+                if a.endswith(".stage"):
+                    self.assertTrue(os.path.isfile(marker))
+                    self.assertTrue(os.path.isdir(app + ".prev"))
+                return real(a, b)
+            with patch("os.rename", side_effect=rename):
+                Persist(active=False).replace_dir(new, app, marker=marker)
+            self.assertTrue(os.path.isfile(marker))
 
     def test_f03_f04_gps_rejects_impossible_fixes(self):
         from easyscreen_pi import gps
@@ -826,16 +850,57 @@ class PersistTest(unittest.TestCase):
         os.makedirs(app); open(os.path.join(app, "v"), "w").write("1")
         os.makedirs(lower + app); open(os.path.join(lower + app, "v"), "w").write("1")
         new = tempfile.mkdtemp(); open(os.path.join(new, "v"), "w").write("2")
-        p.replace_dir(new, app)
-        for r in ("", lower):
-            self.assertEqual(open(os.path.join(r + app, "v")).read(), "2")
-            self.assertEqual(open(os.path.join(r + app + ".prev", "v")).read(), "1")
-        self.assertTrue(p.restore_prev(app))
-        for r in ("", lower):
-            self.assertEqual(open(os.path.join(r + app, "v")).read(), "1")
+        from unittest.mock import patch
+        import errno
+        real = os.rename
+        def overlay_rename(a, b):
+            if not a.startswith(lower):
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            return real(a, b)
+        marker = os.path.join(root, "opt", ".updated")
+        with patch("os.rename", side_effect=overlay_rename):
+            p.replace_dir(new, app, marker=marker)
+            self.assertEqual(open(os.path.join(app, "v")).read(), "1") # live view waits for reboot
+            self.assertEqual(open(os.path.join(lower + app, "v")).read(), "2")
+            self.assertEqual(open(os.path.join(lower + app + ".prev", "v")).read(), "1")
+            self.assertTrue(p.restore_prev(app))
+        self.assertEqual(open(os.path.join(lower + app, "v")).read(), "1")
+        self.assertTrue(p.pending_update(marker))
+        token = p.pending_update(marker)
+        p.confirm_update(marker, b"old-token")
+        self.assertEqual(p.pending_update(marker), token)
+        p.confirm_update(marker, token)
+        self.assertIsNone(p.pending_update(marker))
         p.remove(f); self.assertFalse(os.path.exists(f) or os.path.exists(lower + f))
         off = Persist(lower=lower, active=False, remount=lambda l, rw: calls.append("never"))
         off.write(f, "b"); self.assertNotIn("never", calls)
+
+    def test_protected_guard_reboots_after_lower_rollback(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as root:
+            live, lower = root + "/app", root + "/lower"
+            os.makedirs(live + "/easyscreen_pi")
+            os.makedirs(lower + live + "/easyscreen_pi.prev")
+            with open(lower + live + "/easyscreen_pi.prev/v", "w") as f:
+                f.write("old")
+            cmdline = root + "/cmdline"
+            with open(cmdline, "w") as f:
+                f.write("boot=overlay")
+            log = root + "/commands"
+            for n in ("mount", "systemctl", "sync"):
+                path = root + "/" + n
+                with open(path, "w") as f:
+                    f.write('#!/bin/sh\necho "' + n + ' $*" >> "$ES_COMMANDS"\n')
+                os.chmod(path, 0o755)
+            env = dict(os.environ, ES_DIR=live, ES_LOWER=lower, ES_STARTS=root+"/starts",
+                       ES_CMDLINE=cmdline, ES_COMMANDS=log, PATH=root+":"+os.environ["PATH"])
+            result = subprocess.run(["sh", os.path.join(ROOT, "pi", "guard.sh")],
+                                    env=env, capture_output=True)
+            self.assertEqual(result.returncode, 1) # do not start under old overlay
+            self.assertEqual(open(lower + live + "/easyscreen_pi/v").read(), "old")
+            self.assertFalse(os.path.exists(live + "/easyscreen_pi/v"))
+            self.assertIn("mount -o remount,ro", open(log).read())
+            self.assertIn("systemctl --no-block reboot", open(log).read())
 
     def test_guard_rolls_back(self):
         import subprocess
@@ -853,6 +918,14 @@ class PersistTest(unittest.TestCase):
 
 
 class WebTest(unittest.TestCase):
+    def test_bundled_logo(self):
+        import base64
+        from easyscreen_pi import web, branding
+        self.assertEqual(base64.b64decode(branding.LOGO_URI.split(",", 1)[1]),
+                         open(os.path.join(ROOT, "docs/images/easyscreen-logo-dark.svg"), "rb").read())
+        self.assertIn(branding.LOGO_URI, web.PAGE)
+        self.assertIn(branding.LOGO_URI, web.LOGIN)
+
     def test_password_and_ini(self):
         from easyscreen_pi import web
         h = web.hash_password("hunter22", iters=1000)
@@ -1014,6 +1087,15 @@ class ControlTest(unittest.TestCase):
             self.assertIn("state = WI", text); self.assertIn("counties = Dane", text); self.assertIn("dongles = 2", text)
             self.assertIn("# Local police and public-safety radio channels", text)               # comments kept
             self.assertEqual(later[-1], ["systemctl", "restart", "easyscreen-pi"])
+            # A protected software update needs a full reboot, not just a service restart.
+            app.persist.active = True
+            app.start_job("install", ["pi"])
+            for _ in range(50):
+                await asyncio.sleep(0.02)
+                if not app.job["running"]: break
+            self.assertEqual(app.job["error"], "")
+            self.assertEqual(later[-1], ["systemctl", "reboot"])
+            app.persist.active = False
             nets = await loop.run_in_executor(None, app.wifi_list)
             self.assertEqual(nets, [{"name": "Home", "active": True}, {"name": "Jimmy:s iPhone", "active": False}])
             self.assertRaises(ValueError, app.wifi_add, "x", "short")
@@ -1283,10 +1365,11 @@ class AutoPair(unittest.TestCase):
             for _ in range(100):
                 await asyncio.sleep(0.02)
                 if link.up: break
+            self.assertTrue(link.up)
             t.cancel()
         with patch.object(display, "pairing_agent", fake_agent):
             asyncio.run(go())
-        self.assertEqual(paired, [True]); self.assertTrue(link.up)
+        self.assertEqual(paired, [True]); self.assertEqual(link.connections, 1)
         self.assertEqual(cfg.load_state()["display"], "7C:D5:44:3C:C1:5E")
         self.assertTrue(b"".join(written).startswith(b"I|pi"))
         del sys.modules["bleak"]

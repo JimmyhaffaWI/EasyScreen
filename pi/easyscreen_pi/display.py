@@ -4,7 +4,7 @@ the detector, so "not found" is normal with the car off or the detector unplugge
 
 Pairing is done once with `easyscreen-pi pair` while the display is in pairing mode (Menu > Pair phone); BlueZ keeps
 the bond in /var/lib/bluetooth. After that `easyscreen-pi run` (the service) reconnects by itself."""
-import asyncio, logging, os, subprocess
+import asyncio, logging, os, subprocess, time
 
 from . import protocol
 from .pairing import agent as pairing_agent
@@ -30,7 +30,7 @@ async def write_lines(client, lines):
     for line in lines:
         data = (line + "\n").encode()
         for i in range(0, len(data), chunk):            # the display joins pieces up to the newline
-            await client.write_gatt_char(protocol.CHAR_UUID, data[i:i + chunk], response=True)
+            await asyncio.wait_for(client.write_gatt_char(protocol.CHAR_UUID, data[i:i + chunk], response=True), 10)
 
 
 class DisplayLink:
@@ -39,6 +39,15 @@ class DisplayLink:
         self.on_notify = on_notify or (lambda text: None)   # the display's "V|<speed>|<heading>" lines
         self.q = asyncio.Queue(maxsize=300)
         self.up = False
+        self.attempts = self.connections = self.disconnects = 0
+        self.connected_at = None
+        self.last_duration = None
+        self.last_error = ""
+
+    def diagnostics(self):
+        return {"attempts": self.attempts, "connections": self.connections, "disconnects": self.disconnects,
+                "connected_s": int(time.monotonic() - self.connected_at) if self.connected_at is not None and self.up else None,
+                "last_duration_s": self.last_duration, "last_error": self.last_error}
 
     def send(self, line):
         """Queue a line for the display (from the event loop). Dropped while not connected: a display that connects
@@ -78,6 +87,7 @@ class DisplayLink:
             try:
                 dev = await find(self.cfg, addr)
             except Exception as e:
+                self.last_error = "Bluetooth scan: " + (str(e) or type(e).__name__)
                 if said != "bt":
                     log.warning("Bluetooth not ready: %s", e)
                     said = "bt"
@@ -90,45 +100,74 @@ class DisplayLink:
                 await asyncio.sleep(3)
                 continue
             gone = asyncio.Event()
+            connected_at = None
+            reason = "connection closed (no Bluetooth reason supplied)"
+            retry_delay = 3
+            self.attempts += 1
+
+            def disconnected(_client):
+                self.up = False
+                gone.set()
+
             try:
-                async with BleakClient(dev, timeout=15, disconnected_callback=lambda c: gone.set()) as c:
+                async with BleakClient(dev, timeout=15, disconnected_callback=disconnected) as c:
                     if not c.services.get_characteristic(protocol.CHAR_UUID):
                         log.warning("display %s has no Spotter service: update its firmware to EasyScreen 1.3.0 or later", addr)
-                        await asyncio.sleep(60)
-                        continue
+                        reason = "missing Spotter characteristic"
+                        raise RuntimeError(reason)
                     # The first write makes BlueZ encrypt with the saved bond (the characteristic needs it). Retry once:
                     # the display may still be finishing its side of the encryption.
                     try:
                         await write_lines(c, self.snapshot())
                     except Exception:
+                        if gone.is_set() or not c.is_connected:
+                            raise
                         await asyncio.sleep(1.5)
                         await write_lines(c, self.snapshot())
                     while not self.q.empty():
                         self.q.get_nowait()
                     try:                                  # the detector's speed, once a second (display 1.3.x+)
-                        await c.start_notify(protocol.CHAR_UUID, lambda _ch, data: self.on_notify(bytes(data).decode(errors="replace")))
+                        await asyncio.wait_for(c.start_notify(protocol.CHAR_UUID,
+                            lambda _ch, data: self.on_notify(bytes(data).decode(errors="replace"))), 10)
                     except Exception as e:
                         log.info("no speed from the display (%s): distance needs a GPS puck", e)
+                    if gone.is_set() or not c.is_connected:
+                        raise ConnectionError("display disconnected during initialization")
                     self.up, said = True, None
-                    log.info("linked to display %s", addr)
+                    self.connected_at = connected_at = time.monotonic()
+                    self.connections += 1
+                    log.info("linked to display %s (connection %d, previous disconnects %d)",
+                             addr, self.connections, self.disconnects)
                     while c.is_connected and not gone.is_set():
                         try:
                             line = await asyncio.wait_for(self.q.get(), 2.0)
                         except asyncio.TimeoutError:
                             continue
                         await write_lines(c, [line])
+            except asyncio.CancelledError:
+                connected_at = None         # intentional service shutdown is not a lost connection
+                raise
             except Exception as e:
-                msg = str(e) or type(e).__name__
-                if "auth" in msg.lower() or "encrypt" in msg.lower() or "not paired" in msg.lower():
-                    log.warning("display refused the link (%s): pair again with  sudo easyscreen-pi pair", msg)
-                    await asyncio.sleep(20)
-                elif said != "err:" + msg:
-                    log.warning("display link: %s", msg)
-                    said = "err:" + msg
-            if self.up:
-                log.info("display link lost; reconnecting")
-            self.up = False
-            await asyncio.sleep(3)
+                reason = "%s: %s" % (type(e).__name__, str(e)) if str(e) else type(e).__name__
+                self.last_error = reason
+                if "auth" in reason.lower() or "encrypt" in reason.lower() or "not paired" in reason.lower():
+                    log.warning("display refused the link (%s): pair again only if this persists", reason)
+                    retry_delay = 20
+                elif said != "err:" + reason:
+                    log.warning("display link: %s", reason)
+                    said = "err:" + reason
+                if reason.endswith("missing Spotter characteristic"):
+                    retry_delay = 60
+            finally:
+                self.up = False
+                self.connected_at = None
+                if connected_at is not None:
+                    self.disconnects += 1
+                    self.last_duration = int(time.monotonic() - connected_at)
+                    self.last_error = reason
+                    log.info("display link lost after %d s (%s); reconnecting (disconnect %d)",
+                             self.last_duration, reason, self.disconnects)
+            await asyncio.sleep(retry_delay)
 
 
     async def _try_pair(self):

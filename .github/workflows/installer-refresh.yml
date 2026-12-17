@@ -1,10 +1,10 @@
 # Rebuild the self-contained installer for the already-published main firmware
-# when only its board/Look catalog changes; do not publish a new firmware version.
+# when the board/Look catalog or installer setup instructions change; do not publish a new firmware version.
 name: Refresh published installer
 on:
   push:
     branches: [main]
-    paths: ['cyd/tools/board.json', 't4s3/tools/board.json', '.github/workflows/installer-refresh.yml']
+    paths: ['cyd/tools/board.json', 't4s3/tools/board.json', 'tools/tool_template.html', '.github/workflows/installer-refresh.yml']
   workflow_dispatch:
 permissions:
   contents: write
