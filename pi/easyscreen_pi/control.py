@@ -60,7 +60,9 @@ class App:
             "display": {"up": self.link.up, "address": self.cfg.display_address or st.get("display", ""),
                         **(self.link.diagnostics() if hasattr(self.link, "diagnostics") else {})},
             "spotter": {"up": sp_up, "fw": h.sp["fw"], "port": self.reader.path or "", "ble": h.sp_rates[0], "wifi": h.sp_rates[1], **sp_diag},
-            "sdr": [{"name": n, "bands": [b.b.name for b in dets.values()]} for n, (_t, _k, dets) in self.sdrs.tasks.items()],
+            "sdr": [{"name": n, "bands": [b.b.name for b in dets.values()],
+                     **(self.sdrs.diagnostics(n) if hasattr(self.sdrs, "diagnostics") else {})}
+                    for n, (_t, _k, dets) in self.sdrs.tasks.items()],
             "area": self.area.where, "gps": gps, "speed": speed,
             "hits": [{"rule": x.rule, "name": x.name + (" (passed it)" if x.passed(h.odo) else ""), "score": x.score, "rssi": x.rssi,
                       "ago": int(now - x.last)} for x in shown],

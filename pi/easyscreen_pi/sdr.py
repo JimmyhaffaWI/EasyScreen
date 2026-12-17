@@ -12,6 +12,9 @@ from collections import deque
 from . import protocol
 
 log = logging.getLogger("sdr")
+SWEEP_TIMEOUT_S = 60
+RESTART_DELAY_S = 5
+MISSING_RETRY_S = 60
 
 
 def parse_rtl_power(line):
@@ -182,10 +185,11 @@ def rtl_power_cmd(cfg, lo=None, hi=None, bin_hz=None, device=None):
     return cmd + ["-"]
 
 
-async def run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="SDR", on_why=None):
-    """Runs rtl_power for as long as the service runs; restarts it if it stops (dongle unplugged and back).
-    on_why(text): why it isn't listening right now (for the health check); on_why("") once it sweeps again."""
+async def run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="SDR", on_why=None, on_restart=None):
+    """Supervise one dongle. A live child without completed sweeps is also a fault.
+    on_restart(reason): a recovery attempt; on_why(text): current status."""
     on_why = on_why or (lambda why: None)
+    on_restart = on_restart or (lambda reason: None)
     if cfg.sdr_enabled == "off" or (lo is None and not cfg.bands):
         log.info("%s off", name)
         on_why("off")
@@ -199,9 +203,19 @@ async def run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="S
         cmd = rtl_power_cmd(cfg, lo, hi, bin_hz, device)
         if not quiet:
             log.info("%s starting: %s", name, " ".join(cmd))
-        proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        except OSError as e:
+            reason = "cannot start rtl_power: %s" % e
+            on_restart(reason)
+            on_why(reason)
+            log.warning("%s: %s; retrying", name, reason)
+            await asyncio.sleep(MISSING_RETRY_S)
+            continue
         asm, sweeps = SweepAssembler(), 0
-        # rtl_power's messages are read as they come (the last 20 kept): a full, unread pipe would freeze it silently
+        deadline = time.monotonic() + SWEEP_TIMEOUT_S
+        stalled = False
+        read_error = ""
         tail = collections.deque(maxlen=20)
 
         async def drain():
@@ -213,31 +227,56 @@ async def run(cfg, on_sweep, lo=None, hi=None, bin_hz=None, device=None, name="S
         drainer = asyncio.ensure_future(drain())
         try:
             while True:
-                raw = await proc.stdout.readline()
+                # Use a deadline from the last complete nonempty sweep, not the last
+                # line: partial hops or garbage must not keep a stuck scanner alive.
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    stalled = True
+                    break
+                try:
+                    raw = await asyncio.wait_for(proc.stdout.readline(), remaining)
+                except asyncio.TimeoutError:
+                    stalled = True
+                    break
+                except (OSError, ValueError) as e:
+                    read_error = "rtl_power read error: %s" % e
+                    break
                 if not raw:
                     break
                 sw = asm.feed(raw.decode(errors="replace"))
-                if sw:
+                if sw and sw[0] and sw[1]:
                     sweeps += 1
+                    deadline = time.monotonic() + SWEEP_TIMEOUT_S
                     on_sweep(*sw)
         finally:
             if proc.returncode is None:
-                proc.kill()
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
             await proc.wait()
             try:
                 await asyncio.wait_for(drainer, 2)
             except (asyncio.TimeoutError, asyncio.CancelledError):
                 drainer.cancel()
             err = "\n".join(tail)
-        if sweeps:
-            quiet = False
-            log.warning("%s: rtl_power stopped after %d sweeps; restarting in 5 s", name, sweeps)
-            on_why("stopped; restarting")
-            await asyncio.sleep(5)
+        detail = (err.strip().splitlines() or [""])[-1][:240]
+        if stalled or read_error:
+            reason = "no completed sweeps for %d s" % SWEEP_TIMEOUT_S if stalled else read_error
+            if detail:
+                reason += " (" + detail + ")"
+            delay = RESTART_DELAY_S
+        elif sweeps:
+            reason = "rtl_power stopped after %d sweeps" % sweeps
+            if detail:
+                reason += " (" + detail + ")"
+            delay = RESTART_DELAY_S
         else:
-            why = "no RTL-SDR plugged in" if "No supported devices" in err else (err.strip().splitlines() or ["?"])[-1]
-            if not quiet:
-                log.warning("%s not running (%s); trying again every 60 s", name, why)
-            on_why(why)
-            quiet = True
-            await asyncio.sleep(60)
+            reason = "no RTL-SDR plugged in" if "No supported devices" in err else (detail or "rtl_power exited without sweeps")
+            delay = MISSING_RETRY_S
+        on_restart(reason)
+        on_why(reason + "; restarting")
+        if not quiet or sweeps or stalled:
+            log.warning("%s: %s; retrying in %d s", name, reason, delay)
+        quiet = not sweeps and not stalled
+        await asyncio.sleep(delay)

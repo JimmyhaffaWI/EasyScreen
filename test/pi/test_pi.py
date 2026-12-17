@@ -306,6 +306,41 @@ class RtlPowerProcess(unittest.TestCase):
         self.assertNotIn("ps700", [n for n, _ in evs]); self.assertNotIn("ps800", [n for n, _ in evs])
 
 
+    def test_watchdog_restarts_on_incomplete_sweeps(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            script, count = os.path.join(tmp, "rtl_power"), os.path.join(tmp, "count")
+            # First subprocess emits only malformed lines / one partial hop,
+            # then hangs. Its replacement emits two completed sweeps.
+            with open(script, "w") as f:
+                f.write("#!" + sys.executable + "\n")
+                f.write("import os,time\np=" + repr(count) + "\n")
+                f.write("if not os.path.exists(p):\n open(p,'w').close()\n print('2026-01-01, 00:00:00, 788000000, 788100000, 50000, 1, -40, -40',flush=True)\n while True:\n  print('malformed',flush=True); time.sleep(.02)\n")
+                f.write("else:\n while True:\n  print('2026-01-01, 00:00:00, 788000000, 788100000, 50000, 1, -40, -40',flush=True); time.sleep(.02)\n")
+            os.chmod(script, 0o755)
+            reasons, status, got = [], [], []
+            cfg = Config(CONF)
+            async def go():
+                task = asyncio.create_task(sdr.run(cfg, lambda *a: got.append(a), on_why=status.append, on_restart=reasons.append))
+                try:
+                    for _ in range(100):
+                        if got:
+                            break
+                        await asyncio.sleep(.02)
+                    self.assertTrue(got, "replacement never produced a sweep")
+                finally:
+                    task.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+            with patch.dict(os.environ, {"PATH": tmp + os.pathsep + os.environ["PATH"]}), \
+                 patch.object(sdr, "SWEEP_TIMEOUT_S", .2), patch.object(sdr, "RESTART_DELAY_S", .02):
+                asyncio.run(go())
+            self.assertEqual(len(reasons), 1)
+            self.assertIn("no completed sweeps", reasons[0])
+            self.assertIn("restarting", status[0])
+            self.assertEqual(got[0][0], [788000000.0, 788050000.0])
+
+
 class DisplayLinkFake(unittest.TestCase):
     """DisplayLink against a stand-in bleak: connects, sends the snapshot, then queued lines, in pieces <= MTU."""
 
@@ -676,6 +711,39 @@ class HealthAndAccuracy(unittest.TestCase):
         self.assertEqual(m.health(1100.0)["SDR1"]["state"], "down")                # no sweeps for 30 s+
         m.why["SDR2"] = "starting"; m.started["SDR2"] = 1090.0
         self.assertEqual(m.health(1100.0)["SDR2"]["state"], "wait")
+
+    def test_sdr_recovery_metrics_and_health(self):
+        from easyscreen_pi import radio
+        from unittest.mock import patch
+        cfg = Config(CONF)
+        manager = radio.SdrManager(cfg, lambda *a: None)
+        clock = [100.0]
+        async def fake_run(cfg, on_sweep, *args, on_why=None, on_restart=None):
+            on_sweep([788000000], [-40])
+            clock[0] += 2
+            on_sweep([788000000], [-40])
+            on_restart("USB error")
+            on_why("USB error; restarting")
+            name = next(iter(manager.tasks))
+            self.assertEqual(manager.health()[name]["state"], "down")
+            clock[0] += 60
+            on_sweep([788000000], [-40])
+            clock[0] += 4
+            on_sweep([788000000], [-40])
+            d = manager.diagnostics(name)
+            self.assertEqual(d["restarts"], 1)
+            self.assertEqual(d["last_error"], "USB error")
+            self.assertEqual(d["interval_s"], 4)
+            self.assertEqual(d["avg_interval_s"], 3)
+            self.assertEqual(d["max_interval_s"], 4)
+            self.assertEqual(manager.health()[name]["state"], "ok")
+        async def go():
+            manager.apply({})
+            await asyncio.gather(*(task for task, _, _ in manager.tasks.values()))
+        # Only the module's performance clock, not the asyncio event loop clock.
+        fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time)
+        with patch.object(radio, "time", fake_time), patch.object(radio.sdrmod, "run", fake_run):
+            asyncio.run(go())
 
     def test_w_line_to_display(self):
         out = []

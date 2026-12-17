@@ -102,6 +102,7 @@ class SdrManager:
         self.tasks = {}                      # name -> (task, (device, lo, hi, bin), {sig: detector})
         self.last = {}                       # name -> time of its last sweep (health)
         self.why = {}                        # name -> why it isn't listening, "" when it is
+        self.stats = {}                      # bounded, per-dongle lifetime metrics since service start
 
     def _dets(self, bands, old):
         c = self.cfg
@@ -141,20 +142,49 @@ class SdrManager:
     def _start(self, name, key, dets):
         dev, lo, hi, bin_hz = key
 
-        self.last.setdefault(name, 0.0)
+        self.last[name] = 0.0
+        stats = self.stats.setdefault(name, {"last_mono": None, "interval_s": None, "interval_sum": 0.0,
+                                             "interval_count": 0, "max_interval_s": None, "restarts": 0,
+                                             "last_error": ""})
+        previous = None
         self.why[name] = "starting"
         self.started = getattr(self, "started", {})
         self.started[name] = time.time()
 
         def on_sweep(freqs, dbs):
+            nonlocal previous
+            now = time.monotonic()
+            if previous is not None:
+                interval = max(0.0, now - previous)
+                stats["interval_s"] = interval
+                stats["interval_sum"] += interval
+                stats["interval_count"] += 1
+                stats["max_interval_s"] = max(stats["max_interval_s"] or 0.0, interval)
+            previous = stats["last_mono"] = now
             self.last[name] = time.time()
             self.why[name] = ""
             for d in list(dets.values()):
                 ev = d.sweep(freqs, dbs)
                 if ev:
                     self.on_event(d, ev)
+        def on_restart(reason):
+            nonlocal previous
+            previous = None  # do not count recovery downtime as a sweep interval
+            stats["restarts"] += 1
+            stats["last_error"] = reason
         return asyncio.ensure_future(sdrmod.run(self.cfg, on_sweep, lo, hi, bin_hz, dev, name,
-                                                on_why=lambda why: self.why.__setitem__(name, why)))
+                                                on_why=lambda why: self.why.__setitem__(name, why),
+                                                on_restart=on_restart))
+
+    def diagnostics(self, name):
+        s = self.stats.get(name, {})
+        last = s.get("last_mono")
+        count = s.get("interval_count", 0)
+        return {"last_sweep_s": None if last is None else round(max(0.0, time.monotonic() - last), 1),
+                "interval_s": None if s.get("interval_s") is None else round(s["interval_s"], 2),
+                "avg_interval_s": round(s["interval_sum"] / count, 2) if count else None,
+                "max_interval_s": None if s.get("max_interval_s") is None else round(s["max_interval_s"], 2),
+                "restarts": s.get("restarts", 0), "last_error": s.get("last_error", "")}
 
     def health(self, now=None):
         """{dongle name: {state, why}}: ok while it sweeps; down when it hasn't for a while (unplugged, stuck)."""
@@ -165,6 +195,8 @@ class SdrManager:
             why = self.why.get(name, "")
             if why == "off":
                 out[name] = {"state": "off", "why": "no bands to watch"}
+            elif why and why != "starting":
+                out[name] = {"state": "down", "why": why}
             elif now - self.last.get(name, 0) < SDR_STALE_S:
                 out[name] = {"state": "ok", "why": ""}
             elif why == "starting" and now - getattr(self, "started", {}).get(name, 0) < SDR_STALE_S:
