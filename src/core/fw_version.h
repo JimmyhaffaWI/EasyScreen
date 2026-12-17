@@ -3,5 +3,5 @@
 // historical fallback is retained for standalone host tools.
 #pragma once
 #ifndef FW_VERSION
-#define FW_VERSION "1.5.1"
+#define FW_VERSION "1.5.2"
 #endif
