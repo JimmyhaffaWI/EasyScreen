@@ -31,3 +31,9 @@ inline Arrow arrow(Rect r,int i) {
   return a;
 }
 }
+
+namespace style {
+static constexpr unsigned textColor=0xF4EFE3, mutedColor=0xA0A4AE, connectedColor=0x55E669, waitingColor=0xFFB020;
+static constexpr unsigned panelColor=0x111119, tileColor=0x15151C;
+static constexpr int panelRadius=12, panelBorder=2, cydTileRadius=5, lvglTileRadius=8;
+}
