@@ -28,13 +28,7 @@ static const Fnt* const SC_SM[] = {&SM7};
 static const Fnt* const SC_TINY[] = {&SM7};   // 7 pt is the smallest size that stays readable (5 and 6 pt turn O into D)
 
 // Phosphor palettes (gScPh): bright, mid, ring, grid, scope face, screen, sweep trail 1 and 2, unlit bar.
-struct ScPal { uint32_t hi, mid, ring, grid, face, bg, t2, t3, off; };
-static const ScPal SC_PAL[4] = {
-  {0x39FF6A, 0x2FA858, 0x1F7A3E, 0x0F3D1F, 0x03120A, 0x020A05, 0x1C8F43, 0x0F4D24, 0x0B2614},   // green
-  {0x3DE8FF, 0x2AA6B8, 0x1C6E7A, 0x0E363D, 0x030F12, 0x02080A, 0x1E8C9C, 0x0E4750, 0x0A2328},   // cyan
-  {0xE8F0F2, 0xA3AEB2, 0x5E686C, 0x2A3033, 0x0B0D0E, 0x060708, 0x8A9498, 0x41484B, 0x1C2022},   // white
-  {0x1FA84A, 0x17803A, 0x10532A, 0x0A2A16, 0x020904, 0x010502, 0x146E33, 0x0B3A1C, 0x071A0D},   // night: dim green
-};
+#include "../scope_style.h"
 struct ScCol { uint16_t hi, mid, ring, grid, face, bg, t2, t3, off; };
 static ScCol scCol() {
   const ScPal& p = SC_PAL[gScPh & 3];
