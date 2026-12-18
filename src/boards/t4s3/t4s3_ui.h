@@ -1157,7 +1157,11 @@ static void buildAlert(lv_obj_t* scr, const r8::DetSettings& d) {
     A.freq = slot(scr, 12, 0, W - 24, 80, 0xFFB000);
     barX = 12; barW = W - 24; barH = 40;
   } else {
-    A.aw = THEME_NEXUS ? 180 : 160; A.ah = THEME_NEXUS ? 180 : 170;
+#if THEME_NEXUS
+    A.aw = nexus::style::lvglAlertArrowWidth; A.ah = nexus::style::lvglAlertArrowHeight;
+#else
+    A.aw = 160; A.ah = 170;
+#endif
     A.v1 = gV1Active;
     // V1: band and frequency start right beside the arrow, left-aligned, so the gap between them is used
     const int cx = A.ax + A.aw + (A.v1 ? 4 : 14), cw = W - cx - 12;
