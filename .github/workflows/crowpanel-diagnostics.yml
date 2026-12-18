@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/diagnostics/**'
       - 'src/boards/crowpanel/**'
+      - 'src/boards/cyd/**'
       - 'src/core/**'
       - 'platformio.ini'
       - '.github/workflows/crowpanel-diagnostics.yml'
