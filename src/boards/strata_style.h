@@ -79,3 +79,16 @@ template<class D> void alertMeter(D& g,bool visible,int lit,unsigned color){
   if(visible)for(int i=0;i<16;i++)g.rect(10+i*19,163,16,18,i<lit?color:grey);
 }
 }
+
+namespace style {
+template<class D> void alertNote(D& g,const char* note,const char* pi,unsigned piColor){
+    g.rect(0,183,320,18,bg);
+    if(note[0])g.text(4,183,pi[0]?208:312,18,note,white,0);
+    if(pi[0])g.text(216,183,100,18,pi,piColor,0);
+}
+template<class D> void alertButtons(D& g,const char* mute,const char* lock){
+    g.rect(0,202,320,38,bg);g.rect(5,202,310,1,white);
+    if(lock[0]){g.rect(159,203,1,37,white);g.text(4,204,151,36,mute,white,1);g.text(165,204,151,36,lock,white,1);}
+    else g.text(4,204,312,36,mute,white,1);
+}
+}
