@@ -150,6 +150,8 @@ class EventLog:
             try:
                 with self.lock:
                     self.db.backup(target)
+                if target.execute('PRAGMA journal_mode=DELETE').fetchone()[0].lower() != 'delete':
+                    raise sqlite3.DatabaseError('Backup must be a standalone database')
                 if target.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
                     raise sqlite3.DatabaseError('Backup integrity check failed')
             finally:
