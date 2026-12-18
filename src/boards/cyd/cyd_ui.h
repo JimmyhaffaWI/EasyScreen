@@ -950,6 +950,7 @@ static void alertScreen(const View& v, const Snap& s) {
 // ------------------------------------------------------------------ menu pages
 
 #if CYD_VALENTINE
+#include "../valentine_style.h"
 // ------------------------------------------------------------------ Valentine One look
 // Modelled on the front of a Valentine One Gen2: a red 7-segment alert count, the band list (L, Ka, K, X), a stack of signal
 // bars, the Bluetooth symbol and three big arrows (front, side, rear). It replaces both the idle and the alert screen.
@@ -964,9 +965,9 @@ static void v1Hex(int x1, int y1, int x2, int y2, int t, uint16_t c) {   // one 
   }
 }
 static void v1Digit(int x0, int y0, int w, int h, int t, int n, uint16_t on, uint16_t off) {
-  static const uint8_t PAT[11] = {0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B, 0x67};   // bits a..g = 6..0; 10 = "P"
+     // bits a..g = 6..0; 10 = "P"
   const int g = 3, xl = x0 + t / 2, xr = x0 + w - t / 2, yt = y0 + t / 2, ym = y0 + h / 2, yb = y0 + h - t / 2;
-  const uint8_t bits = (n >= 0 && n <= 10) ? PAT[n] : 0;
+  const uint8_t bits = (n >= 0 && n <= 10) ? valentineStyle::PAT[n] : 0;
   const uint16_t c[7] = {(bits & 0x40) ? on : off, (bits & 0x20) ? on : off, (bits & 0x10) ? on : off, (bits & 0x08) ? on : off,
                          (bits & 0x04) ? on : off, (bits & 0x02) ? on : off, (bits & 0x01) ? on : off};
   v1Hex(xl + g, yt, xr - g, yt, t, c[0]);              // a  top
@@ -1001,7 +1002,7 @@ static void v1Panel(const View& v, const Snap& s) {
   // Each part has its own change key and repaints on its own, over itself (no clear-then-draw), so a strength change
   // touches only the bars, a new frequency only its line, and nothing blinks. Text is drawn off-screen and pushed whole.
   const bool first = !ck[20][0];                                          // first paint (or after a screen change): start from black
-  const uint16_t LBL_OFF = RGB(74, 52, 100);
+  const uint16_t LBL_OFF = u565(valentineStyle::unlitBand);
   uint16_t cD = u565(V1_PAL[gV1Col[0] & 7]), cL = u565(V1_PAL[gV1Col[1] & 7]), cB = u565(V1_PAL[gV1Col[2] & 7]), cA = u565(V1_PAL[gV1Col[3] & 7]);
   const uint16_t BLUE = u565(V1_PAL[gV1Col[4] & 7]), cF = u565(V1_PAL[gV1Col[5] & 7]);
   if (muted) { cD = dim565(cD, 45); cL = dim565(cL, 45); cB = dim565(cB, 45); cA = dim565(cA, 45); }
@@ -1011,7 +1012,7 @@ static void v1Panel(const View& v, const Snap& s) {
   if (first) tft.fillRect(0, 0, 320, 198, K_BLACK);
   const int dg = pi ? 10 : n > 9 ? 9 : (alert ? n : -1);
   snprintf(key, sizeof key, "d%d|%d|%d|%u", dg, (int)muted, gV1Col[0], (unsigned)cD);
-  if (chg(20, key) || first) v1Digit(12, 20, 76, 136, 16, dg, cD, gD);
+  if (chg(20, key) || first) v1Digit(valentineStyle::digitX, valentineStyle::digitY, valentineStyle::digitW, valentineStyle::digitH, valentineStyle::digitThickness, dg, cD, gD);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
   static const Fnt* const L_LBL[] = {&FB18};
   snprintf(key, sizeof key, "l%d%d%d%d|%d|%d", bandOn[0], bandOn[1], bandOn[2], bandOn[3], (int)muted, gV1Col[1]);
