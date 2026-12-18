@@ -2078,23 +2078,11 @@ static void act(const Hit& h) {
 static void pollTouch(const View& v) {
 #if CROWPANEL_STRATA
   // Capacitive taps act on release, not on a transient absence of new frames.
-  static bool tracking = false, moved = false;
-  static int firstX = 0, firstY = 0;
-  static Page firstPage = PG_MAIN;
-  static int firstRot = 0;
-  int x = 0, y = 0;
-  const bool sample = xt::read(x, y);
-  if (sample) {
-    if (!tracking) {
-      tracking = true; moved = false;
-      firstX = x; firstY = y; firstPage = page; firstRot = drawnRot;
-    } else if (abs(x - firstX) > 18 || abs(y - firstY) > 18) moved = true;
-  }
-  if (xt::pressed()) return;
-  if (!tracking) return;
-  tracking = false;
-  if (moved || firstPage != page || firstRot != drawnRot) return;
-  x = firstX; y = firstY;
+  static crowtouch::Tap tap;
+  int x=0,y=0;
+  const bool sample=xt::read(x,y);
+  if(!tap.update(sample,xt::pressed(),xt::invalid(),x,y,(int)page,drawnRot))return;
+  x=tap.x;y=tap.y;
   toDrawn(drawnRot, x, y);
   if (nativeStrataDrawn) { x = crowstrata::logicalX(x); y = crowstrata::logicalY(y); }
   else if (x >= 320 || y >= 240) return;
