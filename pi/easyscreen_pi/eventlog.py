@@ -90,6 +90,7 @@ class EventLog:
         self.evidence = Evidence(self.db, self.lock)
         self.capture = Capture(self.evidence, auto_enabled, auto_threshold, auto_tolerance)
         self._auto_error_t = -1e9
+        self.storage_error = None
         self._backup_due = 0
         self._backup_lock = threading.Lock()
 
@@ -102,9 +103,25 @@ class EventLog:
         t = self.clock() if t is None else t
         lat, lon = (pos or (None, None))[:2]
         with self.lock:
-            self.db.execute("INSERT INTO events (t, lat, lon, src, kind, key, label, score, rssi, info) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                            (t, lat, lon, src, kind, key, label, int(score or 0), int(rssi or 0), json.dumps(info or {})))
-            self.db.commit()
+            if self.storage_error is not None:
+                return False
+            try:
+                self.db.execute("INSERT INTO events (t, lat, lon, src, kind, key, label, score, rssi, info) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                (t, lat, lon, src, kind, key, label, int(score or 0), int(rssi or 0), json.dumps(info or {})))
+                self.db.commit()
+            except sqlite3.Error as exc:
+                self._storage_failed(exc)
+                return False
+            return True
+
+    def _storage_failed(self, exc):
+        if self.storage_error is None:
+            log.error("Drive logging suspended until service restart: %s", exc)
+        self.storage_error = str(exc)
+        try:
+            self.db.rollback()
+        except sqlite3.Error:
+            pass
 
     def seen(self, keys, t=None, source=None, value=None):
         """Feature keys of a device that's around now (kept a few minutes, for marks)."""
@@ -118,8 +135,13 @@ class EventLog:
 
     def auto_call(self, fn, *args):
         # An unplugged drive or a learning-write error must not break live alerts.
+        if self.storage_error is not None:
+            return
         try:
             fn(*args)
+        except sqlite3.Error as e:
+            with self.lock:
+                self._storage_failed(e)
         except Exception as e:
             now = self.clock()
             if now-self._auto_error_t >= 60:
@@ -134,7 +156,7 @@ class EventLog:
 
     def auto_tick(self, t):
         self.auto_call(self.capture.tick, t)
-        if self.path != ':memory:' and time.monotonic() >= self._backup_due:
+        if self.storage_error is None and self.path != ':memory:' and time.monotonic() >= self._backup_due:
             if self._backup_lock.acquire(blocking=False):
                 self._backup_due = time.monotonic() + 21600
                 threading.Thread(target=self._backup_worker, daemon=True).start()
