@@ -36,3 +36,13 @@ template<class Geo> static void nativeGeometry(Geo& g) {
   }
 }
 }
+
+namespace redlineStyle {
+static constexpr int cydArrows[4][6] = {
+  {160, 2, 136, 26, 184, 26},
+  {160, 236, 136, 202, 184, 202},
+  {0, 101, 18, 77, 18, 125},
+  {319, 101, 301, 77, 301, 125}
+};
+static constexpr unsigned statusBright=0xEB1C1C, statusDim=0x781818;
+}
