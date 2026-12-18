@@ -169,10 +169,7 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,
   if(g.changed(5,k)){
     g.rect(0,79,320,81,bg);
     const unsigned f=w.dir=='F'?w.color:grey, r=w.dir=='R'?w.color:grey, s=w.dir=='S'?w.color:grey;
-    g.triangle(20,117,55,82,90,117,f);g.rect(42,117,26,39,f);
-    g.triangle(111,119,133,99,133,139,s);g.rect(133,110,18,18,s);
-    g.triangle(209,119,187,99,187,139,s);g.rect(169,110,18,18,s);
-    g.rect(252,82,26,39,r);g.triangle(230,121,300,121,265,156,r);
+    style::alertArrows(g,f,r,s);
   }
   snprintf(k,sizeof k,"%d|%d|%u",w.strength,w.bar,w.color);
   if(g.changed(6,k)){
