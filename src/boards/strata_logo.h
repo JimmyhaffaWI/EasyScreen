@@ -13,7 +13,7 @@
 #include <zlib.h>
 #endif
 namespace strata {
-#if defined(CYD_STRATA) && CYD_STRATA && !defined(CROWPANEL_STRATA) && !defined(T4S3_STRATA)
+#if defined(CYD_STRATA) && CYD_STRATA && !CROWPANEL_STRATA && !T4S3_STRATA
 #define STRATA_PACKED_CUSTOM 1
 static const uint8_t packed1[] = {
  42,0,0,1,32,0,1,98,168,1,65,208,1,65,200,21,65,208,1,130,160,1,65,8,
@@ -282,7 +282,7 @@ static const uint8_t packed2[] = {
 };
 static const uint16_t offsets2[] = {0,48,144,255,375,513,669,819,984,1152,1326,1482,1638,1788,1953,2133,2280,2430,2565,2697,2832,2952,3042,3129,3222,3330,3438,3540,3636,3729,3816,3855,3882};
 #endif
-struct Logo {const uint16_t* px;int w,h; const uint8_t* packed=nullptr; const uint16_t* offsets=nullptr;};
+struct Logo {const uint16_t* px;int w,h; const uint8_t* packed; const uint16_t* offsets; Logo(const uint16_t* p,int width,int height,const uint8_t* data=nullptr,const uint16_t* rows=nullptr):px(p),w(width),h(height),packed(data),offsets(rows){} };
 inline Logo image(int make,int style){
  if(style==TEXT_ONLY)return {nullptr,0,0};
 #ifdef STRATA_PACKED_CUSTOM
