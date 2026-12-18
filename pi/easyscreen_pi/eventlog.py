@@ -12,7 +12,7 @@ often they were around when you marked police (pos) or not police (neg). The pho
                                          police gear in combinations)
     ignore        neg >= 2, pos == 0  -> a single device's own address is ignored by itself; patterns need your OK
 """
-import csv, io, json, logging, math, os, re, sqlite3, threading, time
+import csv, io, json, logging, math, os, re, sqlite3, threading, time, tempfile
 
 from .learning import Evidence, Capture
 
@@ -90,6 +90,8 @@ class EventLog:
         self.evidence = Evidence(self.db, self.lock)
         self.capture = Capture(self.evidence, auto_enabled, auto_threshold, auto_tolerance)
         self._auto_error_t = -1e9
+        self._backup_due = 0
+        self._backup_lock = threading.Lock()
 
     def close(self):
         with self.lock:
@@ -132,6 +134,44 @@ class EventLog:
 
     def auto_tick(self, t):
         self.auto_call(self.capture.tick, t)
+        if self.path != ':memory:' and time.monotonic() >= self._backup_due:
+            if self._backup_lock.acquire(blocking=False):
+                self._backup_due = time.monotonic() + 21600
+                threading.Thread(target=self._backup_worker, daemon=True).start()
+
+    def _backup_worker(self):
+        tmp = None
+        try:
+            folder = os.path.join(os.path.dirname(os.path.abspath(self.path)), 'backups')
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix='.pending-', dir=folder)
+            os.close(fd)
+            target = sqlite3.connect(tmp)
+            try:
+                with self.lock:
+                    self.db.backup(target)
+                if target.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+                    raise sqlite3.DatabaseError('Backup integrity check failed')
+            finally:
+                target.close()
+            with open(tmp, 'rb') as saved:
+                os.fsync(saved.fileno())
+            name = 'drives-%020d.db' % time.time_ns()
+            os.replace(tmp, os.path.join(folder, name))
+            tmp = None
+            names = sorted(n for n in os.listdir(folder) if re.fullmatch(r'drives-\d{20}\.db', n))
+            for old in names[:-7]:
+                os.unlink(os.path.join(folder, old))
+        except Exception as e:
+            log.warning('Database backup failed: %s', e)
+            self._backup_due = time.monotonic() + 300
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+            self._backup_lock.release()
 
     def automatic(self):
         report = self.evidence.report()
