@@ -61,12 +61,28 @@ async def cmd_run(cfg, conf_path):
     from .storage import Storage
     storage = Storage()
 
+    recovering = False
+
     def open_storage():
+        nonlocal recovering
+        # Close failed handles before attempting to unmount or reopen the volume.
+        old = hub.events
+        if old is not None and (old.storage_error is not None or not storage.usb()):
+            recovering = True
+            hub.events = None
+            try:
+                old.close()
+            except Exception as e:
+                logging.warning("drive log close failed: %s", e)
         d = storage.find()
         if storage.usb() and hub.events is None:
             try:
-                hub.events = EventLog(os.path.join(d, "drives.db"), auto_enabled=cfg.auto_learning,
+                db_path = os.path.join(d, "drives.db")
+                if recovering and not os.path.isfile(db_path):
+                    raise IOError("Existing drive database missing; refusing to recreate during recovery")
+                hub.events = EventLog(db_path, auto_enabled=cfg.auto_learning,
                                       auto_threshold=cfg.auto_strength, auto_tolerance=cfg.auto_k_tol)
+                recovering = False
                 logging.info("drive log on the USB drive (%s)", d)
             except Exception as e:
                 logging.warning("drive log not opened: %s", e)
@@ -82,6 +98,7 @@ async def cmd_run(cfg, conf_path):
                     pass
         hub.places = places
         if not storage.usb() and hub.events is not None:          # pulled out
+            recovering = True
             try:
                 hub.events.close()
             except Exception:
