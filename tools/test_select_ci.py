@@ -47,6 +47,18 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(select(["src/boards/nexus_style.h", "src/boards/strata_style.h"]),
                          [e for e in ALL if "_nexus" in e or "_strata" in e])
 
+    def test_horizon_cosmetic_only(self):
+        self.assertEqual(select(["src/boards/horizon_style.h"]),
+                         ["t4s3_horizon", "t4s3_horizon_demo", "cyd_horizon", "cyd_horizon_demo",
+                          "crowpanel_horizon", "crowpanel_horizon_demo"])
+
+    def test_horizon_shared_change(self):
+        self.assertEqual(select(["src/boards/horizon_style.h", "src/core/main.cpp"]), ALL)
+
+    def test_horizon_mixed_cosmetic(self):
+        self.assertEqual(select(["src/boards/horizon_style.h", "src/boards/nexus_style.h"]),
+                         [e for e in ALL if "_horizon" in e or "_nexus" in e])
+
     def test_mixed_families(self):
         self.assertEqual(select(["src/spotter/main.cpp", "src/boards/crowpanel/board.h"]),
                          [e for e in ALL if e == "spotter_esp32" or e.startswith("crowpanel")])
