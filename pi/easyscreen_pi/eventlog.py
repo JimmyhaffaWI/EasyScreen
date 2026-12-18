@@ -12,7 +12,7 @@ often they were around when you marked police (pos) or not police (neg). The pho
                                          police gear in combinations)
     ignore        neg >= 2, pos == 0  -> a single device's own address is ignored by itself; patterns need your OK
 """
-import csv, io, json, logging, math, os, re, sqlite3, threading, time
+import csv, io, json, logging, math, os, re, sqlite3, threading, time, tempfile
 
 from .learning import Evidence, Capture
 
@@ -69,7 +69,14 @@ class EventLog:
         self.lock = threading.Lock()
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=10)
         self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("PRAGMA synchronous=FULL")
+        try:
+            integrity = self.db.execute("PRAGMA quick_check").fetchall()
+            if integrity != [("ok",)]:
+                raise sqlite3.DatabaseError("Drive database failed integrity check")
+        except sqlite3.Error:
+            self.db.close()
+            raise
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, t REAL, lat REAL, lon REAL, src TEXT, kind TEXT,
                 key TEXT, label TEXT, score INTEGER, rssi INTEGER, info TEXT);
@@ -83,19 +90,41 @@ class EventLog:
         self.evidence = Evidence(self.db, self.lock)
         self.capture = Capture(self.evidence, auto_enabled, auto_threshold, auto_tolerance)
         self._auto_error_t = -1e9
+        self.storage_error = None
+        self._backup_due = time.monotonic() + 21600
+        self._closed = False
+        self._backup_lock = threading.Lock()
 
     def close(self):
-        with self.lock:
-            self.db.close()
+        self._closed = True
+        with self._backup_lock:
+            with self.lock:
+                self.db.close()
 
     # ---- writing
     def add(self, src, kind="", key="", label="", score=0, rssi=0, info=None, pos=None, t=None):
         t = self.clock() if t is None else t
         lat, lon = (pos or (None, None))[:2]
         with self.lock:
-            self.db.execute("INSERT INTO events (t, lat, lon, src, kind, key, label, score, rssi, info) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                            (t, lat, lon, src, kind, key, label, int(score or 0), int(rssi or 0), json.dumps(info or {})))
-            self.db.commit()
+            if self.storage_error is not None:
+                return False
+            try:
+                self.db.execute("INSERT INTO events (t, lat, lon, src, kind, key, label, score, rssi, info) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                (t, lat, lon, src, kind, key, label, int(score or 0), int(rssi or 0), json.dumps(info or {})))
+                self.db.commit()
+            except sqlite3.Error as exc:
+                self._storage_failed(exc)
+                return False
+            return True
+
+    def _storage_failed(self, exc):
+        if self.storage_error is None:
+            log.error("Drive logging suspended until service restart: %s", exc)
+        self.storage_error = str(exc)
+        try:
+            self.db.rollback()
+        except sqlite3.Error:
+            pass
 
     def seen(self, keys, t=None, source=None, value=None):
         """Feature keys of a device that's around now (kept a few minutes, for marks)."""
@@ -109,8 +138,13 @@ class EventLog:
 
     def auto_call(self, fn, *args):
         # An unplugged drive or a learning-write error must not break live alerts.
+        if self.storage_error is not None:
+            return
         try:
             fn(*args)
+        except sqlite3.Error as e:
+            with self.lock:
+                self._storage_failed(e)
         except Exception as e:
             now = self.clock()
             if now-self._auto_error_t >= 60:
@@ -125,6 +159,49 @@ class EventLog:
 
     def auto_tick(self, t):
         self.auto_call(self.capture.tick, t)
+        if not self._closed and self.storage_error is None and self.path != ':memory:' and time.monotonic() >= self._backup_due:
+            if self._backup_lock.acquire(blocking=False):
+                if self._closed:
+                    self._backup_lock.release()
+                    return
+                self._backup_due = time.monotonic() + 21600
+                threading.Thread(target=self._backup_worker, daemon=True).start()
+
+    def _backup_worker(self):
+        tmp = None
+        try:
+            folder = os.path.join(os.path.dirname(os.path.abspath(self.path)), 'backups')
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix='.pending-', dir=folder)
+            os.close(fd)
+            target = sqlite3.connect(tmp)
+            try:
+                with self.lock:
+                    self.db.backup(target)
+                if target.execute('PRAGMA journal_mode=DELETE').fetchone()[0].lower() != 'delete':
+                    raise sqlite3.DatabaseError('Backup must be a standalone database')
+                if target.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+                    raise sqlite3.DatabaseError('Backup integrity check failed')
+            finally:
+                target.close()
+            with open(tmp, 'rb') as saved:
+                os.fsync(saved.fileno())
+            name = 'drives-%020d.db' % time.time_ns()
+            os.replace(tmp, os.path.join(folder, name))
+            tmp = None
+            names = sorted(n for n in os.listdir(folder) if re.fullmatch(r'drives-\d{20}\.db', n))
+            for old in names[:-7]:
+                os.unlink(os.path.join(folder, old))
+        except Exception as e:
+            log.warning('Database backup failed: %s', e)
+            self._backup_due = time.monotonic() + 300
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+            self._backup_lock.release()
 
     def automatic(self):
         report = self.evidence.report()

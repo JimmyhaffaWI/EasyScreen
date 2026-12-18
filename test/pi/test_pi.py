@@ -2019,5 +2019,172 @@ class RadarLearning(unittest.TestCase):
             self.assertEqual(env.defines,expected)
 
 
+class RecoveryRegression(unittest.TestCase):
+    def test_database_reconnect_fault_injection(self):
+        # Execute the actual service's storage callback with simulated USB state.
+        import ast, logging
+        from easyscreen_pi.eventlog import EventLog
+        with open(os.path.join(ROOT, "pi/easyscreen_pi/__main__.py")) as source:
+            tree = ast.parse(source.read())
+        callback = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "open_storage")
+        wrapper = ast.parse("def factory():\n    recovering = False\n    return open_storage")
+        wrapper.body[0].body.insert(1, callback)
+        with tempfile.TemporaryDirectory() as d:
+            state = types.SimpleNamespace(connected=True)
+            storage = types.SimpleNamespace(usb=lambda: state.connected, find=lambda: d)
+            hub = types.SimpleNamespace(events=None, places=[])
+            cfg = types.SimpleNamespace(auto_learning=False, auto_strength=5, auto_k_tol=5)
+            ns = dict(storage=storage, hub=hub, cfg=cfg, EventLog=EventLog, os=os, json=json, logging=logging)
+            exec(compile(ast.fix_missing_locations(wrapper), "<storage recovery>", "exec"), ns)
+            reopen = ns["factory"]()
+            reopen()
+            self.assertIsNotNone(hub.events)
+            self.assertTrue(hub.events.add("test"))
+            from easyscreen_pi.radio import SdrManager
+            from easyscreen_pi.health import power_status
+            manager = SdrManager(types.SimpleNamespace(sdr_enabled="on"), lambda *a: None)
+            dead = types.SimpleNamespace(done=lambda: True, cancelled=lambda: False, exception=lambda: RuntimeError("simulated USB loss"))
+            live = types.SimpleNamespace(done=lambda: False)
+            manager.tasks["test"] = (dead, (), {})
+            manager._start = lambda *args: live
+            state.connected = False
+            self.assertEqual(power_status(lambda *a, **k: types.SimpleNamespace(
+                returncode=0, stdout="throttled=0x50005")), 0x50005)
+            reopen()
+            self.assertIsNone(hub.events)
+            manager.recover()
+            self.assertIs(manager.tasks["test"][0], live)
+            db = os.path.join(d, "drives.db")
+            os.rename(db, db + ".saved")
+            state.connected = True
+            reopen()
+            self.assertIsNone(hub.events)
+            self.assertFalse(os.path.exists(db))
+            with open(db, "wb") as damaged:
+                damaged.write(b"not a database")
+            reopen()
+            self.assertIsNone(hub.events)
+            os.replace(db + ".saved", db)
+            reopen()
+            self.assertIsNotNone(hub.events)
+            self.assertTrue(hub.events.add("test"))
+            self.assertEqual(hub.events.db.execute("SELECT count(*) FROM events").fetchone()[0], 2)
+            manager.recover()
+            self.assertIs(manager.tasks["test"][0], live)
+            self.assertEqual(power_status(lambda *a, **k: types.SimpleNamespace(
+                returncode=0, stdout="throttled=0x50000")), 0x50000)
+            self.assertEqual(hub.events.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            hub.events.close()
+
+    def test_abrupt_process_exit_preserves_committed_database(self):
+        import subprocess
+        from easyscreen_pi.eventlog import EventLog
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "drives.db")
+            script = ("import os,sys; sys.path.insert(0,sys.argv[1]); "
+                      "from easyscreen_pi.eventlog import EventLog; "
+                      "e=EventLog(sys.argv[2]); assert e.add('test'); os._exit(0)")
+            subprocess.run([sys.executable, "-c", script, os.path.join(ROOT, "pi"), db], check=True)
+            e = EventLog(db)
+            try:
+                self.assertEqual(e.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(e.db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
+            finally:
+                e.close()
+
+
+    def test_usb_uuid_reconnect(self):
+        from easyscreen_pi.storage import Storage
+        with tempfile.TemporaryDirectory() as d:
+            mp = os.path.join(d, "usb")
+            os.mkdir(mp)
+            devices = ["/dev/sda1"]
+            ids = {"/dev/sda1": "original", "/dev/sdb1": "other", "/dev/sdc1": "original"}
+            mounts = {"/dev/sda1": mp}
+            def run(cmd):
+                if cmd[0] == "umount":
+                    mounts.clear()
+                else:
+                    mounts[cmd[-2]] = cmd[-1]
+                return types.SimpleNamespace(returncode=0, stderr="")
+            storage = Storage(run=run, partitions=lambda: devices, mounted=mounts.get,
+                              mount_dir=mp, fallback=os.path.join(d, "ram"), identity=ids.get)
+            root = storage.find()
+            self.assertTrue(storage.usb())
+            devices[:] = ["/dev/sdb1"]
+            self.assertFalse(storage.usb())
+            self.assertEqual(storage.find(), storage.fallback)
+            self.assertFalse(storage.usb())
+            devices.append("/dev/sdc1")
+            self.assertEqual(storage.find(), root)
+            self.assertTrue(storage.usb())
+            self.assertEqual(storage.dev, "/dev/sdc1")
+
+    def test_power_flags(self):
+        from easyscreen_pi.health import power_status
+        for flags in (0, 0x50005, 0x50000):
+            self.assertEqual(power_status(lambda *a, **k: types.SimpleNamespace(
+                returncode=0, stdout="throttled=0x%x" % flags)), flags)
+        self.assertIsNone(power_status(lambda *a, **k: types.SimpleNamespace(
+            returncode=0, stdout="invalid")))
+
+    def test_sdr_supervisor_retry(self):
+        from easyscreen_pi.radio import SdrManager
+        manager = SdrManager(types.SimpleNamespace(sdr_enabled="on"), lambda *a: None)
+        dead = types.SimpleNamespace(done=lambda: True, cancelled=lambda: False, exception=lambda: None)
+        live = types.SimpleNamespace(done=lambda: False)
+        manager.tasks["test"] = (dead, (), {})
+        starts = []
+        def start(*args):
+            starts.append(args)
+            return live
+        manager._start = start
+        manager.recover()
+        manager.recover()
+        self.assertEqual(len(starts), 1)
+        self.assertIs(manager.tasks["test"][0], live)
+        manager.tasks["test"] = (dead, (), {})
+        manager.recover()
+        self.assertEqual(len(starts), 1)
+
+
+class DatabaseIsolation(unittest.TestCase):
+    def test_closed_database_suspends_live_writes(self):
+        from easyscreen_pi.eventlog import EventLog
+        db = EventLog(":memory:")
+        db.close()
+        self.assertFalse(db.add("test"))
+        self.assertIsNotNone(db.storage_error)
+        self.assertFalse(db.add("test"))
+        db.auto_call(lambda: self.fail("automatic write attempted after failure"))
+        self.assertFalse(db.lock.locked())
+
+
+class DatabaseBackup(unittest.TestCase):
+    def test_verified_backup_and_retention(self):
+        from easyscreen_pi.eventlog import EventLog
+        with tempfile.TemporaryDirectory() as folder:
+            db = EventLog(os.path.join(folder, "drives.db"))
+            try:
+                db.add("test", label="committed")
+                for _ in range(9):
+                    self.assertTrue(db._backup_lock.acquire(False))
+                    db._backup_worker()
+                backups = os.path.join(folder, "backups")
+                names = sorted(os.listdir(backups))
+                self.assertEqual(len(names), 7)
+                for name in names:
+                    with sqlite3.connect(os.path.join(backups, name)) as copy:
+                        self.assertEqual(copy.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                        self.assertEqual(copy.execute("SELECT label FROM events").fetchall(), [("committed",)])
+                db.close()
+                self.assertTrue(db._backup_lock.acquire(False))
+                db._backup_worker()
+                self.assertEqual(sorted(os.listdir(backups)), names)
+                self.assertFalse(db._backup_lock.locked())
+            finally:
+                db.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

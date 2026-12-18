@@ -4,10 +4,22 @@ must say so: on the phone page (Status), and on the display ("+PI ?" after Phone
 Each input is "ok", "down" (expected but not working) or "off" (not set up / optional and not there). Only "down"
 counts on the display. A GPS puck without a fix yet is "wait" (normal indoors, and for a minute after a cold start)."""
 import time
+import subprocess
 
 SDR_STALE_S = 30          # rtl_power sweeps every few seconds: none for this long = not listening
 SPOTTER_STALE_S = 75      # the Spotter sends status every 30 s
 GPS_FIX_S = 10
+
+
+def power_status(run=None):
+    run = run or subprocess.run
+    try:
+        result = run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=2)
+        if result.returncode:
+            return None
+        return int(result.stdout.strip().split("=", 1)[1], 16)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
 
 
 def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
@@ -55,6 +67,20 @@ def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
     usb = bool(storage and storage.usb())
     add("USB drive", "ok" if usb else "down" if getattr(cfg, "usb_expected", True) else "off",
         "" if usb else "not plugged in: nothing is logged (map, marks, learning)")
+    if usb and getattr(hub, "events", None) is None:
+        add("Drive database", "down", "not open; waiting for recovery")
+    elif usb and getattr(hub.events, "storage_error", None):
+        add("Drive database", "down", "logging suspended; waiting for recovery")
+    elif usb:
+        add("Drive database", "ok")
+    flags = power_status()
+    if flags is not None:
+        if flags & 1:
+            add("Power", "down", "undervoltage detected (0x%x)" % flags)
+        elif flags & 0x10000:
+            add("Power", "wait", "undervoltage occurred since boot (0x%x)" % flags)
+        else:
+            add("Power", "ok", "flags 0x%x" % flags)
     return out
 
 
