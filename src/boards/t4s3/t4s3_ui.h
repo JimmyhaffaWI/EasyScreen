@@ -1643,6 +1643,15 @@ static void sliderEvent(lv_event_t* e) {
 static Slot pageTitle(lv_obj_t* scr, const char* t, uint32_t acc, int w, int y = 6, int h = 50) {
   Slot s = slot(scr, 16, y, w, h, acc, LV_ALIGN_LEFT_MID);
   slotText(s, t, &font_mont_b32, &lv_font_montserrat_20);
+#if THEME_STRATA
+  lv_obj_t* divider=lv_obj_create(scr);
+  lv_obj_remove_style_all(divider);
+  lv_obj_set_pos(divider,16,y+h-1);
+  lv_obj_set_size(divider,w,1);
+  lv_obj_set_style_bg_color(divider,C(strata::grey),0);
+  lv_obj_set_style_bg_opa(divider,LV_OPA_COVER,0);
+  lv_obj_clear_flag(divider,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+#endif
   return s;
 }
 // BACK / EXIT: a tile with the bigger, bold title and the full accent frame.
