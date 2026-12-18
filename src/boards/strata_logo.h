@@ -314,7 +314,7 @@ inline Logo image(int make,int style){
 }
 inline uint16_t pixel(const Logo& l,int x,int y,int w,int h){
  uint16_t p;
- if(l.packed){int sx=x*l.w/w,sy=y*l.h/h;const uint8_t* q=l.packed+l.offsets[sy];const uint8_t* end=l.packed+l.offsets[sy+1];p=0;while(q<end){if(sx<q[0]){p=uint16_t(q[1])|(uint16_t(q[2])<<8);break;}sx-=q[0];q+=3;}}
+ if(l.packed){int sx=x*l.w/w,sy=y*l.h/h;static const uint8_t* last=nullptr;static int lastRow=-1,start=0;static const uint8_t* q=nullptr;const uint8_t* end=l.packed+l.offsets[sy+1];if(last!=l.packed||lastRow!=sy||sx<start){last=l.packed;lastRow=sy;start=0;q=l.packed+l.offsets[sy];}while(q<end&&sx>=start+q[0]){start+=q[0];q+=3;}p=q<end?(uint16_t(q[1])|(uint16_t(q[2])<<8)):0;}
  else p=l.px[(y*l.h/h)*l.w+x*l.w/w];return p?p:((bg>>19&31)<<11)|((bg>>10&63)<<5)|(bg>>3&31);
 }
 inline void fit(const Logo& l,int& w,int& h){
