@@ -2229,10 +2229,25 @@ template <class F> static bool composeStrips(F draw) {
   draw();
   tftP = &tftHW; gInStrip = false;
   uint32_t ink = 0;
+#if CROWPANEL_STRATA
+  // Validate nonblank rendering without counting every sampled pixel.
+  const uint32_t drawUs = micros();
+  for (int y = 0; y < H && !ink; y += 3)
+    for (int x = 0; x < W; x += 3)
+      if (gStrip.readPixel(x, y) != C_BG) { ink = 1; break; }
+  const uint32_t scanUs = micros() - drawUs;
+#else
   for (int y = 0; y < H; y += 3) for (int x = 0; x < W; x += 3) if (gStrip.readPixel(x, y) != C_BG) ink++;
+#endif
   Serial.printf("[frame] ink=%u drawn in %ums, heap %u, largest block %u\n", (unsigned)ink, (unsigned)(millis() - t0), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   bool ok = ink > 0;                                      // every screen has something on it: blank means the drawing missed the buffer
+#if CROWPANEL_STRATA
+  const uint32_t transferStart = micros();
+#endif
   if (ok) gStrip.pushSprite(0, 0); else { gStripBad = true; Serial.println("[frame] blank: off-screen drawing is off for this session"); }
+#if CROWPANEL_STRATA
+  Serial.printf("[frame] validation=%lu us transfer=%lu us total=%lu ms\n", (unsigned long)scanUs, (unsigned long)(micros()-transferStart), (unsigned long)(millis()-t0));
+#endif
 #if CROWPANEL_STRATA
   if (!ok) gStrip.deleteSprite();
 #else
@@ -2257,7 +2272,12 @@ static void loop(const View& v) {
   if (millis() - lastPi >= 250) { lastPi = millis(); gPv = piView(); }   // the Pi box's alert and link (spotter_link.h)
   const bool detAlert = v.mode == M_ALERT || v.mode == M_CAM;
   const bool piAlert = gPv.on && !detAlert;                              // your detector always wins the screen
-  if (millis() - lastTouch >= 20) { lastTouch = millis(); pollTouch(v); }
+#if CROWPANEL_STRATA
+  constexpr uint32_t touchInterval = 10;
+#else
+  constexpr uint32_t touchInterval = 20;
+#endif
+  if (millis() - lastTouch >= touchInterval) { lastTouch = millis(); pollTouch(v); }
   pollButton();
   if (brightSaveAt && millis() > brightSaveAt) brightSaveAt = 0;
 #if MENU_CLOSE_ON_ALERT
