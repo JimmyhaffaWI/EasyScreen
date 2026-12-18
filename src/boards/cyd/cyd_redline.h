@@ -14,6 +14,8 @@
 // A detector reports Front / Side / Rear only (never which side), so Side lights both side arrows. Detectors whose alerts
 // carry no direction (R4 / R4W, DS1) show no arrows at all.
 #pragma once
+#include "../redline_style.h"
+using namespace redlineStyle;
 
 // Colours: each part has its own, picked in Menu > Colors (gRlCol, "rlcol", index into V1_PAL; default red, white text).
 // 0 arrows, 1 info box, 2 frequency box (drawn as a dark shade of the colour), 3 band badge, 4 signal meter, 5 text.
@@ -38,15 +40,12 @@ static bool rlHasArrows() {
 static void rlArrows(char dir, bool show, uint16_t on) {
   const uint16_t off = show ? rlOff(0) : K_BLACK;
   const uint16_t t = dir == 'F' ? on : off, b = dir == 'R' ? on : off, s = dir == 'S' ? on : off;
-  tft.fillTriangle(160, 2, 136, 26, 184, 26, t);          // top middle: front (in the status row)
-  tft.fillTriangle(160, 236, 136, 202, 184, 202, b);      // bottom middle: rear (between the buttons)
-  tft.fillTriangle(0, 101, 18, 77, 18, 125, s);           // left middle: side
-  tft.fillTriangle(319, 101, 301, 77, 301, 125, s);       // right middle: side
+  const uint16_t colors[4] = {t, b, s, s};
+  for (int i=0; i<4; ++i) { const int* p=redlineStyle::cydArrows[i]; tft.fillTriangle(p[0],p[1],p[2],p[3],p[4],p[5],colors[i]); }
 }
 
 // ------------------------------------------------------------------ status row
-#include "../redline_style.h"
-using namespace redlineStyle;
+
 static void rlStatusRow(const View& v, uint16_t acc) {
   const bool shot = ::gShot;
   const bool pair = pairingActive() && !shot, ph = gPhone > 0 || shot;
@@ -59,7 +58,7 @@ static void rlStatusRow(const View& v, uint16_t acc) {
   const char* t = (v.connected || shot) ? det : (v.linkOn ? "Searching" : "Link off");
   char pt[16]; uint16_t pc;
   // all in red, like the rest of the look: bright when connected, dim when not
-  const uint16_t RED = RGB(235, 28, 28), DIM = RGB(120, 24, 24);
+  const uint16_t RED = u565(redlineStyle::statusBright), DIM = u565(redlineStyle::statusDim);
   if (pair) { int s = pairingSecsLeft(); snprintf(pt, sizeof pt, "Pair %d:%02d", s / 60, s % 60); pc = RED; }
   else if (ph) { strcpy(pt, "Phone"); pc = RED; }
   else { strcpy(pt, "No phone"); pc = DIM; }
