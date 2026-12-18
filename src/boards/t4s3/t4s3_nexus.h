@@ -4,15 +4,15 @@ static struct NexusIdle { Slot metric,unit,radarName,radarState,voltageName,volt
 static void nxBuildIdle(lv_obj_t* scr,const r8::DetSettings& d) {
   NX=NexusIdle();
   const auto l=nexus::layout(t4::width(),t4::height());
-  const uint32_t acc=accentRGB(d),white=0xF4EFE3,grey=0xA0A4AE;
+  const uint32_t acc=accentRGB(d),white=nexus::style::textColor,grey=nexus::style::mutedColor;
   for(int i=0;i<=48;i++){const auto p=nexus::ringPoint(l.gauge,i);int r=nexus::ringDot(l.gauge);box(scr,p.x-r,p.y-r,2*r,2*r,acc,LV_RADIUS_CIRCLE);}
   box(scr,l.rule.x,l.rule.y,l.rule.w,l.rule.h,acc);
   auto mk=[&](nexus::Rect r,uint32_t c){return slot(scr,r.x,r.y,r.w,r.h,c);};
   auto half=[](nexus::Rect r,int i){return nexus::Rect{r.x+6,r.y+6+i*(r.h-12)/2,r.w-12,(r.h-12)/2};};
   const nexus::Rect sides[]={l.side1,l.side2};
   for(const auto r:sides){
-    auto* body=box(scr,r.x,r.y,r.w,r.h,0x111119,12);
-    lv_obj_set_style_border_width(body,2,0);lv_obj_set_style_border_color(body,C(acc),0);
+    auto* body=box(scr,r.x,r.y,r.w,r.h,nexus::style::panelColor,nexus::style::panelRadius);
+    lv_obj_set_style_border_width(body,nexus::style::panelBorder,0);lv_obj_set_style_border_color(body,C(acc),0);
   }
   NX.metric=mk(l.metric,white);NX.unit=mk(l.unit,acc);
   NX.radarName=mk(half(l.side1,0),white);NX.radarState=mk(half(l.side1,1),grey);
@@ -22,7 +22,7 @@ static void nxBuildIdle(lv_obj_t* scr,const r8::DetSettings& d) {
   onTap(settings.btn,"settings",goPage,PG_MENU);
 }
 static void nxUpdateIdle(const View& v,const Snap& s) {
-  const uint32_t green=0x55E669,amber=0xFFB020,grey=0xA0A4AE;
+  const uint32_t green=nexus::style::connectedColor,amber=nexus::style::waitingColor,grey=nexus::style::mutedColor;
   const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
   const auto state=nexus::link(v.linkOn,v.connected,fresh);const bool pairing=pairingActive()&&!::gShot,phone=gPhone>0||::gShot;
   const int left=gV1Active?(int)r8::LD_VOLTAGE:s.det.leftDisplay;
