@@ -37,7 +37,7 @@ static ScCol scCol() {
 static const uint16_t SC_AMBER = RGB(255, 176, 32), SC_RED = RGB(255, 64, 64);
 static uint16_t scBandCol(r8::BandGrp b) { return (b == r8::BG_KA || b == r8::BG_LASER) ? SC_RED : SC_AMBER; }
 
-static const int SC_CX = 120, SC_CY = 120, SC_R = 108;
+static const int SC_CX = scopeStyle::cydCenterX, SC_CY = scopeStyle::cydCenterY, SC_R = scopeStyle::cydRadius;
 static void scPt(int deg, int r, int& x, int& y) {
   const float a = deg * 0.0174533f;
   x = SC_CX + (int)lroundf(r * sinf(a)); y = SC_CY - (int)lroundf(r * cosf(a));
