@@ -4,6 +4,8 @@ on:
     branches: [crowpanel-diagnostics]
     paths:
       - 'src/diagnostics/**'
+      - 'src/boards/crowpanel/**'
+      - 'src/core/**'
       - 'platformio.ini'
       - '.github/workflows/crowpanel-diagnostics.yml'
   workflow_dispatch:
