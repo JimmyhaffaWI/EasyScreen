@@ -2019,5 +2019,31 @@ class RadarLearning(unittest.TestCase):
             self.assertEqual(env.defines,expected)
 
 
+class DatabaseBackup(unittest.TestCase):
+    def test_verified_backup_and_retention(self):
+        from easyscreen_pi.eventlog import EventLog
+        with tempfile.TemporaryDirectory() as folder:
+            db = EventLog(os.path.join(folder, "drives.db"))
+            try:
+                db.add("test", label="committed")
+                for _ in range(9):
+                    self.assertTrue(db._backup_lock.acquire(False))
+                    db._backup_worker()
+                backups = os.path.join(folder, "backups")
+                names = sorted(os.listdir(backups))
+                self.assertEqual(len(names), 7)
+                for name in names:
+                    with sqlite3.connect(os.path.join(backups, name)) as copy:
+                        self.assertEqual(copy.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                        self.assertEqual(copy.execute("SELECT label FROM events").fetchall(), [("committed",)])
+                db.close()
+                self.assertTrue(db._backup_lock.acquire(False))
+                db._backup_worker()
+                self.assertEqual(sorted(os.listdir(backups)), names)
+                self.assertFalse(db._backup_lock.locked())
+            finally:
+                db.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
