@@ -92,6 +92,17 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(select(["src/boards/valentine_style.h", "src/boards/redline_style.h"]),
                          [e for e in ALL if "_valentine" in e or "_redline" in e])
 
+    def test_classic_cosmetic_only(self):
+        self.assertEqual(select(["src/boards/classic_style.h"]),
+                         ["t4s3_classic", "t4s3_classic_demo", "cyd_classic", "cyd_classic_demo"])
+
+    def test_classic_shared_change(self):
+        self.assertEqual(select(["src/boards/classic_style.h", "src/core/main.cpp"]), ALL)
+
+    def test_classic_mixed_cosmetic(self):
+        self.assertEqual(select(["src/boards/classic_style.h", "src/boards/valentine_style.h"]),
+                         [e for e in ALL if "_classic" in e or "_valentine" in e])
+
     def test_mixed_families(self):
         self.assertEqual(select(["src/spotter/main.cpp", "src/boards/crowpanel/board.h"]),
                          [e for e in ALL if e == "spotter_esp32" or e.startswith("crowpanel")])
