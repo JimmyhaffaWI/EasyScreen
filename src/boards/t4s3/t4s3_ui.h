@@ -19,6 +19,9 @@
 #ifndef THEME_SCOPE
 #define THEME_SCOPE 0        // 1 = the Scope look (radar scope): t4s3_scope.h
 #endif
+#if THEME_SCOPE
+#include "../scope_style.h"
+#endif
 #ifndef THEME_REDLINE
 #define THEME_REDLINE 0      // 1 = the Redline look (Escort Redline 360 display strip): t4s3_redline.h
 #endif
@@ -100,6 +103,8 @@ static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE =
   nexus::style::tileColor, COL_TEXT = nexus::style::textColor;
 #elif THEME_HORIZON
   hzStyle::menuTile, COL_TEXT = hzStyle::menuText;
+#elif THEME_SCOPE
+  scopeStyle::menuTile, COL_TEXT = 0xFFFFFF;
 #else
   0x1C1C1C, COL_TEXT = 0xFFFFFF;
 #endif
@@ -442,6 +447,8 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
   lv_obj_set_style_radius(t.btn, nexus::style::lvglTileRadius, 0);
 #elif THEME_HORIZON
   lv_obj_set_style_radius(t.btn, hzStyle::nativeMenuRadius, 0);
+#elif THEME_SCOPE
+  lv_obj_set_style_radius(t.btn, scopeStyle::menuRadius, 0);
 #else
   lv_obj_set_style_radius(t.btn, 16, 0);
 #endif
