@@ -69,3 +69,13 @@ template<class D> void alertArrows(D& g,unsigned f,unsigned r,unsigned s){
     g.rect(252,82,26,39,r);g.triangle(230,121,300,121,265,156,r);
 }
 }
+
+namespace style {
+template<class D> void alertBanner(D& g,const char* title,unsigned color,unsigned ink){
+  g.rect(4,39,312,36,color);g.textBg(8,39,304,36,title,ink,1,color);
+}
+template<class D> void alertMeter(D& g,bool visible,int lit,unsigned color){
+  g.rect(0,160,320,23,bg);
+  if(visible)for(int i=0;i<16;i++)g.rect(10+i*19,163,16,18,i<lit?color:grey);
+}
+}
