@@ -6,6 +6,7 @@ namespace nexus {
 struct Rect { int x,y,w,h; };
 struct Point { int x,y; };
 struct Layout { Rect gauge,metric,unit,side1,side2,bt,phone,settings,rule; };
+struct Arrow { Point a,b,c; Rect tail; };
 #include "nexus_style.h"
 inline Rect scale(Rect r,int w,int h,int rw,int rh) {
   const int x=r.x*w/rw,y=r.y*h/rh;
@@ -38,7 +39,6 @@ inline const char* phone(bool pairing,bool connected) { return pairing?"PHONE PA
 // Only display the direction code already reported by the existing device; S
 // is undifferentiated and activates both existing side indicators.
 inline bool active(char dir,int i) { return (dir=='F'&&i==0)||(dir=='R'&&i==2)||(dir=='S'&&(i==1||i==3)); }
-struct Arrow { Point a,b,c; Rect tail; };
 inline Arrow arrow(Rect r,int i) {
   const int cx=r.x+r.w/2,cy=r.y+r.h/2;
   const int n=minimum(r.w,r.h)/3, radius=n*2/3, hw=n/2-1, stem=n/5;
