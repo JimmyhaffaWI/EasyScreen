@@ -2076,6 +2076,31 @@ static void act(const Hit& h) {
   resetKeys();
 }
 static void pollTouch(const View& v) {
+#if CROWPANEL_STRATA
+  // Capacitive taps act on release, not on a transient absence of new frames.
+  static bool tracking = false, moved = false;
+  static int firstX = 0, firstY = 0;
+  static Page firstPage = PG_MAIN;
+  static int firstRot = 0;
+  int x = 0, y = 0;
+  const bool sample = xt::read(x, y);
+  if (sample) {
+    if (!tracking) {
+      tracking = true; moved = false;
+      firstX = x; firstY = y; firstPage = page; firstRot = drawnRot;
+    } else if (abs(x - firstX) > 18 || abs(y - firstY) > 18) moved = true;
+  }
+  if (xt::pressed()) return;
+  if (!tracking) return;
+  tracking = false;
+  if (moved || firstPage != page || firstRot != drawnRot) return;
+  x = firstX; y = firstY;
+  toDrawn(drawnRot, x, y);
+  if (nativeStrataDrawn) { x = crowstrata::logicalX(x); y = crowstrata::logicalY(y); }
+  else if (x >= 320 || y >= 240) return;
+  const Hit* h = hitAt(x, y);
+  if (h) act(*h);
+#else
   // Acts once per press (like the original firmware), so a flickery release or a slightly moving finger cannot swallow a tap.
   static bool wasDown = false; static uint32_t lastAct = 0, lastSeen = 0;
   int x, y;
@@ -2101,6 +2126,7 @@ static void pollTouch(const View& v) {
 #endif
   const Hit* h = hitAt(x, y);
   if (h) { act(*h); return; }                                          // only the menu button opens the menu from the main screen; a tap elsewhere does nothing
+#endif
 }
 // BOOT button: hold ~0.7 s opens the menu from the main screen, and closes it from the menu (touch is the main way).
 static void pollButton() {
