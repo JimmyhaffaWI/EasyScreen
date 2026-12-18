@@ -38,3 +38,10 @@ static constexpr BadgeSize badges[]={
   {112,106,70,66}  // Volvo
 };
 static_assert(sizeof badges/sizeof badges[0]==MAKE_COUNT,"Update Strata badge sizes");
+
+namespace style {
+static constexpr int brandOnlyY=119, compassModelY=133, compassY=151, linksY=57, headingY=54;
+static constexpr BadgeSize customBadge{210,104,144,64};
+static constexpr int wordmarkFull=260, wordmarkCompass=198, wordmarkSmall=156;
+static constexpr int modelX=12, modelY=172, modelW=296, modelH=24;
+}
