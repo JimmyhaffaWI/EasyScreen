@@ -32,11 +32,24 @@ def _mounted(dev, mounts="/proc/mounts"):
     return None
 
 
+def _identity(dev):
+    """Filesystem UUID from udev, independent of the assigned device name."""
+    try:
+        for name in os.listdir("/dev/disk/by-uuid"):
+            if os.path.realpath(os.path.join("/dev/disk/by-uuid", name)) == os.path.realpath(dev):
+                return name
+    except OSError:
+        pass
+    return None
+
+
 class Storage:
-    def __init__(self, run=None, partitions=_partitions, mounted=_mounted, mount_dir=MOUNT, fallback=FALLBACK):
+    def __init__(self, run=None, partitions=_partitions, mounted=_mounted, mount_dir=MOUNT, fallback=FALLBACK, identity=_identity):
         self.run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60))
         self.partitions, self.mounted, self.mount_dir, self.fallback = partitions, mounted, mount_dir, fallback
         self.lock = threading.RLock()
+        self.identity = identity
+        self.volume_id = None
         self.dev = None
         self.root = None                     # .../easyscreen on the stick, or None
 
@@ -46,7 +59,7 @@ class Storage:
             return self._find()
 
     def _find(self):
-        if self.root and os.path.isdir(self.root) and self.dev and self.dev in self.partitions() and self.mounted(self.dev):
+        if self.root and os.path.isdir(self.root) and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and self._same_volume(self.dev):
             return self.root
         previous = self.dev
         if previous and previous not in self.partitions() and self.mounted(previous) == self.mount_dir:
@@ -57,6 +70,8 @@ class Storage:
                 return self.fallback
         self.dev = self.root = None
         for dev in self.partitions():
+            if not self._same_volume(dev):
+                continue
             mp = self.mounted(dev)
             if not mp:
                 os.makedirs(self.mount_dir, exist_ok=True)
@@ -77,14 +92,18 @@ class Storage:
                 log.warning("USB drive %s isn't writable: %s", dev, e)
                 continue
             self.dev, self.root = dev, d
+            self.volume_id = self.identity(dev)
             log.info("USB drive %s: saving to %s", dev, d)
             return d
         os.makedirs(self.fallback, exist_ok=True)
         return self.fallback
 
+    def _same_volume(self, dev):
+        return self.volume_id is None or self.identity(dev) == self.volume_id
+
     def usb(self):
         with self.lock:
-            return bool(self.root and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and os.path.isdir(self.root))
+            return bool(self.root and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and os.path.isdir(self.root) and self._same_volume(self.dev))
 
     def free_mb(self):
         try:
