@@ -425,7 +425,7 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
 #elif CYD_CLASSIC
   const int radius = classicStyle::cydMenuRadius;
 #else
-  const int radius = 8;
+  const int radius = unidenStyle::cydMenuRadius;
 #endif
   tft.fillRoundRect(x, y, w, h, radius, selected ? dim565(frame, 35) :
 #if CYD_HORIZON
@@ -575,7 +575,7 @@ static void idleScreen(const View& v, const Snap& s) {
   statusBar(v, MBX - 22, acc);
 
   // left box
-  const int bx = 8, by = 44, bw = 134, bh = 160;
+  const int bx = unidenStyle::cydInfoX, by = unidenStyle::cydInfoY, bw = unidenStyle::cydInfoW, bh = unidenStyle::cydInfoH;
   const bool data = v.connected && v.mode != M_NODATA && v.mode != M_SEARCH;
   const r8::Telemetry& t = s.tel;
   int left = gInfoMatch ? d.leftDisplay : -1;
@@ -611,7 +611,7 @@ static void idleScreen(const View& v, const Snap& s) {
     if (logo) {
       drawLogo(gInfo);
     } else {
-      frameBox(bx, by, bw, bh, 18, 4, acc);
+      frameBox(bx, by, bw, bh, unidenStyle::cydInfoRadius, unidenStyle::cydInfoStroke, acc);
       if (dial) {
         const int cx = bx + bw / 2, cy = by + 62, R = 34;
         tft.drawCircle(cx, cy, R, K_WHITE); tft.drawCircle(cx, cy, R - 1, K_WHITE);
