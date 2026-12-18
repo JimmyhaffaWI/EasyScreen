@@ -73,7 +73,7 @@ static void rlStatusRow(const View& v, uint32_t acc) {
 #endif
   const char* t = (v.connected || shot) ? det : (v.linkOn ? "Searching" : "Link off");
   char pt[16]; uint32_t pc;
-  const uint32_t RED = 0xEB1C1C, DIM = 0x781818;
+  const uint32_t RED = redlineStyle::statusBright, DIM = redlineStyle::statusDim;
   if (pair) { int s = pairingSecsLeft(); snprintf(pt, sizeof pt, "Pair %d:%02d", s / 60, s % 60); pc = RED; }
   else if (ph) { strcpy(pt, "Phone"); pc = RED; }
   else { strcpy(pt, "No phone"); pc = DIM; }
