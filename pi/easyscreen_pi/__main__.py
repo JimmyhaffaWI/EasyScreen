@@ -111,6 +111,7 @@ async def cmd_run(cfg, conf_path):
         while True:
             await asyncio.sleep(5)
             hub.tick()
+            sdrs.recover()
             n += 1
             if n % 3 == 1:                         # every 15 s: the Pi's network, for the display (its page address)
                 net = await loop.run_in_executor(None, netinfo.current)
