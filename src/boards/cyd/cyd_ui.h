@@ -72,6 +72,9 @@ static const uint32_t HZ_ACC[4] = {0xD5E8FF, 0xFFE1BC, 0xD7F9E7, 0xDFE3FF};
 #ifndef CYD_SCOPE
 #define CYD_SCOPE 0
 #endif
+#if CYD_SCOPE
+#include "../scope_style.h"
+#endif
 // Scope look (cyd_scope.h): phosphor colour ("scph": 0 green, 1 cyan, 2 white, 3 night), speed ("scmph") and compass ("sccmp") on/off.
 static uint8_t gScPh = 0;
 static bool gScMph = true, gScCmp = true;
@@ -403,12 +406,16 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
   const int radius = nexus::style::cydTileRadius;
 #elif CYD_HORIZON
   const int radius = hzStyle::cydMenuRadius;
+#elif CYD_SCOPE
+  const int radius = scopeStyle::menuRadius;
 #else
   const int radius = 8;
 #endif
   tft.fillRoundRect(x, y, w, h, radius, selected ? dim565(frame, 35) :
 #if CYD_HORIZON
     u565(hzStyle::menuTile));
+#elif CYD_SCOPE
+    u565(SC_PAL[gScPh & 3].face));
 #else
     K_TILE);
 #endif
