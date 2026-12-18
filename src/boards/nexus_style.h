@@ -37,3 +37,8 @@ static constexpr unsigned textColor=0xF4EFE3, mutedColor=0xA0A4AE, connectedColo
 static constexpr unsigned panelColor=0x111119, tileColor=0x15151C;
 static constexpr int panelRadius=12, panelBorder=2, cydTileRadius=5, lvglTileRadius=8;
 }
+
+namespace style {
+static constexpr int cydAlertColumn=116, cydAlertArrowWidth=102;
+static constexpr int lvglAlertArrowWidth=180, lvglAlertArrowHeight=180;
+}
