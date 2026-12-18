@@ -25,6 +25,9 @@
 #ifndef THEME_REDLINE
 #define THEME_REDLINE 0      // 1 = the Redline look (Escort Redline 360 display strip): t4s3_redline.h
 #endif
+#if THEME_REDLINE
+#include "../redline_style.h"
+#endif
 #ifndef THEME_VALENTINE
 #define THEME_VALENTINE 0    // 1 = the Valentine One look (V1 Gen2 front panel): t4s3_valentine.h
 #endif
@@ -105,6 +108,8 @@ static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE =
   hzStyle::menuTile, COL_TEXT = hzStyle::menuText;
 #elif THEME_SCOPE
   scopeStyle::menuTile, COL_TEXT = 0xFFFFFF;
+#elif THEME_REDLINE
+  redlineStyle::menuTile, COL_TEXT = 0xFFFFFF;
 #else
   0x1C1C1C, COL_TEXT = 0xFFFFFF;
 #endif
@@ -449,6 +454,8 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
   lv_obj_set_style_radius(t.btn, hzStyle::nativeMenuRadius, 0);
 #elif THEME_SCOPE
   lv_obj_set_style_radius(t.btn, scopeStyle::menuRadius, 0);
+#elif THEME_REDLINE
+  lv_obj_set_style_radius(t.btn, redlineStyle::nativeMenuRadius, 0);
 #else
   lv_obj_set_style_radius(t.btn, 16, 0);
 #endif
