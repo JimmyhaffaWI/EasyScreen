@@ -72,14 +72,14 @@ static void v1Panel(const View& v, const Snap& s, const r8::Alert* a, bool muted
   } else if (v.connected) strcpy(fq, "Scanning");
   if (alert && gPv.on) { if (char* g = strstr(fq, " GHz")) *g = 0; strlcat(fq, "  + ", sizeof fq); strlcat(fq, piKindWord(gPv.kind), sizeof fq); }
   const bool phone = gPhone > 0 || ::gShot;
-  const uint32_t LBL_OFF = 0x4A3464;
+  const uint32_t LBL_OFF = valentineStyle::unlitBand;
   uint32_t cD = GX_PAL[gV1Col[0] & 7], cL = GX_PAL[gV1Col[1] & 7], cB = GX_PAL[gV1Col[2] & 7], cA = GX_PAL[gV1Col[3] & 7];
   const uint32_t BLUE = GX_PAL[gV1Col[4] & 7], cF = GX_PAL[gV1Col[5] & 7];
   if (muted) { cD = dim(cD, 45); cL = dim(cL, 45); cB = dim(cB, 45); cA = dim(cA, 45); }
   const uint32_t gD = dim(cD, 17), gB = dim(cB, 17), gA = dim(cA, 17);
   char key[80];
   snprintf(key, sizeof key, "d%d|%d|%d", n > 9 ? 9 : (alert ? n : -1), (int)muted, gV1Col[0]);
-  if (gxChg(20, key)) v1Digit(12, 20, 76, 136, 16, n > 9 ? 9 : (alert ? n : -1), cD, gD);
+  if (gxChg(20, key)) v1Digit(valentineStyle::digitX, valentineStyle::digitY, valentineStyle::digitW, valentineStyle::digitH, valentineStyle::digitThickness, n > 9 ? 9 : (alert ? n : -1), cD, gD);
   static const char* const LBL[4] = {"L", "Ka", "K", "X"};
   static const lv_font_t* const FL[] = {&font_mont_b48, &font_mont_b32};
   snprintf(key, sizeof key, "l%d%d%d%d|%d|%d", bandOn[0], bandOn[1], bandOn[2], bandOn[3], (int)muted, gV1Col[1]);
