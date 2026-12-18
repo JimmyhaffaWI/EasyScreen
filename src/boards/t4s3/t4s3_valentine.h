@@ -90,11 +90,9 @@ static void v1Panel(const View& v, const Snap& s, const r8::Alert* a, bool muted
   snprintf(key, sizeof key, "a%c|%d|%d", dir, (int)muted, gV1Col[3]);
   if (gxChg(23, key)) {
     const uint32_t aF = dir == 'F' ? cA : gA, aS = dir == 'S' ? cA : gA, aR = dir == 'R' ? cA : gA;
-    gxTriangle(VX(272), VY(16), VX(308), VY(62), VX(236), VY(62), aF);
-    gxTriangle(VX(236), VY(98), VX(256), VY(84), VX(256), VY(112), aS);
-    gxTriangle(VX(308), VY(98), VX(288), VY(84), VX(288), VY(112), aS);
-    gxFillRect(VX(256), VY(94), VK(32), VK(8), aS);
-    gxTriangle(VX(236), VY(134), VX(308), VY(134), VX(272), VY(180), aR);
+    const uint32_t colors[4]={aF,aS,aS,aR};
+    for(int i=0;i<4;++i){const int* p=valentineStyle::arrows[i]; gxTriangle(VX(p[0]),VY(p[1]),VX(p[2]),VY(p[3]),VX(p[4]),VY(p[5]),colors[i]);}
+    gxFillRect(VX(valentineStyle::sideX),VY(valentineStyle::sideY),VK(valentineStyle::sideW),VK(valentineStyle::sideH),aS);
   }
   // icon column: menu button, phone (while one is connected), Bluetooth (while a detector is linked)
   const uint32_t PH = !phone ? BLUE : gPv.link == 1 ? 0xB066FF : gPv.link == 2 ? 0xFF3B30 : BLUE;   // purple: the Pi box is linked too
