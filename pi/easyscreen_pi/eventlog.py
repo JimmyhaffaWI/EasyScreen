@@ -69,7 +69,14 @@ class EventLog:
         self.lock = threading.Lock()
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=10)
         self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("PRAGMA synchronous=FULL")
+        try:
+            integrity = self.db.execute("PRAGMA quick_check").fetchall()
+            if integrity != [("ok",)]:
+                raise sqlite3.DatabaseError("Drive database failed integrity check")
+        except sqlite3.Error:
+            self.db.close()
+            raise
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, t REAL, lat REAL, lon REAL, src TEXT, kind TEXT,
                 key TEXT, label TEXT, score INTEGER, rssi INTEGER, info TEXT);
