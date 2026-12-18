@@ -2183,8 +2183,17 @@ template <class F> static bool composeStrips(F draw) {
   if (gStripBad) return false;
   const int W = tft.width(), H = tft.height();
   const uint32_t t0 = millis();
+#if CROWPANEL_STRATA
+  // Keep a full RGB565 transition buffer in PSRAM rather than allocating on every tap.
+  if (gStrip.created() && (gStrip.width() != W || gStrip.height() != H)) gStrip.deleteSprite();
+  if (!gStrip.created()) {
+    gStrip.setColorDepth(16);
+    gStrip.setAttribute(PSRAM_ENABLE, true);
+  }
+#else
   gStrip.setColorDepth(16);
-  if (!gStrip.createSprite(W, H)) {
+#endif
+  if (!gStrip.created() && !gStrip.createSprite(W, H)) {
     Serial.printf("[frame] no memory for %dx%d (free heap %u, largest block %u)\n", W, H, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     return false;
   }
@@ -2198,7 +2207,11 @@ template <class F> static bool composeStrips(F draw) {
   Serial.printf("[frame] ink=%u drawn in %ums, heap %u, largest block %u\n", (unsigned)ink, (unsigned)(millis() - t0), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   bool ok = ink > 0;                                      // every screen has something on it: blank means the drawing missed the buffer
   if (ok) gStrip.pushSprite(0, 0); else { gStripBad = true; Serial.println("[frame] blank: off-screen drawing is off for this session"); }
+#if CROWPANEL_STRATA
+  if (!ok) gStrip.deleteSprite();
+#else
   gStrip.deleteSprite();
+#endif
   return ok;
 #else
   (void)draw; return false;
