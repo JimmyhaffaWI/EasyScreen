@@ -51,6 +51,9 @@ static bool gInfoMatch = true;       // "ibmatch": the left box follows the dete
 #ifndef CYD_REDLINE
 #define CYD_REDLINE 0
 #endif
+#if CYD_REDLINE
+#include "../redline_style.h"
+#endif
 // Valentine One look: its own colours ("v1col"): digits, band letters, signal bars, arrows, icons, frequency text. Index into V1_PAL.
 static uint8_t gV1Col[6] = {0, 0, 0, 0, 5, 7};
 static const uint8_t V1_DEF[6] = {0, 0, 0, 0, 5, 7};
@@ -408,6 +411,8 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
   const int radius = hzStyle::cydMenuRadius;
 #elif CYD_SCOPE
   const int radius = scopeStyle::menuRadius;
+#elif CYD_REDLINE
+  const int radius = redlineStyle::cydMenuRadius;
 #else
   const int radius = 8;
 #endif
@@ -416,6 +421,8 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
     u565(hzStyle::menuTile));
 #elif CYD_SCOPE
     u565(SC_PAL[gScPh & 3].face));
+#elif CYD_REDLINE
+    u565(redlineStyle::menuTile));
 #else
     K_TILE);
 #endif
