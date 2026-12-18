@@ -41,10 +41,11 @@ inline void clockText(Data& d,time_t now,int z=0,bool twelve=false){
  if(twelve&&d.clock[0]=='0')memmove(d.clock,d.clock+1,strlen(d.clock));
  strftime(d.date,sizeof d.date,"%a, %b %d %Z",&t);
 }
-static constexpr unsigned white=0xFFFFFF, grey=0x777F86, lime=0xB3FF18, bg=0x000000;
+#include "strata_style.h"
+static constexpr unsigned white=style::white, grey=style::grey, lime=style::lime, bg=style::bg;
 enum PiMode { STANDARD, DETAILED, MINIMAL };
 static const char* const piModes[]={"Standard","Detailed","Minimal"};
-static constexpr unsigned palette[]={lime,0x2A7FFF,0xFFB000,0x2FD35A,0xFF5FB4,0xA8A8A8,0xFF2A1E,0xFFFFFF,0xA35BFF,0x00D2E6};
+static constexpr auto& palette=style::accentPalette;
 static const char* const colorNames[]={"Lime","Blue","Amber","Green","Pink","Gray","Red","White","Violet","Cyan"};
 enum { COLOR_COUNT=sizeof palette/sizeof palette[0] };
 inline int colorIndex(int n){return n>=0&&n<COLOR_COUNT?n:0;}
@@ -86,7 +87,6 @@ template<class D> void dodgeMark(D& g,int cy,int width){
   quad(215,0,230,32,0xFF2018);
   quad(235,0,250,32,0xFF2018);
 }
-#include "strata_style.h"
 template<class D> void vehicle(D& g,const Data& d,int panelId){
   const int make=brand(d.brand);
   const bool full=panelId==BRAND_ONLY, compass=panelId==BRAND_COMPASS;
