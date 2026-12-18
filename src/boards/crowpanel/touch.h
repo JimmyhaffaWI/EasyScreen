@@ -13,6 +13,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <Preferences.h>
+#include "touch_logic.h"
 
 #ifndef TFT_ROT
 #define TFT_ROT 1
@@ -23,7 +24,7 @@ namespace xt {
 static const int kSda = 15, kScl = 16, kInt = 47, kRst = 48;
 static uint8_t kAddr = 0x14;
 static int rawW = 320, rawH = 480;
-static bool contact = false;
+static bool contact = false, invalidFrame = false;
 static const int kNativeW = 320, kNativeH = 480;   // GT911 reports in the panel's native portrait frame
 
 // Kept only so the shared UI's calibration code compiles; capacitive touch does not use any of it.
@@ -75,17 +76,17 @@ inline void begin() {
 // GT911 status register 0x814E: bit 7 = a touch frame is ready, low nibble = number of points. Each point at 0x814F+ is
 // 8 bytes: track id, x_lo, x_hi, y_lo, y_hi, size_lo, size_hi, reserved. The status byte must be cleared after reading.
 inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
+  invalidFrame = false;
   uint8_t st = 0;
-  if (!readRegs(0x814E, &st, 1)) return false;
+  if (!readRegs(0x814E, &st, 1)) { invalidFrame = true; return false; }
   if (!(st & 0x80)) return false;            // no new frame
   int n = st & 0x0F;
   if (n < 1) { writeReg(0x814E, 0); contact = false; return false; }
-  uint8_t p[8] = {}; const bool valid = readRegs(0x814F, p, 8);
+  uint8_t p[8] = {}; const bool valid = readRegs(crowtouch::pointRegister, p, 8);
   writeReg(0x814E, 0);                       // clear the ready flag so the next frame is fresh
-  if (!valid || n > 5) return false;
   contact = true;
-  int tx = p[1] | (p[2] << 8);               // native portrait coords
-  int ty = p[3] | (p[4] << 8);
+  int tx=0, ty=0;
+  if (!valid || !crowtouch::decode(p,n,rawW,rawH,tx,ty)) { invalidFrame=true; return false; }
   if (rawx) *rawx = tx;
   if (rawy) *rawy = ty;
   // portrait (tx 0..319, ty 0..479) -> landscape screen (x 0..479, y 0..319) for TFT_ROT 1
@@ -93,9 +94,7 @@ inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
 #ifdef TOUCH_SWAP_XY
   lx = tx; ly = ty;
 #else
-  if (tx >= rawW || ty >= rawH) return false;
-  if (rawW >= rawH) { lx = tx * BOARD_PANEL_W / rawW; ly = ty * BOARD_PANEL_H / rawH; }
-  else { lx = ty * BOARD_PANEL_W / rawH; ly = (rawW - 1 - tx) * BOARD_PANEL_H / rawW; }
+  crowtouch::map(tx,ty,rawW,rawH,BOARD_PANEL_W,BOARD_PANEL_H,lx,ly);
 #endif
 #ifdef TOUCH_FLIP_X
   lx = (BOARD_PANEL_W - 1) - lx;
@@ -109,6 +108,7 @@ inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
 #endif
   // The UI canvas is the top-left BOARD_SCREEN_W x BOARD_SCREEN_H of the panel for now; clamp into it.
   if (lx < 0 || ly < 0 || lx >= BOARD_SCREEN_W || ly >= BOARD_SCREEN_H) {
+    invalidFrame = true;
     Serial.printf("[touch] rejected raw=%d,%d mapped=%d,%d\n", tx, ty, lx, ly);
     return false;
   }
@@ -119,5 +119,6 @@ inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
 }
 
 inline bool pressed() { return contact; }
+inline bool invalid() { return invalidFrame; }
 
 }  // namespace xt
