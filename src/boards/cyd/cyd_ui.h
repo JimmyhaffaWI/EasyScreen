@@ -1068,9 +1068,19 @@ static void drawTile(int x, int y, int w, int h, const char* title, const char* 
 }
 static void pageTitle(const char* t, uint16_t acc) {
 #if CROWPANEL_STRATA
-  if(nativeStrataDrawn){textBox(8,0,464,38,t,acc,L_BIG,4,ML_DATUM,K_BLACK);return;}
+  if(nativeStrataDrawn){
+    textBox(8,0,464,38,t,acc,L_BIG,4,ML_DATUM,K_BLACK);
+    tft.fillRect(8,36,464,1,u565(strata::grey));return;
+  }
 #endif
-  tft.fillRect(0, 0, 320, 28, K_BLACK); drawT(t, 8, 14, ML_DATUM, acc, FB12); }
+#if CYD_STRATA
+  tft.fillRect(0,0,320,28,K_BLACK);
+  textBox(8,0,304,26,t,acc,L_MID,3,ML_DATUM,K_BLACK);
+  tft.fillRect(5,27,310,1,u565(strata::grey));
+#else
+  tft.fillRect(0, 0, 320, 28, K_BLACK); drawT(t, 8, 14, ML_DATUM, acc, FB12);
+#endif
+}
 
 // Display gamma: the ILI9341's own curve 3 (2.5, command 0x26) instead of the default 2.2. Deeper blacks and stronger colours on
 // this washed-out panel (chosen by trying 2.2 / 2.5 / 1.8 on a real CYD).
