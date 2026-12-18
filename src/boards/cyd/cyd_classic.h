@@ -13,6 +13,7 @@
 // Every text sits in its own cleared box with a gap to the bars, the arrow, the info box frame and the buttons; the host
 // simulator (test/cyd_classic_sim) checks that on the rendered pixels.
 #pragma once
+#include "../classic_style.h"
 
 struct CFo { uint8_t font, size; };                                   // a TFT_eSPI built-in font and its size multiplier
 static const CFo CF6 = {6, 1}, CF4x2 = {4, 2}, CF4 = {4, 1}, CF2 = {2, 1}, CF1 = {1, 1};
@@ -54,7 +55,7 @@ static void ccPara(int x, int y, int w, int h, int sk, uint16_t c) {   // slante
   tft.fillTriangle(x + sk, y, x + w, y + h, x, y + h, c);
 }
 static void ccFrame(uint16_t col) {
-  for (int i = 0; i < 4; i++) tft.drawRoundRect(6 + i, 10 + i, 92 - 2 * i, 170 - 2 * i, 18 - i, col);
+  for (int i = 0; i < classicStyle::frameStroke; i++) tft.drawRoundRect(classicStyle::frameX + i, classicStyle::frameY + i, classicStyle::frameW - 2 * i, classicStyle::frameH - 2 * i, classicStyle::frameRadius - i, col);
 }
 
 // ------------------------------------------------------------------ info box (left)
@@ -145,7 +146,7 @@ static void ccInfoBox(const View& v, const Snap& s, bool alert, uint16_t acc) {
 static void ccArrow(bool show, char dir, uint16_t col) {
   tft.fillRect(104, 4, 56, 188, K_BLACK);
   if (!show) return;
-  const int cx = 131, top = 14, bot = 178, hw = 24, head = 56, sw = 14;
+  const int cx = classicStyle::arrowCenter, top = classicStyle::arrowTop, bot = classicStyle::arrowBottom, hw = classicStyle::arrowHalfWidth, head = classicStyle::arrowHead, sw = classicStyle::arrowShaft;
   if (dir == 'F') {
     tft.fillTriangle(cx, top, cx - hw, top + head, cx + hw, top + head, col);
     tft.fillRect(cx - sw / 2, top + head - 1, sw, bot - (top + head) + 1, col);
