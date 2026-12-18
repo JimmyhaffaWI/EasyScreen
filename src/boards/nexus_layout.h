@@ -6,16 +6,14 @@ namespace nexus {
 struct Rect { int x,y,w,h; };
 struct Point { int x,y; };
 struct Layout { Rect gauge,metric,unit,side1,side2,bt,phone,settings,rule; };
+#include "nexus_style.h"
 inline Rect scale(Rect r,int w,int h,int rw,int rh) {
   const int x=r.x*w/rw,y=r.y*h/rh;
   return {x,y,(r.x+r.w)*w/rw-x,(r.y+r.h)*h/rh-y};
 }
 inline Layout layout(int w,int h) {
   bool por=h>w; int rw=por?320:480,rh=por?480:320;
-  Layout l=por ? Layout{{35,10,250,240},{70,75,180,100},{70,175,180,35},
-                        {16,260,288,50},{16,317,288,50},{10,378,148,36},{162,378,148,36},{12,427,296,43},{12,370,296,1}}
-                : Layout{{10,6,224,224},{52,73,140,78},{66,151,112,28},
-                        {246,26,222,84},{246,124,222,84},{8,235,232,32},{242,235,230,32},{12,272,456,40},{12,230,456,1}};
+  Layout l=style::referenceLayout(por);
   auto fit=[&](Rect& r){r=scale(r,w,h,rw,rh);};
   fit(l.gauge);fit(l.metric);fit(l.unit);fit(l.side1);fit(l.side2);fit(l.bt);fit(l.phone);fit(l.settings);fit(l.rule);
   if(!l.rule.h)l.rule.h=1;
