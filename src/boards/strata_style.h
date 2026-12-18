@@ -92,3 +92,10 @@ template<class D> void alertButtons(D& g,const char* mute,const char* lock){
     else g.text(4,204,312,36,mute,white,1);
 }
 }
+
+// Guard the normalized canvas and menu hit geometry against accidental overflow.
+static_assert(style::menuY(0)>=0 && style::menuY(5)+style::menuHeight<=240,"Strata menu rows exceed canvas");
+static_assert(style::menuTitleX+style::menuTitleW<=style::menuValueX,"Strata menu text columns overlap");
+static_assert(style::menuValueX+style::menuValueW<=style::menuArrowX,"Strata menu value overlaps arrow");
+static_assert(style::menuArrowTipX<style::menuWidth,"Strata menu arrow exceeds canvas");
+static_assert(style::modelX+style::modelW<=320 && style::modelY+style::modelH<=206,"Strata model label exceeds panel");
