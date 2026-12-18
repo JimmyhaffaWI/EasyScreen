@@ -396,7 +396,11 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
   const int border=selected?t+1:t;
   for(int i=0;i<border && w>2*i && h>2*i;i++)tft.drawRect(x+i,y+i,w-2*i,h-2*i,frame);
 #else
-  const int radius = CYD_NEXUS ? 5 : 8;
+  #if CYD_NEXUS
+  const int radius = nexus::style::cydTileRadius;
+#else
+  const int radius = 8;
+#endif
   tft.fillRoundRect(x, y, w, h, radius, selected ? dim565(frame, 35) : K_TILE);
   frameBox(x, y, w, h, radius, selected ? t + 1 : t, frame);
 #endif
