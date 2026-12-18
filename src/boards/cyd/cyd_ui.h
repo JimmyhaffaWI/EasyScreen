@@ -1022,9 +1022,9 @@ static void v1Panel(const View& v, const Snap& s) {
   snprintf(key, sizeof key, "a%c|%d|%d", dir, (int)muted, gV1Col[3]);
   if (chg(23, key) || first) {
     const uint16_t aF = dir == 'F' ? cA : gA, aS = dir == 'S' ? cA : gA, aR = dir == 'R' ? cA : gA;
-    tft.fillTriangle(272, 16, 308, 62, 236, 62, aF);
-    tft.fillTriangle(236, 98, 256, 84, 256, 112, aS); tft.fillTriangle(308, 98, 288, 84, 288, 112, aS); tft.fillRect(256, 94, 32, 8, aS);
-    tft.fillTriangle(236, 134, 308, 134, 272, 180, aR);
+    const uint16_t colors[4]={aF,aS,aS,aR};
+    for(int i=0;i<4;++i){const int* p=valentineStyle::arrows[i]; tft.fillTriangle(p[0],p[1],p[2],p[3],p[4],p[5],colors[i]);}
+    tft.fillRect(valentineStyle::sideX,valentineStyle::sideY,valentineStyle::sideW,valentineStyle::sideH,aS);
   }
   // Icon column, evenly spaced: menu button, phone (only while one is connected), Bluetooth (only while a detector is linked).
   // They change rarely, so this is the one part that is cleared and redrawn.
