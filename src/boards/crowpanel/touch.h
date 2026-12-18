@@ -72,7 +72,7 @@ inline void begin() {
   Serial.printf("[touch] GT911 addr=%02x resolution=%dx%d\n", kAddr, rawW, rawH);
 }
 
-// GT911 status register 0x814E: bit 7 = a touch frame is ready, low nibble = number of points. Each point at 0x8150+ is
+// GT911 status register 0x814E: bit 7 = a touch frame is ready, low nibble = number of points. Each point at 0x814F+ is
 // 8 bytes: track id, x_lo, x_hi, y_lo, y_hi, size_lo, size_hi, reserved. The status byte must be cleared after reading.
 inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
   uint8_t st = 0;
@@ -80,7 +80,7 @@ inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
   if (!(st & 0x80)) return false;            // no new frame
   int n = st & 0x0F;
   if (n < 1) { writeReg(0x814E, 0); contact = false; return false; }
-  uint8_t p[8] = {}; const bool valid = readRegs(0x8150, p, 8);
+  uint8_t p[8] = {}; const bool valid = readRegs(0x814F, p, 8);
   writeReg(0x814E, 0);                       // clear the ready flag so the next frame is fresh
   if (!valid || n > 5) return false;
   contact = true;
