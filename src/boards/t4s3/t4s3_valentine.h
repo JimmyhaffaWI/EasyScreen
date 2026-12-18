@@ -11,6 +11,7 @@
 // Menu > Colors: a colour for each part (alert count, band letters, signal bars, arrows, icons, frequency text): the CYD's
 // settings and preference key ("v1col"). Tapping anywhere on an alert mutes; UNMUTE and LOCK OUT are on their buttons.
 #pragma once
+#include "../valentine_style.h"
 
 static uint8_t gV1Col[6] = {0, 0, 0, 0, 5, 7};
 static const uint8_t V1_DEF[6] = {0, 0, 0, 0, 5, 7};
@@ -21,8 +22,7 @@ static V1Geo VG;
 static void v1Geo() {
   V1Geo& g = VG = V1Geo();
   g.por = t4::portrait();
-  if (!g.por) { g.k = 1.875f; g.ox = 0; g.oy = 0; g.fqX = 38; g.fqY = 312; g.fqW = 524; g.fqH = 52; g.btnY = 375; g.btnH = 71; }
-  else { g.k = 450.0f / 320.0f; g.ox = 0; g.oy = 24; g.fqX = 16; g.fqY = 318; g.fqW = 418; g.fqH = 92; g.btnY = 470; g.btnH = 120; }
+  valentineStyle::nativeGeometry(g);
 }
 static int VX(float x) { return VG.ox + (int)lroundf(x * VG.k); }
 static int VY(float y) { return VG.oy + (int)lroundf(y * VG.k); }
@@ -41,9 +41,9 @@ static void v1Hex(float x1, float y1, float x2, float y2, float t, uint32_t c) {
   }
 }
 static void v1Digit(float x0, float y0, float w, float h, float t, int n, uint32_t on, uint32_t off) {
-  static const uint8_t PAT[10] = {0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B};   // bits a..g = 6..0
+     // bits a..g = 6..0
   const float g = 3, xl = x0 + t / 2, xr = x0 + w - t / 2, yt = y0 + t / 2, ym = y0 + h / 2, yb = y0 + h - t / 2;
-  const uint8_t bits = (n >= 0 && n <= 9) ? PAT[n] : 0;
+  const uint8_t bits = (n >= 0 && n <= 9) ? valentineStyle::PAT[n] : 0;
   auto c = [&](int b) { return (bits & (1 << b)) ? on : off; };
   gxFillRect(VX(x0) - 2, VY(y0) - 2, VK(w) + 4, VK(h) + 4, 0x000000);
   v1Hex(xl + g, yt, xr - g, yt, t, c(6));              // a  top
