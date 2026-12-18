@@ -48,6 +48,9 @@ static bool gInfoMatch = true;       // "ibmatch": the left box follows the dete
 #ifndef CYD_VALENTINE
 #define CYD_VALENTINE 0
 #endif
+#if CYD_VALENTINE
+#include "../valentine_style.h"
+#endif
 #ifndef CYD_REDLINE
 #define CYD_REDLINE 0
 #endif
@@ -413,6 +416,8 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
   const int radius = scopeStyle::menuRadius;
 #elif CYD_REDLINE
   const int radius = redlineStyle::cydMenuRadius;
+#elif CYD_VALENTINE
+  const int radius = valentineStyle::cydMenuRadius;
 #else
   const int radius = 8;
 #endif
@@ -423,6 +428,8 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
     u565(SC_PAL[gScPh & 3].face));
 #elif CYD_REDLINE
     u565(redlineStyle::menuTile));
+#elif CYD_VALENTINE
+    u565(valentineStyle::menuTile));
 #else
     K_TILE);
 #endif
