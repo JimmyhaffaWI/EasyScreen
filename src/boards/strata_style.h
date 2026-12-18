@@ -45,3 +45,12 @@ static constexpr BadgeSize customBadge{210,104,144,64};
 static constexpr int wordmarkFull=260, wordmarkCompass=198, wordmarkSmall=156;
 static constexpr int modelX=12, modelY=172, modelW=296, modelH=24;
 }
+
+namespace style {
+static constexpr int menuTop=33, menuHeight=34, menuWidth=320;
+inline constexpr int menuY(int row){return menuTop+row*menuHeight;}
+static constexpr int menuTitleX=12, menuTitleW=186, menuValueX=198, menuValueW=91;
+static constexpr int menuTextY=1, menuTextH=31;
+static constexpr int menuArrowX=298, menuArrowTipX=305, menuArrowTop=10, menuArrowMid=17, menuArrowBottom=24;
+static constexpr int menuDividerX=5, menuDividerW=310;
+}
