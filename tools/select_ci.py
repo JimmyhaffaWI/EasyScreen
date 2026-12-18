@@ -13,6 +13,8 @@ def select(paths):
         # Exact allowlist: cosmetic header included only under Strata theme guards.
         if path == "src/boards/strata_style.h":
             selected.update(e for e in ALL if e.startswith(("t4s3_strata", "cyd_strata", "crowpanel_strata")))
+        elif path == "src/boards/nexus_style.h":
+            selected.update(e for e in ALL if e.startswith(("t4s3_nexus", "cyd_nexus")))
         elif path.startswith(("src/spotter/", "test/spotter/")):
             selected.add("spotter_esp32")
         elif path.startswith("src/boards/t4s3/"):
