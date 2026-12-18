@@ -46,3 +46,8 @@ static constexpr int cydArrows[4][6] = {
 };
 static constexpr unsigned statusBright=0xEB1C1C, statusDim=0x781818;
 }
+
+namespace redlineStyle {
+static constexpr int cydMenuRadius=6, nativeMenuRadius=10;
+static constexpr unsigned menuTile=0x210808;
+}
