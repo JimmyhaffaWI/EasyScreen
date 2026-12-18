@@ -63,6 +63,17 @@ class TFT_eSPI {
   void fillRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c);
   void drawFastHLine(int32_t x, int32_t y, int32_t w, uint16_t c) { fillRect(x, y, w, 1, c); }
   void drawFastVLine(int32_t x, int32_t y, int32_t h, uint16_t c) { fillRect(x, y, 1, h, c); }
+  void drawRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) {
+    if (w <= 0 || h <= 0) return;
+    uint8_t old = cls; cls = 3;
+    drawFastHLine(x, y, w, c);
+    if (h > 1) drawFastHLine(x, y + h - 1, w, c);
+    if (h > 2) {
+      drawFastVLine(x, y + 1, h - 2, c);
+      if (w > 1) drawFastVLine(x + w - 1, y + 1, h - 2, c);
+    }
+    cls = old;
+  }
   void drawLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c);
   void fillTriangle(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint16_t c);
   void fillCircle(int32_t x, int32_t y, int32_t r, uint16_t c);
