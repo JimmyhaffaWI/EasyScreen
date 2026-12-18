@@ -1,12 +1,12 @@
 {
- "build_real": "Dec 17 2026 20:47:51",
+ "build_real": "Dec 18 2026 05:06:14",
  "file_real": "crowpanel_strata-update.bin",
- "size_real": 1662592,
- "md5_real": "3891198f7684457defd1d66555c4d4e4",
- "sha256_real": "d1c530431021e022dcf3476ede768fa3c3f89c1c815eedf29c4570f36c36e872",
- "build_demo": "Dec 17 2026 20:46:40",
+ "size_real": 1662784,
+ "md5_real": "194ab6176dc063af999d32495d56f997",
+ "sha256_real": "ccae842ec9d7dc5ceee99d304fe07fe3cb525b6bd34cc6dfbdad82cac3031ca7",
+ "build_demo": "Dec 18 2026 05:03:45",
  "file_demo": "crowpanel_strata_demo-update.bin",
- "size_demo": 1365824,
- "md5_demo": "fdc8f55afcebaa11f34a2520472aa860",
- "sha256_demo": "bc1ad1e686ad43870050b719d3d2ca3904cefa4ac8f273584574b1f5bdd69daa"
+ "size_demo": 1365904,
+ "md5_demo": "2c8d777c2cc088912dba3795abb7d265",
+ "sha256_demo": "28ea8cac2b46c85539c72ccf214dbe78bfc8b8a076285c2b8f2c184f2dcfe989"
 }
