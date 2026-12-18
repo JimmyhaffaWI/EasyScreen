@@ -91,17 +91,17 @@ template<class D> void vehicle(D& g,const Data& d,int panelId){
   const int make=brand(d.brand);
   const bool full=panelId==BRAND_ONLY, compass=panelId==BRAND_COMPASS;
   const bool showModel=compass && d.model[0];
-  const int cy=full?119:compass?(showModel?133:151):panelId==BRAND_LINKS?57:54;
-  const BadgeSize box=d.logo==CUSTOM_2?BadgeSize{210,104,144,64}:badges[make];
+  const int cy=full?style::brandOnlyY:compass?(showModel?style::compassModelY:style::compassY):panelId==BRAND_LINKS?style::linksY:style::headingY;
+  const BadgeSize box=d.logo==CUSTOM_2?style::customBadge:badges[make];
   const int w=full?box.w:compass?box.compassW:box.compassW*3/4;
   const int h=full?box.h:compass?box.compassH:34;
   if((make==8 && d.logo==MAKE_LOGO)||d.logo==CUSTOM_1)
-    dodgeMark(g,cy,full?260:compass?198:156);
+    dodgeMark(g,cy,full?style::wordmarkFull:compass?style::wordmarkCompass:style::wordmarkSmall);
   else if(!g.logo(160-w/2,cy-h/2,w,h,make,d.logo)){
     const int line=full?80:compass?48:32;
     g.text(10,cy-line/2,300,line,brands[make],white,full?2:1);
   }
-  if(showModel)g.text(12,172,296,24,d.model,white,0);
+  if(showModel)g.text(style::modelX,style::modelY,style::modelW,style::modelH,d.model,white,0);
 }
 // CYD idle refresh gate; unsigned subtraction handles millis() rollover.
 struct IdleRefresh {
