@@ -2,7 +2,7 @@
 #pragma once
 static void nexusIdle(const View& v,const Snap& s) {
   const auto l=nexus::layout(320,240);
-  const uint16_t acc=u565(accentRGB(s.det)),white=u565(0xF4EFE3),grey=u565(0xA0A4AE),green=u565(0x55E669),amber=u565(0xFFB020);
+  const uint16_t acc=u565(accentRGB(s.det)),white=u565(nexus::style::textColor),grey=u565(nexus::style::mutedColor),green=u565(nexus::style::connectedColor),amber=u565(nexus::style::waitingColor);
   const bool fresh=v.connected && v.mode!=M_NODATA && v.mode!=M_SEARCH;
   const auto state=nexus::link(v.linkOn,v.connected,fresh);
   const bool pairing=pairingActive()&&!::gShot, phone=gPhone>0||::gShot;
