@@ -25,3 +25,7 @@ template<class Geo> static void hzStyleGeometry(Geo& g) {
     g.pbars = {32, 446, 386, 26};
   }
 }
+
+// CYD design-space panel geometry (also used by compatible renderers).
+#define HZ_STYLE_BAR {12, 268, 456, 40, 12, 0x080E18, 100}
+#define HZ_STYLE_IDLE_PANELS {{15, 83, 94, 91, 15, 0x07101B, 65}, {371, 83, 94, 91, 15, 0x07101B, 65}, {116, 212, 248, 35, 17, 0x08111C, 80}, HZ_BAR}
