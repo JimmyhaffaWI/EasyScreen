@@ -918,6 +918,7 @@ struct AlertUi {
   Seg7 bogey; int bogeyW = 0, bogeyH = 0, bandY = 0;
 } A;
 
+#include "../uniden_style.h"
 static void drawArrow(char dir, uint32_t col) {
   if (!A.canvas || (dir == A.lastArrow && col == A.lastArrowCol)) return;
   A.lastArrow = dir; A.lastArrowCol = col;
@@ -941,7 +942,7 @@ static void drawArrow(char dir, uint32_t col) {
   r.bg_opa = LV_OPA_COVER;
   const int w = A.aw, h = A.ah, cx = w / 2;
   if (dir == 'S') {                                          // side: double-headed horizontal arrow
-    const int cy = h / 2, hw = w * 30 / 100, hh = h * 26 / 100, sh = h * 8 / 100;
+    const int cy = h / 2, hw = w * unidenStyle::sideHeadWidthPct / 100, hh = h * unidenStyle::sideHeadHeightPct / 100, sh = h * unidenStyle::sideShaftPct / 100;
     lv_point_t l[3] = {{0, (lv_coord_t)cy}, {(lv_coord_t)hw, (lv_coord_t)(cy - hh)}, {(lv_coord_t)hw, (lv_coord_t)(cy + hh)}};
     lv_point_t rr[3] = {{(lv_coord_t)(w - 1), (lv_coord_t)cy}, {(lv_coord_t)(w - 1 - hw), (lv_coord_t)(cy - hh)}, {(lv_coord_t)(w - 1 - hw), (lv_coord_t)(cy + hh)}};
     lv_canvas_draw_polygon(A.canvas, l, 3, &r);
@@ -949,7 +950,7 @@ static void drawArrow(char dir, uint32_t col) {
     lv_canvas_draw_rect(A.canvas, hw - 2, cy - sh, w - 2 * hw + 4, 2 * sh, &r);
     return;
   }
-  const int head = h * 42 / 100, hw = w * 46 / 100, sw = w * 20 / 100;
+  const int head = h * unidenStyle::headHeightPct / 100, hw = w * unidenStyle::headWidthPct / 100, sw = w * unidenStyle::nativeShaftPct / 100;
   if (dir == 'F') {
     lv_point_t t[3] = {{(lv_coord_t)cx, 0}, {(lv_coord_t)(cx - hw), (lv_coord_t)head}, {(lv_coord_t)(cx + hw), (lv_coord_t)head}};
     lv_canvas_draw_polygon(A.canvas, t, 3, &r);
