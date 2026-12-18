@@ -2019,6 +2019,18 @@ class RadarLearning(unittest.TestCase):
             self.assertEqual(env.defines,expected)
 
 
+class DatabaseIsolation(unittest.TestCase):
+    def test_closed_database_suspends_live_writes(self):
+        from easyscreen_pi.eventlog import EventLog
+        db = EventLog(":memory:")
+        db.close()
+        self.assertFalse(db.add("test"))
+        self.assertIsNotNone(db.storage_error)
+        self.assertFalse(db.add("test"))
+        db.auto_call(lambda: self.fail("automatic write attempted after failure"))
+        self.assertFalse(db.lock.locked())
+
+
 class DatabaseBackup(unittest.TestCase):
     def test_verified_backup_and_retention(self):
         from easyscreen_pi.eventlog import EventLog
