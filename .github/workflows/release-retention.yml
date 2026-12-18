@@ -1,0 +1,80 @@
+name: Release retention
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/release-retention.yml"]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Number of stable display releases to retain (default 3)
+        type: number
+        default: 3
+      dry_run:
+        description: Preview deletions without applying them
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: display-release-retention
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Retain recent display releases (never delete tags)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ inputs.keep || vars.DISPLAY_RELEASES_TO_KEEP || '3' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          repo = os.environ["GITHUB_REPOSITORY"]
+          assert repo == "JimmyhaffaWI/EasyScreen", "Unexpected repository"
+          keep = int(os.environ["KEEP"])
+          if not 3 <= keep <= 100:
+              raise SystemExit("Retention must be between 3 and 100")
+          def api(*args):
+              return subprocess.check_output(["gh", "api", *args], text=True)
+          releases = [r for page in json.loads(api("--paginate", "--slurp",
+              f"repos/{repo}/releases?per_page=100")) for r in page]
+          stable = []
+          legacy = []
+          legacy_tags = {"1.3", "t4s3-v1.2.2", "t4s3-v1.2.1", "t4s3-v1.2",
+                         "v1.02", "v1.1-preview", "Uniden1.01"}
+          for r in releases:
+              if r["draft"]:
+                  continue
+              m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", r["tag_name"])
+              if m and not r["prerelease"]:
+                  stable.append((tuple(map(int, m.groups())), r))
+              elif r["tag_name"] in legacy_tags:
+                  legacy.append(r)
+          stable.sort(key=lambda item: item[0], reverse=True)
+          if len(stable) < keep:
+              print("Not enough stable display releases; nothing removed")
+              raise SystemExit(0)
+          retained = [r for _, r in stable[:keep]]
+          remove = [r for _, r in stable[keep:]] + legacy
+          latest = json.loads(api(f"repos/{repo}/releases/latest"))
+          if latest["id"] in {r["id"] for r in remove}:
+              raise SystemExit("Refusing to delete GitHub's latest release")
+          print("Keeping:", ", ".join(r["tag_name"] for r in retained), flush=True)
+          print("Removing:", ", ".join(r["tag_name"] for r in remove), flush=True)
+          if os.environ["DRY_RUN"].lower() == "true":
+              raise SystemExit(0)
+          for r in remove:
+              # DELETE release only; its Git tag and source history remain.
+              api("--method", "DELETE", f"repos/{repo}/releases/{r['id']}")
+              print("Removed", r["tag_name"], flush=True)
+          PY
