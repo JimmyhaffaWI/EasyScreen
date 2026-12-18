@@ -29,3 +29,12 @@ template<class Geo> static void nativeGeometry(Geo& g, bool alert) {
   }
 }
 }
+
+namespace classicStyle {
+static constexpr unsigned cydAmber=0xFFBE00, cydDimAmber=0x966E00, cydLock=0x9A9A9A;
+static constexpr unsigned nativeAmber=0xFFB000, nativeDimAmber=0x8C6A00, nativeGreenDim=0x146E28, nativeRed=0xFF1E14, nativeLock=0x6E6E6E;
+static constexpr int meterX=162, meterY=162, meterPitch=18, meterW=16, meterH=24, meterSkew=6;
+static constexpr int nativeSkewPct=24, nativeGap=4, segments=8;
+static constexpr int cydMenuRadius=12, nativeMenuRadius=20;
+static constexpr unsigned menuTile=0x101010;
+}
