@@ -8,7 +8,7 @@ ALL = ["t4s3_strata","t4s3_strata_demo","cyd_strata","cyd_strata_demo","t4s3","t
 def select(paths):
     selected = set()
     for path in paths:
-        if path.startswith(("pi/", "test/pi/", "docs/")) or path in ("README.md", "LICENSE"):
+        if path.startswith(("pi/", "test/pi/", "docs/")) or path in ("README.md", "LICENSE", "tools/test_select_ci.py", "tools/firmware_fingerprint.py"):
             continue
         if path.startswith(("src/spotter/", "test/spotter/")):
             selected.add("spotter_esp32")
