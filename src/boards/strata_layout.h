@@ -177,15 +177,11 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,
   }
   snprintf(k,sizeof k,"%s|%s|%u",w.note,d.pi,d.piColor);
   if(g.changed(8,k)){
-    g.rect(0,183,320,18,bg);
-    if(w.note[0])g.text(4,183,d.pi[0]?208:312,18,w.note,white,0);
-    if(d.pi[0])g.text(216,183,100,18,d.pi,d.piColor,0);
+    style::alertNote(g,w.note,d.pi,d.piColor);
   }
   snprintf(k,sizeof k,"%s|%s",w.mute,w.lock);
   if(g.changed(7,k)){
-    g.rect(0,202,320,38,bg);g.rect(5,202,310,1,white);
-    if(w.lock[0]){g.rect(159,203,1,37,white);g.text(4,204,151,36,w.mute,white,1);g.text(165,204,151,36,w.lock,white,1);}
-    else g.text(4,204,312,36,w.mute,white,1);
+    style::alertButtons(g,w.mute,w.lock);
   }
 }
 template<class D> void draw(D& g,const Data& d,unsigned acc,bool splitHeader=false) {
