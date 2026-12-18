@@ -45,6 +45,9 @@ static char gStrataModel[24]="";
 static int gColSrc = 0;              // "colsrc": 0 = colours follow the detector, 1 = the display's own (per band, "acol" + "frame")
 static int gFrameCol = 5;            // "frame": own frame/accent colour, index into r8::BG_PALETTE
 static bool gInfoMatch = true;       // "ibmatch": the left box follows the detector's own display setting (else Menu > Info Box)
+#if CYD_CLASSIC
+#include "../classic_style.h"
+#endif
 #ifndef CYD_VALENTINE
 #define CYD_VALENTINE 0
 #endif
@@ -418,6 +421,8 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
   const int radius = redlineStyle::cydMenuRadius;
 #elif CYD_VALENTINE
   const int radius = valentineStyle::cydMenuRadius;
+#elif CYD_CLASSIC
+  const int radius = classicStyle::cydMenuRadius;
 #else
   const int radius = 8;
 #endif
@@ -430,6 +435,8 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
     u565(redlineStyle::menuTile));
 #elif CYD_VALENTINE
     u565(valentineStyle::menuTile));
+#elif CYD_CLASSIC
+    u565(classicStyle::menuTile));
 #else
     K_TILE);
 #endif
