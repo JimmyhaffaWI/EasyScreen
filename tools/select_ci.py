@@ -1,0 +1,43 @@
+"""Conservative CI selection. Unknown paths deliberately trigger full builds."""
+import json
+import os
+import subprocess
+
+ALL = ["t4s3_strata","t4s3_strata_demo","cyd_strata","cyd_strata_demo","t4s3","t4s3_demo","t4s3_classic","t4s3_classic_demo","t4s3_scope","t4s3_scope_demo","t4s3_redline","t4s3_redline_demo","t4s3_valentine","t4s3_valentine_demo","t4s3_horizon","t4s3_horizon_demo","t4s3_nexus","t4s3_nexus_demo","cyd","cyd_demo","cyd_test","cyd_classic","cyd_classic_demo","cyd_valentine","cyd_valentine_demo","cyd_vortex","cyd_vortex_demo","cyd_scope","cyd_scope_demo","cyd_horizon","cyd_horizon_demo","cyd_nexus","cyd_nexus_demo","spotter_esp32","crowpanel","crowpanel_demo","crowpanel_horizon","crowpanel_horizon_demo","crowpanel_strata","crowpanel_strata_demo","cyd_redline","cyd_redline_demo"]
+
+def select(paths):
+    selected = set()
+    for path in paths:
+        if path.startswith(("pi/", "test/pi/", "docs/")) or path in ("README.md", "LICENSE"):
+            continue
+        if path.startswith(("src/spotter/", "test/spotter/")):
+            selected.add("spotter_esp32")
+        elif path.startswith("src/boards/t4s3/"):
+            selected.update(e for e in ALL if e.startswith("t4s3"))
+        elif path.startswith("src/boards/crowpanel/"):
+            selected.update(e for e in ALL if e.startswith("crowpanel"))
+        elif path.startswith(("src/boards/cyd/", "src/boards/cyd_vortex/")):
+            selected.update(e for e in ALL if e.startswith(("cyd", "crowpanel")))
+        else:
+            return ALL[:]
+    return [e for e in ALL if e in selected]
+
+def main():
+    base = os.environ.get("BASE", "")
+    ref = os.environ.get("REF", "")
+    result = ALL
+    if (os.environ.get("EVENT") != "workflow_dispatch"
+            and ref not in ("refs/heads/merge-test", "refs/heads/test-branch")
+            and base and set(base) != {"0"}):
+        try:
+            raw = subprocess.check_output(
+                ["git", "diff", "--name-only", "-z", "--no-renames", base, os.environ["HEAD"]])
+            result = select(raw.decode("utf-8").split("\0")[:-1])
+        except (subprocess.CalledProcessError, UnicodeError):
+            pass
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        print("matrix=" + json.dumps(result), file=out)
+        print("build=" + str(bool(result)).lower(), file=out)
+
+if __name__ == "__main__":
+    main()
