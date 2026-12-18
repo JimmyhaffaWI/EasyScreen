@@ -62,6 +62,9 @@ static const uint8_t RL_DEF[6] = {0, 0, 0, 0, 0, 7};
 #ifndef CYD_HORIZON
 #define CYD_HORIZON 0
 #endif
+#if CYD_HORIZON
+#include "../horizon_style.h"
+#endif
 // Horizon look (cyd_horizon.h): its scene ("hzscene": 0 Twilight, 1 Desert, 2 Forest, 3 Midnight).
 static uint8_t gHzScene = 0;
 static const char* const HZ_SCENE_NAMES[4] = {"Twilight", "Desert", "Forest", "Midnight"};
@@ -398,10 +401,17 @@ static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = fal
 #else
   #if CYD_NEXUS
   const int radius = nexus::style::cydTileRadius;
+#elif CYD_HORIZON
+  const int radius = hzStyle::cydMenuRadius;
 #else
   const int radius = 8;
 #endif
-  tft.fillRoundRect(x, y, w, h, radius, selected ? dim565(frame, 35) : K_TILE);
+  tft.fillRoundRect(x, y, w, h, radius, selected ? dim565(frame, 35) :
+#if CYD_HORIZON
+    u565(hzStyle::menuTile));
+#else
+    K_TILE);
+#endif
   frameBox(x, y, w, h, radius, selected ? t + 1 : t, frame);
 #endif
 }
