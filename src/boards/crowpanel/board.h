@@ -28,7 +28,7 @@
 #define BOARD_PSRAM 1                           // 8 MB octal PSRAM: the full-frame compose buffer fits (unlike the CYD)
 #define BOARD_RANDOM_ADDR_SAFE 1                // ESP32-S3: a RANDOM own BLE address does not force rotating private addresses here
 #define BOARD_BOOT_PIN 0                        // BOOT button (active low)
-#define BOARD_USB_CDC 1                         // native USB serial on the S3 (needs the larger TX buffer, no TX timeout)
+#define BOARD_USB_CDC 0                         // native USB serial on the S3 (needs the larger TX buffer, no TX timeout)
 #define BOARD_BRIGHT_SLIDER 0                   // six brightness steps (BR_PCT), like the CYD
 #define BOARD_TOUCH_CAL 0                       // capacitive GT911: no calibration needed
 #define BOARD_WEB_UPDATE 1                      // Wi-Fi log page also serves /update (upload the -update.bin)
