@@ -28,6 +28,9 @@
 #ifndef THEME_HORIZON
 #define THEME_HORIZON 0      // 1 = the Horizon look (ambient dashboard: sky, hills, road): t4s3_horizon.h
 #endif
+#if THEME_HORIZON
+#include "../horizon_style.h"
+#endif
 #ifndef THEME_STRATA
 #define THEME_STRATA 0
 #endif
@@ -95,6 +98,8 @@ static uint32_t dim(uint32_t c, int pct) {
 static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE =
 #if THEME_NEXUS
   nexus::style::tileColor, COL_TEXT = nexus::style::textColor;
+#elif THEME_HORIZON
+  hzStyle::menuTile, COL_TEXT = hzStyle::menuText;
 #else
   0x1C1C1C, COL_TEXT = 0xFFFFFF;
 #endif
@@ -435,6 +440,8 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
 #else
   #if THEME_NEXUS
   lv_obj_set_style_radius(t.btn, nexus::style::lvglTileRadius, 0);
+#elif THEME_HORIZON
+  lv_obj_set_style_radius(t.btn, hzStyle::nativeMenuRadius, 0);
 #else
   lv_obj_set_style_radius(t.btn, 16, 0);
 #endif
