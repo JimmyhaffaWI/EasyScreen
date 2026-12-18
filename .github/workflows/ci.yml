@@ -28,38 +28,9 @@ jobs:
       matrix: ${{ steps.select.outputs.matrix }}
       build: ${{ steps.select.outputs.build }}
     steps:
-      - id: checkout
-        continue-on-error: true
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 1
-          sparse-checkout: |
-            tools
-      - name: Retry checkout with HTTP/1.1
-        if: steps.checkout.outcome == 'failure'
-        run: git config --global http.version HTTP/1.1
-      - name: Retry repository checkout
-        if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 1
-          sparse-checkout: |
-            tools
-      - name: Fetch comparison base only
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [[ "$EVENT" != workflow_dispatch && "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
-            if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-              for delay in 0 5 15; do
-                sleep "$delay"
-                git fetch --no-tags --depth=1 --filter=blob:none origin "$BASE" && break
-              done
-              # If the base is unavailable, select_ci deliberately requests all builds.
-              true
-            fi
-          fi
+          fetch-depth: 0
       - id: select
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -110,29 +81,7 @@ jobs:
     name: Pi box tests
     runs-on: ubuntu-24.04
     steps:
-      - id: checkout
-        continue-on-error: true
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          sparse-checkout: |
-            pi
-            test/pi
-            src/core
-            tools
-            docs/images
-      - name: Retry checkout with HTTP/1.1
-        if: steps.checkout.outcome == 'failure'
-        run: git config --global http.version HTTP/1.1
-      - name: Retry repository checkout
-        if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          sparse-checkout: |
-            pi
-            test/pi
-            src/core
-            tools
-            docs/images
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Pi service and installer tests
         run: |
           sudo apt-get install -y -qq python3-serial
