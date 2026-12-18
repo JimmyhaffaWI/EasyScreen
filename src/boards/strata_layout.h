@@ -164,7 +164,7 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,
   header(g,d,acc,splitHeader);
   char k[96];
   snprintf(k,sizeof k,"%s|%u",w.title,w.color);
-  if(g.changed(4,k)){g.rect(4,39,312,36,w.color);g.textBg(8,39,304,36,w.title,contrast(w.color),1,w.color);}
+  if(g.changed(4,k)){style::alertBanner(g,w.title,w.color,contrast(w.color));}
   snprintf(k,sizeof k,"%c|%u",w.dir,w.color);
   if(g.changed(5,k)){
     g.rect(0,79,320,81,bg);
@@ -173,8 +173,7 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,
   }
   snprintf(k,sizeof k,"%d|%d|%u",w.strength,w.bar,w.color);
   if(g.changed(6,k)){
-    g.rect(0,160,320,23,bg);
-    if(w.bar)for(int i=0;i<16;i++)g.rect(10+i*19,163,16,18,i<w.strength*2?w.color:grey);
+    style::alertMeter(g,w.bar,w.strength*2,w.color);
   }
   snprintf(k,sizeof k,"%s|%s|%u",w.note,d.pi,d.piColor);
   if(g.changed(8,k)){
