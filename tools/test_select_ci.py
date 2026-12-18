@@ -36,6 +36,17 @@ class SelectionTests(unittest.TestCase):
     def test_strata_unknown_header(self):
         self.assertEqual(select(["src/boards/strata_new.h"]), ALL)
 
+    def test_nexus_cosmetic_only(self):
+        self.assertEqual(select(["src/boards/nexus_style.h"]),
+                         ["t4s3_nexus", "t4s3_nexus_demo", "cyd_nexus", "cyd_nexus_demo"])
+
+    def test_nexus_shared_change(self):
+        self.assertEqual(select(["src/boards/nexus_style.h", "src/core/main.cpp"]), ALL)
+
+    def test_mixed_cosmetic_themes(self):
+        self.assertEqual(select(["src/boards/nexus_style.h", "src/boards/strata_style.h"]),
+                         [e for e in ALL if "_nexus" in e or "_strata" in e])
+
     def test_mixed_families(self):
         self.assertEqual(select(["src/spotter/main.cpp", "src/boards/crowpanel/board.h"]),
                          [e for e in ALL if e == "spotter_esp32" or e.startswith("crowpanel")])
