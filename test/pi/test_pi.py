@@ -2040,9 +2040,20 @@ class RecoveryRegression(unittest.TestCase):
             reopen()
             self.assertIsNotNone(hub.events)
             self.assertTrue(hub.events.add("test"))
+            from easyscreen_pi.radio import SdrManager
+            from easyscreen_pi.health import power_status
+            manager = SdrManager(types.SimpleNamespace(sdr_enabled="on"), lambda *a: None)
+            dead = types.SimpleNamespace(done=lambda: True, cancelled=lambda: False, exception=lambda: RuntimeError("simulated USB loss"))
+            live = types.SimpleNamespace(done=lambda: False)
+            manager.tasks["test"] = (dead, (), {})
+            manager._start = lambda *args: live
             state.connected = False
+            self.assertEqual(power_status(lambda *a, **k: types.SimpleNamespace(
+                returncode=0, stdout="throttled=0x50005")), 0x50005)
             reopen()
             self.assertIsNone(hub.events)
+            manager.recover()
+            self.assertIs(manager.tasks["test"][0], live)
             db = os.path.join(d, "drives.db")
             os.rename(db, db + ".saved")
             state.connected = True
@@ -2058,6 +2069,10 @@ class RecoveryRegression(unittest.TestCase):
             self.assertIsNotNone(hub.events)
             self.assertTrue(hub.events.add("test"))
             self.assertEqual(hub.events.db.execute("SELECT count(*) FROM events").fetchone()[0], 2)
+            manager.recover()
+            self.assertIs(manager.tasks["test"][0], live)
+            self.assertEqual(power_status(lambda *a, **k: types.SimpleNamespace(
+                returncode=0, stdout="throttled=0x50000")), 0x50000)
             self.assertEqual(hub.events.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             hub.events.close()
 
