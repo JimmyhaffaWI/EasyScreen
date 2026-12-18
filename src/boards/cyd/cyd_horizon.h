@@ -116,7 +116,7 @@ static void hzTitle(const View& v, bool alertScr) {
     if (volt[0]) drawT(volt, HX(464), HY(30), MR_DATUM, u565(0xF0F6FF), F2);
   });
 }
-static const HzPanel HZ_BAR = {12, 268, 456, 40, 12, 0x080E18, 100};
+static const HzPanel HZ_BAR = HZ_STYLE_BAR;
 // Five cells: title over value. id: what a tap does (A_NONE / A_MENU / A_MUTE / A_LOCK); a cell with span 2 or 3 is wider.
 struct HzCell { char t[12], v[16]; uint8_t id; uint8_t span; uint16_t vc; };
 static HzCell hzCell(const char* t, const char* v, uint8_t id, uint8_t span, uint16_t vc) {
@@ -170,8 +170,7 @@ static void hzStatusCells(const View& v, const Snap& s, HzCell* c) {
 
 // ------------------------------------------------------------------ idle (driving)
 static void horizonIdle(const View& v, const Snap& s) {
-  static const HzPanel P[] = {{15, 83, 94, 91, 15, 0x07101B, 65}, {371, 83, 94, 91, 15, 0x07101B, 65},
-                              {116, 212, 248, 35, 17, 0x08111C, 80}, HZ_BAR};
+  static const HzPanel P[] = HZ_STYLE_IDLE_PANELS;
   char key[96];
   snprintf(key, sizeof key, "hzidle|%d", (int)gHzScene);
   if (chg(0, key)) { hzPanels(P, 4, true); hzFill(0, 0, 320, 240); for (int i = 1; i < 24; i++) ck[i][0] = 0; }
