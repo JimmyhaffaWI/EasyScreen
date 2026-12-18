@@ -13,8 +13,7 @@ static const Fnt HZ_NUM = {&HzSans37pt7b, 0, 1}, HZ_BIG = {&HzSans28pt7b, 0, 1},
 
 // ------------------------------------------------------------------ the scene (design coordinates, 480 x 320)
 // Each scene: sky top, sky bottom, mountain light, accent (text, moon). Twilight is the default.
-static const uint32_t HZ_ENV[4][4] = {{0x122037, 0x405E83, 0x6E97CA, 0xD5E8FF}, {0x291B19, 0x765044, 0xCE9267, 0xFFE1BC},
-                                      {0x102622, 0x315F54, 0x6EAC94, 0xD7F9E7}, {0x080B14, 0x232746, 0x535EAB, 0xDFE3FF}};
+#include "../horizon_style.h"
 static uint32_t hzEnv(int i) { return HZ_ENV[gHzScene & 3][i]; }
 static uint32_t hzMix(uint32_t a, uint32_t b, float t) {          // a -> b by t (0..1), 0xRRGGBB
   if (t <= 0) return a; if (t >= 1) return b;
@@ -30,8 +29,8 @@ static float hzLine(const int16_t* p, int n, float x) {           // piecewise-l
   }
   return p[2 * n - 1];
 }
-static const int16_t HZ_FAR[] = {0, 164, 75, 96, 121, 138, 194, 83, 270, 153, 349, 103, 427, 148, 480, 122};
-static const int16_t HZ_MID[] = {0, 194, 89, 151, 154, 182, 247, 126, 341, 192, 420, 151, 480, 180};
+
+
 static float hzNear(float x) {                                    // M0 218 Q115 170 211 204 T480 194: the foreground hill
   static float tab[121]; static bool made = false;
   if (!made) {                                                    // sampled once, every 4 design pixels
