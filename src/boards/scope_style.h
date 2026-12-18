@@ -34,3 +34,8 @@ template<class Geo> static void nativeGeometry(Geo& g) {
   }
 }
 }
+
+namespace scopeStyle {
+static constexpr int menuRadius=2;
+static constexpr uint32_t menuTile=0x03120A;
+}
