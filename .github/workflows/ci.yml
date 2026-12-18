@@ -60,7 +60,15 @@ jobs:
         run: python3 -m py_compile tools/*.py
       - name: Spotter matcher test
         run: test/spotter/run.sh
-      - name: Pi box tests
+      - name: CI selection regression
+        run: python3 -m unittest discover -s tools -p test_select_ci.py
+
+  pi-tests:
+    name: Pi box tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Pi service and installer tests
         run: |
           sudo apt-get install -y -qq python3-serial
           python3 -m pip install --quiet --user --break-system-packages "pmtiles==3.8.2" "dbus-fast"
@@ -114,7 +122,7 @@ jobs:
   candidate:
     name: Package test firmware and installer
     if: github.event_name == 'push' && (github.ref == 'refs/heads/merge-test' || github.ref == 'refs/heads/test-branch')
-    needs: [host-tests, build]
+    needs: [host-tests, pi-tests, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
