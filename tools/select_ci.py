@@ -19,6 +19,8 @@ def select(paths):
             selected.update(e for e in ALL if e.startswith(("t4s3_horizon", "cyd_horizon", "crowpanel_horizon")))
         elif path == "src/boards/scope_style.h":
             selected.update(e for e in ALL if e.startswith(("t4s3_scope", "cyd_scope")))
+        elif path == "src/boards/redline_style.h":
+            selected.update(e for e in ALL if e.startswith(("t4s3_redline", "cyd_redline")))
         elif path.startswith(("src/spotter/", "test/spotter/")):
             selected.add("spotter_esp32")
         elif path.startswith("src/boards/t4s3/"):
