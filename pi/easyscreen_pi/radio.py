@@ -102,6 +102,7 @@ class SdrManager:
         self.tasks = {}                      # name -> (task, (device, lo, hi, bin), {sig: detector})
         self.last = {}                       # name -> time of its last sweep (health)
         self.why = {}                        # name -> why it isn't listening, "" when it is
+        self.retry_after = {}
         self.stats = {}                      # bounded, per-dongle lifetime metrics since service start
 
     def _dets(self, bands, old):
@@ -132,7 +133,29 @@ class SdrManager:
             dets = self._dets(bands, {})
             self.tasks[name] = (self._start(name, key, dets), key, dets)
 
+    def recover(self):
+        """Restart a supervisor that unexpectedly exited, without duplicating live tasks."""
+        if self.cfg.sdr_enabled == 'off':
+            return
+        now = time.monotonic()
+        for name, (task, key, dets) in list(self.tasks.items()):
+            if not task.done() or self.why.get(name) == 'off':
+                continue
+            if now < self.retry_after.get(name, 0):
+                continue
+            self.retry_after[name] = now + 60
+            if not task.cancelled():
+                error = task.exception()
+                if error:
+                    log.warning('%s supervisor exited: %s', name, error)
+            for d in dets.values():
+                if d.active:
+                    self.on_event(d, 'gone')
+                    d.active = False
+            self.tasks[name] = (self._start(name, key, dets), key, dets)
+
     def _stop(self, name):
+        self.retry_after.pop(name, None)
         task, _key, dets = self.tasks.pop(name)
         task.cancel()
         for d in dets.values():
