@@ -46,8 +46,15 @@ class Storage:
             return self._find()
 
     def _find(self):
-        if self.root and os.path.isdir(self.root) and self.dev and self.mounted(self.dev):
+        if self.root and os.path.isdir(self.root) and self.dev and self.dev in self.partitions() and self.mounted(self.dev):
             return self.root
+        previous = self.dev
+        if previous and previous not in self.partitions() and self.mounted(previous) == self.mount_dir:
+            r = self.run(['umount', self.mount_dir])
+            if r.returncode:
+                log.warning('Stale USB mount could not be unmounted; deferring recovery')
+                os.makedirs(self.fallback, exist_ok=True)
+                return self.fallback
         self.dev = self.root = None
         for dev in self.partitions():
             mp = self.mounted(dev)
@@ -77,7 +84,7 @@ class Storage:
 
     def usb(self):
         with self.lock:
-            return bool(self.root and self.dev and self.mounted(self.dev) and os.path.isdir(self.root))
+            return bool(self.root and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and os.path.isdir(self.root))
 
     def free_mb(self):
         try:
