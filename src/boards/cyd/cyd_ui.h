@@ -813,7 +813,12 @@ static void alertScreen(const View& v, const Snap& s) {
   const int rowsN = nr + (piRow ? 1 : 0);
 
   // main block
-  const int colX = arrow ? (CYD_NEXUS ? 116 : 86) : 8, colW = 312-colX;
+#if CYD_NEXUS
+  const int alertColumn=nexus::style::cydAlertColumn, alertArrowWidth=nexus::style::cydAlertArrowWidth;
+#else
+  const int alertColumn=86, alertArrowWidth=70;
+#endif
+  const int colX = arrow ? alertColumn : 8, colW = 312-colX;
   // Main-block layout: with other alerts listed below it fits above them (to y 134); alone it spreads down to the buttons.
   // No status line (a plain alert): the band label gets that space too.
   struct { int bottom, arrowY, arrowH, bandY, bandH, stY, stH, freqY, freqH, barY, barH; } ML;
@@ -832,7 +837,7 @@ static void alertScreen(const View& v, const Snap& s) {
   const bool mainRepainted = chg(15, key);
   if (mainRepainted) { tft.fillRect(0, TOP_H, 320, ML.bottom - TOP_H, K_BLACK); for (int i = 16; i < 20; i++) ck[i][0] = 0; }
   snprintf(key, sizeof key, "%c|%u|%d|%d", a.dir, (unsigned)arrow565, ML.arrowY, ML.arrowH);
-  if (chg(16, key) && arrow) { tft.fillRect(0, TOP_H, colX-2, ML.bottom - TOP_H, K_BLACK); arrowShape(8, ML.arrowY, CYD_NEXUS ? 102 : 70, ML.arrowH, a.dir, arrow565); }
+  if (chg(16, key) && arrow) { tft.fillRect(0, TOP_H, colX-2, ML.bottom - TOP_H, K_BLACK); arrowShape(8, ML.arrowY, alertArrowWidth, ML.arrowH, a.dir, arrow565); }
   // Stacked boxes with clear space between them, so band, status and frequency never touch (ink is fitted to each
   // box by textBox). The band label is as big as its box allows.
   static const Fnt* const L_BAND[] = {&FB32, &FB24, &FB18, &FB12, &FB9};
