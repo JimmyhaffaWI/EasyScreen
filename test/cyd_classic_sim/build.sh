@@ -9,7 +9,7 @@
 # (run `pio run -e cyd_demo` once to fetch it).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$HERE/../.."
-TFT="$ROOT/.pio/libdeps/cyd_demo/TFT_eSPI"
+TFT="${SIM_TFT_DIR:-$ROOT/.pio/libdeps/cyd_demo/TFT_eSPI}"
 [ -d "$TFT" ] || { echo "run: pio run -e cyd_demo (to fetch TFT_eSPI)"; exit 1; }
 one() {
   local theme="$1" dest="$2" def="" out="${TMPDIR:-/tmp}/cyd_${1}_sim"
@@ -26,10 +26,16 @@ one() {
   # the real core headers, except diag.h (Wi-Fi log page) and net_update.h (Wi-Fi updater), which are replaced by host stand-ins
   rm -rf "$out/core"; mkdir -p "$out/core"; cp "$ROOT"/src/core/*.h "$out/core/"
   cp "$HERE/diag.h" "$HERE/net_update.h" "$out/core/"
-  c++ -std=c++17 -w -O1 $def -DTFT_ESPI_DIR="$TFT" -I"$HERE" -I"$ROOT/src/boards/cyd" -I"$out/core" -I"$TFT" \
+  local -a sanitizer=()
+  if [ "${SIM_MEMORY_STRESS:-0}" = 1 ]; then
+    [ "$theme" = strata ] || { echo "memory stress requires strata"; exit 1; }
+    sanitizer=(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
+  fi
+  c++ -std=c++17 -w -O1 "${sanitizer[@]}" $def -DTFT_ESPI_DIR="$TFT" -I"$HERE" -I"$ROOT/src/boards/cyd" -I"$out/core" -I"$TFT" \
     "$HERE/sim.cpp" "$HERE/tft_sim.cpp" -o "$out/sim" -lz
   rm -f "$out"/*.ppm "$out"/*.png "$out"/*.layers
-  (cd "$out" && SIM_OUT="$out" ./sim)
+  (cd "$out" && SIM_OUT="$out" ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:halt_on_error=1}" UBSAN_OPTIONS="${UBSAN_OPTIONS:-halt_on_error=1}" ./sim)
+  [ "${SIM_MEMORY_STRESS:-0}" = 1 ] && return 0
   python3 -I "$HERE/ppm2png.py" "$out"
   [ "$theme" = classic ] && python3 -I "$HERE/gapcheck.py" "$out" idle ka-multi-alert laser locked-out
   mkdir -p "$dest"
