@@ -59,3 +59,13 @@ namespace style {
 static constexpr unsigned white=0xFFFFFF, grey=0x777F86, lime=0xB3FF18, bg=0x000000;
 static constexpr unsigned accentPalette[]={lime,0x2A7FFF,0xFFB000,0x2FD35A,0xFF5FB4,0xA8A8A8,0xFF2A1E,0xFFFFFF,0xA35BFF,0x00D2E6};
 }
+
+namespace style {
+// Alert arrow artwork only; direction and strength remain in the shared renderer.
+template<class D> void alertArrows(D& g,unsigned f,unsigned r,unsigned s){
+    g.triangle(20,117,55,82,90,117,f);g.rect(42,117,26,39,f);
+    g.triangle(111,119,133,99,133,139,s);g.rect(133,110,18,18,s);
+    g.triangle(209,119,187,99,187,139,s);g.rect(169,110,18,18,s);
+    g.rect(252,82,26,39,r);g.triangle(230,121,300,121,265,156,r);
+}
+}
