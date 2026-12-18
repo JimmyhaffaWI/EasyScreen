@@ -367,6 +367,7 @@ static void bar8(int x, int y, int w, int h, int strength, bool locked, bool mut
     cx += ww + gap;
   }
 }
+#include "../uniden_style.h"
 static void arrowShape(int x, int y, int w, int h, char dir, uint16_t col) {
   tft.fillRect(x, y, w, h, K_BLACK);
 #if CYD_NEXUS
@@ -381,13 +382,13 @@ static void arrowShape(int x, int y, int w, int h, char dir, uint16_t col) {
   if (dir != 'F' && dir != 'R' && dir != 'S') return;
   const int cx = x + w / 2;
   if (dir == 'S') {                                                   // side: double-headed horizontal arrow
-    const int cy = y + h / 2, hw = w * 30 / 100, hh = h * 26 / 100, sh = h * 8 / 100 + 1;
+    const int cy = y + h / 2, hw = w * unidenStyle::sideHeadWidthPct / 100, hh = h * unidenStyle::sideHeadHeightPct / 100, sh = h * unidenStyle::sideShaftPct / 100 + 1;
     tft.fillTriangle(x, cy, x + hw, cy - hh, x + hw, cy + hh, col);
     tft.fillTriangle(x + w - 1, cy, x + w - 1 - hw, cy - hh, x + w - 1 - hw, cy + hh, col);
     tft.fillRect(x + hw - 1, cy - sh, w - 2 * hw + 2, 2 * sh, col);
     return;
   }
-  const int head = h * 42 / 100, hw = w * 46 / 100, sw = w * 22 / 100;
+  const int head = h * unidenStyle::headHeightPct / 100, hw = w * unidenStyle::headWidthPct / 100, sw = w * unidenStyle::cydShaftPct / 100;
   if (dir == 'F') {
     tft.fillTriangle(cx, y, cx - hw, y + head, cx + hw, y + head, col);
     tft.fillRect(cx - sw / 2, y + head - 1, sw, h - head + 1, col);
