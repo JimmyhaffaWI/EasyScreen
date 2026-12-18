@@ -92,7 +92,12 @@ static lv_color_t C(uint32_t rgb) { return lv_color_hex(rgb); }
 static uint32_t dim(uint32_t c, int pct) {
   return (((c >> 16 & 255) * pct / 100) << 16) | (((c >> 8 & 255) * pct / 100) << 8) | ((c & 255) * pct / 100);
 }
-static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE = THEME_NEXUS ? 0x15151C : 0x1C1C1C, COL_TEXT = THEME_NEXUS ? 0xF4EFE3 : 0xFFFFFF;
+static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE =
+#if THEME_NEXUS
+  nexus::style::tileColor, COL_TEXT = nexus::style::textColor;
+#else
+  0x1C1C1C, COL_TEXT = 0xFFFFFF;
+#endif
 
 static uint32_t segRGB(int i) {           // signal bar segment i (0..7), like the detector: green, yellow, orange, red
   if (!gColSrc && gV1Active) return 0xFF2A1E;      // a Valentine 1's bar graph is red
@@ -428,7 +433,11 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
   lv_obj_set_style_bg_color(t.btn, C(strata::bg), 0);
   lv_obj_set_style_radius(t.btn, 0, 0);
 #else
-  lv_obj_set_style_radius(t.btn, THEME_NEXUS ? 8 : 16, 0);
+  #if THEME_NEXUS
+  lv_obj_set_style_radius(t.btn, nexus::style::lvglTileRadius, 0);
+#else
+  lv_obj_set_style_radius(t.btn, 16, 0);
+#endif
 #endif
   lv_obj_set_style_shadow_width(t.btn, 0, 0);
   lv_obj_set_style_pad_all(t.btn, pad, 0);
