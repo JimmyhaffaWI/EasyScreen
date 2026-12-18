@@ -23,6 +23,8 @@ def select(paths):
             selected.update(e for e in ALL if e.startswith(("t4s3_redline", "cyd_redline")))
         elif path == "src/boards/valentine_style.h":
             selected.update(e for e in ALL if e.startswith(("t4s3_valentine", "cyd_valentine")))
+        elif path == "src/boards/classic_style.h":
+            selected.update(e for e in ALL if e.startswith(("t4s3_classic", "cyd_classic")))
         elif path.startswith(("src/spotter/", "test/spotter/")):
             selected.add("spotter_esp32")
         elif path.startswith("src/boards/t4s3/"):
