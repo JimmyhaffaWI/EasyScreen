@@ -15,6 +15,9 @@
 #ifndef THEME_CLASSIC
 #define THEME_CLASSIC 0      // 1 = the Classic theme (CYD look) for the idle and alert screens: t4s3_classic.h
 #endif
+#if THEME_CLASSIC
+#include "../classic_style.h"
+#endif
 // Looks that came from the CYD, drawn shape by shape into one canvas (t4s3_gfx.h): Scope, Redline, Valentine One.
 #ifndef THEME_SCOPE
 #define THEME_SCOPE 0        // 1 = the Scope look (radar scope): t4s3_scope.h
@@ -115,6 +118,8 @@ static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE =
   redlineStyle::menuTile, COL_TEXT = 0xFFFFFF;
 #elif THEME_VALENTINE
   valentineStyle::menuTile, COL_TEXT = 0xFFFFFF;
+#elif THEME_CLASSIC
+  classicStyle::menuTile, COL_TEXT = 0xFFFFFF;
 #else
   0x1C1C1C, COL_TEXT = 0xFFFFFF;
 #endif
@@ -463,6 +468,8 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
   lv_obj_set_style_radius(t.btn, redlineStyle::nativeMenuRadius, 0);
 #elif THEME_VALENTINE
   lv_obj_set_style_radius(t.btn, valentineStyle::nativeMenuRadius, 0);
+#elif THEME_CLASSIC
+  lv_obj_set_style_radius(t.btn, classicStyle::nativeMenuRadius, 0);
 #else
   lv_obj_set_style_radius(t.btn, 16, 0);
 #endif
