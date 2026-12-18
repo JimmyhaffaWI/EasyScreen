@@ -2020,6 +2020,64 @@ class RadarLearning(unittest.TestCase):
 
 
 class RecoveryRegression(unittest.TestCase):
+    def test_database_reconnect_fault_injection(self):
+        # Execute the actual service's storage callback with simulated USB state.
+        import ast, logging
+        from easyscreen_pi.eventlog import EventLog
+        with open(os.path.join(ROOT, "pi/easyscreen_pi/__main__.py")) as source:
+            tree = ast.parse(source.read())
+        callback = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "open_storage")
+        wrapper = ast.parse("def factory():\n    recovering = False\n    return open_storage")
+        wrapper.body[0].body.insert(1, callback)
+        with tempfile.TemporaryDirectory() as d:
+            state = types.SimpleNamespace(connected=True)
+            storage = types.SimpleNamespace(usb=lambda: state.connected, find=lambda: d)
+            hub = types.SimpleNamespace(events=None, places=[])
+            cfg = types.SimpleNamespace(auto_learning=False, auto_strength=5, auto_k_tol=5)
+            ns = dict(storage=storage, hub=hub, cfg=cfg, EventLog=EventLog, os=os, json=json, logging=logging)
+            exec(compile(ast.fix_missing_locations(wrapper), "<storage recovery>", "exec"), ns)
+            reopen = ns["factory"]()
+            reopen()
+            self.assertIsNotNone(hub.events)
+            self.assertTrue(hub.events.add("test"))
+            state.connected = False
+            reopen()
+            self.assertIsNone(hub.events)
+            db = os.path.join(d, "drives.db")
+            os.rename(db, db + ".saved")
+            state.connected = True
+            reopen()
+            self.assertIsNone(hub.events)
+            self.assertFalse(os.path.exists(db))
+            with open(db, "wb") as damaged:
+                damaged.write(b"not a database")
+            reopen()
+            self.assertIsNone(hub.events)
+            os.replace(db + ".saved", db)
+            reopen()
+            self.assertIsNotNone(hub.events)
+            self.assertTrue(hub.events.add("test"))
+            self.assertEqual(hub.events.db.execute("SELECT count(*) FROM events").fetchone()[0], 2)
+            self.assertEqual(hub.events.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            hub.events.close()
+
+    def test_abrupt_process_exit_preserves_committed_database(self):
+        import subprocess
+        from easyscreen_pi.eventlog import EventLog
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "drives.db")
+            script = ("import os,sys; sys.path.insert(0,sys.argv[1]); "
+                      "from easyscreen_pi.eventlog import EventLog; "
+                      "e=EventLog(sys.argv[2]); assert e.add('test'); os._exit(0)")
+            subprocess.run([sys.executable, "-c", script, os.path.join(ROOT, "pi"), db], check=True)
+            e = EventLog(db)
+            try:
+                self.assertEqual(e.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(e.db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
+            finally:
+                e.close()
+
+
     def test_usb_uuid_reconnect(self):
         from easyscreen_pi.storage import Storage
         with tempfile.TemporaryDirectory() as d:
