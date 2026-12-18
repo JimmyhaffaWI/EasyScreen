@@ -91,12 +91,15 @@ class EventLog:
         self.capture = Capture(self.evidence, auto_enabled, auto_threshold, auto_tolerance)
         self._auto_error_t = -1e9
         self.storage_error = None
-        self._backup_due = 0
+        self._backup_due = time.monotonic() + 21600
+        self._closed = False
         self._backup_lock = threading.Lock()
 
     def close(self):
-        with self.lock:
-            self.db.close()
+        self._closed = True
+        with self._backup_lock:
+            with self.lock:
+                self.db.close()
 
     # ---- writing
     def add(self, src, kind="", key="", label="", score=0, rssi=0, info=None, pos=None, t=None):
@@ -156,8 +159,11 @@ class EventLog:
 
     def auto_tick(self, t):
         self.auto_call(self.capture.tick, t)
-        if self.storage_error is None and self.path != ':memory:' and time.monotonic() >= self._backup_due:
+        if not self._closed and self.storage_error is None and self.path != ':memory:' and time.monotonic() >= self._backup_due:
             if self._backup_lock.acquire(blocking=False):
+                if self._closed:
+                    self._backup_lock.release()
+                    return
                 self._backup_due = time.monotonic() + 21600
                 threading.Thread(target=self._backup_worker, daemon=True).start()
 
