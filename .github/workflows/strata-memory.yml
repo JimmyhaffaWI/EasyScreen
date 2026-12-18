@@ -24,6 +24,37 @@ jobs:
         run: |
           export SIM_TFT_DIR="$RUNNER_TEMP/TFT_eSPI"
           bash test/cyd_classic_sim/build.sh strata "$RUNNER_TEMP/strata-preview"
+      - name: Verify packed logo pixels and benchmark rendering
+        run: |
+          cat > "$RUNNER_TEMP/logo-check.cpp" <<'CPP'
+          #include "src/boards/strata_logo.h"
+          #include <cassert>
+          #include <chrono>
+          #include <cstdio>
+          int main() {
+            using namespace strata;
+            const uint16_t* originals[] = {LOGO1_DATA, LOGO2_DATA};
+            int styles[] = {CUSTOM_1, CUSTOM_2};
+            volatile unsigned checksum = 0;
+            for (int i=0;i<2;++i) {
+              auto l=image(2,styles[i]);
+              assert(l.packed && l.offsets);
+              Logo raw(originals[i],l.w,l.h);
+              for(int h: {l.h, 32, 65}) for(int w: {l.w, 48, 120})
+                for(int y=0;y<h;++y) for(int x=0;x<w;++x)
+                  assert(pixel(l,x,y,w,h)==pixel(raw,x,y,w,h));
+              for(auto candidate: {raw,l}) {
+                auto start=std::chrono::steady_clock::now();
+                for(int n=0;n<200;++n) for(int y=0;y<l.h;++y) for(int x=0;x<l.w;++x)
+                  checksum+=pixel(candidate,x,y,l.w,l.h);
+                printf("Logo %d %s: %lld us\n",i+1,candidate.packed?"packed":"raw",(long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count());
+              }
+            }
+            printf("Pixel equivalence passed; checksum %u\n",checksum);
+          }
+          CPP
+          g++ -std=c++11 -O2 -include initializer_list -DCYD_STRATA=1 -I. "$RUNNER_TEMP/logo-check.cpp" -lz -o "$RUNNER_TEMP/logo-check"
+          "$RUNNER_TEMP/logo-check"
   firmware-profile:
     runs-on: ubuntu-latest
     timeout-minutes: 30
