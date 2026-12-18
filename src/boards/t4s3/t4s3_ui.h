@@ -423,7 +423,13 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
   lv_obj_set_style_bg_color(t.btn, C(dim(accent, 45)), LV_STATE_PRESSED);
   lv_obj_set_style_border_color(t.btn, C(dim(accent, 70)), 0);
   lv_obj_set_style_border_width(t.btn, border, 0);
+#if THEME_STRATA
+  // Strata secondary screens use flat, square controls rather than legacy rounded tiles.
+  lv_obj_set_style_bg_color(t.btn, C(strata::bg), 0);
+  lv_obj_set_style_radius(t.btn, 0, 0);
+#else
   lv_obj_set_style_radius(t.btn, THEME_NEXUS ? 8 : 16, 0);
+#endif
   lv_obj_set_style_shadow_width(t.btn, 0, 0);
   lv_obj_set_style_pad_all(t.btn, pad, 0);
   lv_obj_set_style_pad_row(t.btn, TILE_GAP, 0);
