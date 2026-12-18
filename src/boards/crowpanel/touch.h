@@ -37,9 +37,11 @@ inline uint8_t reg8(uint16_t reg) {
   Wire.beginTransmission(kAddr); Wire.write((uint8_t)(reg >> 8)); Wire.write((uint8_t)reg); Wire.endTransmission(false);
   Wire.requestFrom((int)kAddr, 1); return Wire.available() ? Wire.read() : 0;
 }
-inline void readRegs(uint16_t reg, uint8_t* buf, int n) {
-  Wire.beginTransmission(kAddr); Wire.write((uint8_t)(reg >> 8)); Wire.write((uint8_t)reg); Wire.endTransmission(false);
-  Wire.requestFrom((int)kAddr, n); for (int i = 0; i < n && Wire.available(); i++) buf[i] = Wire.read();
+inline bool readRegs(uint16_t reg, uint8_t* buf, int n) {
+  Wire.beginTransmission(kAddr); Wire.write((uint8_t)(reg >> 8)); Wire.write((uint8_t)reg); if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)kAddr, n) != n) return false;
+  for (int i = 0; i < n; i++) buf[i] = Wire.read();
+  return true;
 }
 inline void writeReg(uint16_t reg, uint8_t v) {
   Wire.beginTransmission(kAddr); Wire.write((uint8_t)(reg >> 8)); Wire.write((uint8_t)reg); Wire.write(v); Wire.endTransmission();
@@ -68,8 +70,9 @@ inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
   if (!(st & 0x80)) return false;            // no new frame
   int n = st & 0x0F;
   if (n < 1) { writeReg(0x814E, 0); return false; }
-  uint8_t p[8]; readRegs(0x8150, p, 8);
+  uint8_t p[8] = {}; const bool valid = readRegs(0x8150, p, 8);
   writeReg(0x814E, 0);                       // clear the ready flag so the next frame is fresh
+  if (!valid || n > 5) return false;
   int tx = p[1] | (p[2] << 8);               // native portrait coords
   int ty = p[3] | (p[4] << 8);
   if (rawx) *rawx = tx;
@@ -92,8 +95,13 @@ inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
   ly = (BOARD_PANEL_H - 1) - ly;
 #endif
   // The UI canvas is the top-left BOARD_SCREEN_W x BOARD_SCREEN_H of the panel for now; clamp into it.
-  sx = (int)constrain((long)lx, 0L, (long)BOARD_SCREEN_W - 1);
-  sy = (int)constrain((long)ly, 0L, (long)BOARD_SCREEN_H - 1);
+  if (lx < 0 || ly < 0 || lx >= BOARD_SCREEN_W || ly >= BOARD_SCREEN_H) {
+    Serial.printf("[touch] rejected raw=%d,%d mapped=%d,%d\n", tx, ty, lx, ly);
+    return false;
+  }
+  sx = lx; sy = ly;
+  static uint32_t lastLog = 0;
+  if (millis() - lastLog >= 200) { lastLog = millis(); Serial.printf("[touch] raw=%d,%d mapped=%d,%d\n", tx, ty, sx, sy); }
   return true;
 }
 
