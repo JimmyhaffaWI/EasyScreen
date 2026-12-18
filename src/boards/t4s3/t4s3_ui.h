@@ -107,6 +107,7 @@ static lv_color_t C(uint32_t rgb) { return lv_color_hex(rgb); }
 static uint32_t dim(uint32_t c, int pct) {
   return (((c >> 16 & 255) * pct / 100) << 16) | (((c >> 8 & 255) * pct / 100) << 8) | ((c & 255) * pct / 100);
 }
+#include "../uniden_style.h"
 static const uint32_t COL_GREY = 0x8C8C8C, COL_UNLIT = 0x262626, COL_TILE =
 #if THEME_NEXUS
   nexus::style::tileColor, COL_TEXT = nexus::style::textColor;
@@ -471,7 +472,7 @@ static Tile tile(lv_obj_t* p, int x, int y, int w, int h, const char* title, uin
 #elif THEME_CLASSIC
   lv_obj_set_style_radius(t.btn, classicStyle::nativeMenuRadius, 0);
 #else
-  lv_obj_set_style_radius(t.btn, 16, 0);
+  lv_obj_set_style_radius(t.btn, unidenStyle::nativeMenuRadius, 0);
 #endif
 #endif
   lv_obj_set_style_shadow_width(t.btn, 0, 0);
@@ -733,11 +734,11 @@ static void buildIdle(lv_obj_t* scr, const r8::DetSettings& d) {
   const int barBottom = 6 + MENUBTN_H;
 
   // left box (square-ish), frame in the detector's colour
-  int bw = 250, bh = 236, bx = 22, by = barBottom + (H - barBottom - bh) / 2;
-  if (por) { bw = 320; bh = 260; bx = (W - bw) / 2; by = barBottom + 18; }
-  I.boxO = box(scr, bx, by, bw, bh, 0x000000, 26);
+  int bw = unidenStyle::nativeInfoW, bh = unidenStyle::nativeInfoH, bx = unidenStyle::nativeInfoX, by = barBottom + (H - barBottom - bh) / 2;
+  if (por) { bw = unidenStyle::portraitInfoW; bh = unidenStyle::portraitInfoH; bx = (W - bw) / 2; by = barBottom + unidenStyle::portraitInfoTop; }
+  I.boxO = box(scr, bx, by, bw, bh, 0x000000, unidenStyle::nativeInfoRadius);
   lv_obj_set_style_border_color(I.boxO, C(acc), 0);
-  lv_obj_set_style_border_width(I.boxO, 6, 0);
+  lv_obj_set_style_border_width(I.boxO, unidenStyle::nativeInfoStroke, 0);
   const int ix = bx + 16, iw = bw - 32;                       // inside the frame
   const bool hasTop = d.leftDisplay == r8::LD_SPEED_COMPASS && !gV1Active;
   I.top = slot(scr, ix, by + 10, iw, 40, acc);
@@ -918,7 +919,6 @@ struct AlertUi {
   Seg7 bogey; int bogeyW = 0, bogeyH = 0, bandY = 0;
 } A;
 
-#include "../uniden_style.h"
 static void drawArrow(char dir, uint32_t col) {
   if (!A.canvas || (dir == A.lastArrow && col == A.lastArrowCol)) return;
   A.lastArrow = dir; A.lastArrowCol = col;
