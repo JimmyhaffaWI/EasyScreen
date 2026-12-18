@@ -7,6 +7,12 @@ on:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Firmware validation scope
+        type: choice
+        options: [all, cyd-crowpanel, t4s3]
+        default: all
 
 permissions:
   contents: read
@@ -31,7 +37,13 @@ jobs:
           HEAD: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-        run: python3 tools/select_ci.py
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch && "$SCOPE" != all && -n "$SCOPE" ]]; then
+            python3 -c 'import os,sys,json; sys.path.insert(0,"tools"); from select_ci import ALL; p={"cyd-crowpanel":("cyd","crowpanel"),"t4s3":("t4s3",)}[os.environ["SCOPE"]]; print("matrix="+json.dumps([e for e in ALL if e.startswith(p)])); print("build=true")' >> "$GITHUB_OUTPUT"
+          else
+            python3 tools/select_ci.py
+          fi
 
   host-tests:
     name: Host tests
