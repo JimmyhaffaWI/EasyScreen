@@ -2211,6 +2211,9 @@ template <class F> static bool composeStrips(F draw) {
     Serial.printf("[frame] no memory for %dx%d (free heap %u, largest block %u)\n", W, H, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     return false;
   }
+#if CROWPANEL_STRATA
+  const uint32_t composeStart = micros();
+#endif
   gInStrip = true; tftP = &gStrip;
   gStrip.fillSprite(C_BG);
   resetKeys(); hitClear();
@@ -2220,6 +2223,7 @@ template <class F> static bool composeStrips(F draw) {
 #if CROWPANEL_STRATA
   // Validate nonblank rendering without counting every sampled pixel.
   const uint32_t drawUs = micros();
+  const uint32_t composeUs = drawUs - composeStart;
   for (int y = 0; y < H && !ink; y += 3)
     for (int x = 0; x < W; x += 3)
       if (gStrip.readPixel(x, y) != C_BG) { ink = 1; break; }
@@ -2234,7 +2238,7 @@ template <class F> static bool composeStrips(F draw) {
 #endif
   if (ok) gStrip.pushSprite(0, 0); else { gStripBad = true; Serial.println("[frame] blank: off-screen drawing is off for this session"); }
 #if CROWPANEL_STRATA
-  Serial.printf("[frame] validation=%lu us transfer=%lu us total=%lu ms\n", (unsigned long)scanUs, (unsigned long)(micros()-transferStart), (unsigned long)(millis()-t0));
+  Serial.printf("[frame] compose=%lu us validation=%lu us transfer=%lu us pixels=%lu total=%lu ms\n", (unsigned long)composeUs, (unsigned long)scanUs, (unsigned long)(micros()-transferStart), ok ? (unsigned long)W*H : 0ul, (unsigned long)(millis()-t0));
 #endif
 #if CROWPANEL_STRATA
   if (!ok) gStrip.deleteSprite();
