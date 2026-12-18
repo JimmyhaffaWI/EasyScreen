@@ -138,6 +138,23 @@ int main() {
   spotLine("H|r|combo|P|80|80|-60|Likely police vehicle|router+Ka/laser|Router + Ka");
   setTel("12.1&0&NE,62,193,C&0&12&D&D"); setAlerts("1,00,KA,6,33,34.7000,F,1&0&0&0"); settle(8); dump("pi-under-radar");
   g.alerts = r8::AlertSnapshot(); spotLine("G|r|combo"); spotLine("G|w|00:30:44:12:34:56"); spotLine("G|r|sdr-b14"); settle();
+#if CYD_STRATA
+  if (getenv("SIM_MEMORY_STRESS")) {
+    for (int cycle = 0; cycle < 1000; ++cycle) {
+      g.alerts = r8::AlertSnapshot();
+      setTel("12.1&0&NE,62,193,C&0&12&D&D");
+      ui::page = ui::PG_MAIN;
+      ui::gStrataPanel = cycle % strata::PANEL_COUNT;
+      ui::resetKeys(); settle();
+      setAlerts("1,00,KA,6,33,34.7000,F,1&0&0&0"); settle();
+      g.alerts = r8::AlertSnapshot();
+      ui::page = ui::PG_STVEH; ui::resetKeys(); settle();
+      ui::page = ui::PG_STCLOCK; ui::resetKeys(); settle();
+    }
+    printf("Strata memory stress: 1000 cycles completed\n");
+    return 0;
+  }
+#endif
   if (!getenv("SIM_ALL")) return 0;
   g.alerts = r8::AlertSnapshot(); settle(); setDet(r8::LD_SPEED); settle(); dump("01_idle_speed");
   setAlerts("1,00,K,5,33,24.1500,F,1&0&0&0"); settle(); dump("10_alert_k");
