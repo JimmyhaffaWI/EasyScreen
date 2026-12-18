@@ -1147,7 +1147,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   {
     StrataTft g;
     if(chg(14,gPv.link?"strata menu pi":"strata menu")){tft.fillScreen(K_BLACK);hitClear();
-      for(int r=0;r<6;r++)hitAdd(0,33+r*34,320,34,A_ITEM,
+      for(int r=0;r<6;r++)hitAdd(0,strata::style::menuY(r),strata::style::menuWidth,strata::style::menuHeight,A_ITEM,
         stMenuPage==0?(r==0?I_INFO:r==1?21:r==2?22:r==3?I_COLORS:r==4?I_BRIGHT:20):
         stMenuPage==1?(r==0?I_LINK:r==1?I_PAIR:r==2?I_FORGET:r==3?I_DET:r==4?I_DIAG:20):
         (r==0?I_LAYOUT:r==1?I_BTNS:r==2?23:r==3?I_UPDATE:r==4?(BOARD_TOUCH_CAL?I_CALIB:24):gPv.link?25:24));
@@ -1423,7 +1423,7 @@ static void colorsScreen(const r8::DetSettings& d) {
     StrataTft g;
     const char* titles[]={"Accent color","Radar colors","Back"};
     const char* vals[]={strata::colorNames[gStAccent],gStBandMatch?(gColSrc?"Saved band":"Detector"):"Accent",""};
-    for(int i=0;i<3;i++){strata::menuRow(g,i,titles[i],vals[i],accentRGB(d));hitAdd(0,33+i*34,320,34,i==2?A_BACK:A_OPT,i);}
+    for(int i=0;i<3;i++){strata::menuRow(g,i,titles[i],vals[i],accentRGB(d));hitAdd(0,strata::style::menuY(i),strata::style::menuWidth,strata::style::menuHeight,i==2?A_BACK:A_OPT,i);}
     return;
   }
 #endif
