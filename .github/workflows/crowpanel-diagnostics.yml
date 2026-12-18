@@ -21,14 +21,14 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install platformio
-      - run: pio run -e crowpanel_strata
+      - run: pio run -e crowpanel_diagnostics
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: crowpanel-strata-test
+          name: crowpanel-touch-diagnostic
           path: |
-            .pio/build/crowpanel_strata/firmware.bin
-            .pio/build/crowpanel_strata/firmware.elf
-            .pio/build/crowpanel_strata/bootloader.bin
-            .pio/build/crowpanel_strata/partitions.bin
+            .pio/build/crowpanel_diagnostics/firmware.bin
+            .pio/build/crowpanel_diagnostics/firmware.elf
+            .pio/build/crowpanel_diagnostics/bootloader.bin
+            .pio/build/crowpanel_diagnostics/partitions.bin
           include-hidden-files: true
           if-no-files-found: error
