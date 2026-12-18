@@ -15,7 +15,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y g++ zlib1g-dev
-          git clone --depth 1 --branch v2.5.43 https://github.com/Bodmer/TFT_eSPI.git "$RUNNER_TEMP/TFT_eSPI"
+          python3 -m venv "$RUNNER_TEMP/pio"
+          "$RUNNER_TEMP/pio/bin/pip" install platformio
+          "$RUNNER_TEMP/pio/bin/pio" pkg install --storage-dir "$RUNNER_TEMP" --library "bodmer/TFT_eSPI@2.5.43"
       - name: Run Strata stress under sanitizers
         env:
           SIM_MEMORY_STRESS: "1"
