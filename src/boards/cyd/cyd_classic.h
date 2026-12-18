@@ -17,7 +17,7 @@
 
 struct CFo { uint8_t font, size; };                                   // a TFT_eSPI built-in font and its size multiplier
 static const CFo CF6 = {6, 1}, CF4x2 = {4, 2}, CF4 = {4, 1}, CF2 = {2, 1}, CF1 = {1, 1};
-static const uint16_t CC_AMBER = RGB(255, 190, 0), CC_DIMFREQ = RGB(150, 110, 0), CC_LOCKTXT = RGB(154, 154, 154);
+static const uint16_t CC_AMBER = u565(classicStyle::cydAmber), CC_DIMFREQ = u565(classicStyle::cydDimAmber), CC_LOCKTXT = u565(classicStyle::cydLock);
 
 static int ccW(const char* s, const CFo& f) { tft.setTextFont(f.font); tft.setTextSize(f.size); return tft.textWidth(s); }
 static void ccPut(const char* s, int x, int y, uint8_t datum, uint16_t col, const CFo& f) {
@@ -395,7 +395,7 @@ static void classicAlert(const View& v, const Snap& s) {
     for (int i = 0; i < 8; i++) {
       const uint16_t c = i >= a.strength ? K_UNLIT : lockedOut ? RGB(85, 85, 85) : muted ? dim565(u565(segRGB(i)), 45) : u565(segRGB(i));
       if (!fresh && c == last[i]) continue;
-      ccPara(162 + i * 18, 162, 16, 24, 6, c); last[i] = c;
+      ccPara(classicStyle::meterX + i * classicStyle::meterPitch, classicStyle::meterY, classicStyle::meterW, classicStyle::meterH, classicStyle::meterSkew, c); last[i] = c;
     }
   }
 
