@@ -146,12 +146,12 @@ template<class D> void header(D& g,const Data& d,unsigned acc,bool split=false) 
 }
 // Six readable full-width menu rows; the second and third pages preserve the existing utilities.
 template<class D> void menuRow(D& g,int i,const char* title,const char* value,unsigned acc){
-  const int y=33+i*34;
-  g.rect(0,y,320,34,bg);
-  g.rowText(12,y+1,186,31,title,white,1);
-  g.text(198,y+1,91,31,value,acc,0);
-  g.triangle(298,y+10,305,y+17,298,y+24,white);
-  g.rect(5,y+33,310,1,grey);
+  const int y=style::menuY(i);
+  g.rect(0,y,style::menuWidth,style::menuHeight,bg);
+  g.rowText(style::menuTitleX,y+style::menuTextY,style::menuTitleW,style::menuTextH,title,white,1);
+  g.text(style::menuValueX,y+style::menuTextY,style::menuValueW,style::menuTextH,value,acc,0);
+  g.triangle(style::menuArrowX,y+style::menuArrowTop,style::menuArrowTipX,y+style::menuArrowMid,style::menuArrowX,y+style::menuArrowBottom,white);
+  g.rect(style::menuDividerX,y+style::menuHeight-1,style::menuDividerW,1,grey);
 }
 // Full-width alert layout from the approved mockup. Each region has its own dirty key.
 struct Warning {
