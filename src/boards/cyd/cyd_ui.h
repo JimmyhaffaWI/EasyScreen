@@ -1652,9 +1652,18 @@ static void findDetScreen(const View& v, const r8::DetSettings& d) {
   textBox(6, 30, 308, 22, st, K_WHITE, L_TINY, 3, ML_DATUM);
   for (int k = 0; k < m; k++) {
     const int y = 56 + k * 33;
+#if CYD_STRATA
+    // Strata list treatment: flat black rows, selected accent rail and divider.
+    tft.fillRect(4,y,312,30,K_BLACK);
+    if(cur[k])tft.fillRect(4,y,3,30,acc);
+    textBox(12,y+1,126,28,rowT[k],K_WHITE,L_MID,3,ML_DATUM,K_BLACK);
+    textBox(142,y+1,166,28,rowV[k],cur[k]?acc:K_GREY,L_SM,3,MR_DATUM,K_BLACK);
+    tft.fillRect(9,y+29,302,1,u565(strata::grey));
+#else
     tile(4, y, 312, 30, acc, cur[k], 2);
     drawT(rowT[k], 12, y + 15, ML_DATUM, K_WHITE, FB9);
     drawT(rowV[k], 308, y + 15, MR_DATUM, cur[k] ? acc : K_GREY, F2);
+#endif
     hitAdd(4, y, 312, 30, A_PICK, 100 + k);
   }
   drawTile(4, 192, 154, 42, "BACK", "", acc); hitAdd(4, 192, 154, 42, A_BACK);
