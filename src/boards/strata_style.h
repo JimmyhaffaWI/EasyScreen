@@ -54,3 +54,8 @@ static constexpr int menuTextY=1, menuTextH=31;
 static constexpr int menuArrowX=298, menuArrowTipX=305, menuArrowTop=10, menuArrowMid=17, menuArrowBottom=24;
 static constexpr int menuDividerX=5, menuDividerW=310;
 }
+
+namespace style {
+static constexpr unsigned white=0xFFFFFF, grey=0x777F86, lime=0xB3FF18, bg=0x000000;
+static constexpr unsigned accentPalette[]={lime,0x2A7FFF,0xFFB000,0x2FD35A,0xFF5FB4,0xA8A8A8,0xFF2A1E,0xFFFFFF,0xA35BFF,0x00D2E6};
+}
