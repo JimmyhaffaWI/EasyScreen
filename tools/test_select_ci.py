@@ -25,6 +25,17 @@ class SelectionTests(unittest.TestCase):
         for path in ("platformio.ini", "src/core/main.cpp", "tools/release_images.py"):
             self.assertEqual(select(["pi/install.sh", path]), ALL)
 
+    def test_strata_cosmetic_only(self):
+        self.assertEqual(select(["src/boards/strata_style.h"]),
+                         ["t4s3_strata", "t4s3_strata_demo", "cyd_strata", "cyd_strata_demo",
+                          "crowpanel_strata", "crowpanel_strata_demo"])
+
+    def test_strata_with_shared_change(self):
+        self.assertEqual(select(["src/boards/strata_style.h", "src/core/main.cpp"]), ALL)
+
+    def test_strata_unknown_header(self):
+        self.assertEqual(select(["src/boards/strata_new.h"]), ALL)
+
     def test_mixed_families(self):
         self.assertEqual(select(["src/spotter/main.cpp", "src/boards/crowpanel/board.h"]),
                          [e for e in ALL if e == "spotter_esp32" or e.startswith("crowpanel")])
