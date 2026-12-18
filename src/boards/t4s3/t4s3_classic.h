@@ -15,7 +15,7 @@
 #include "../classic_style.h"
 // (no namespace here: the including file is already inside namespace ui)
 
-static const uint32_t CL_AMBER = 0xFFB000, CL_DIMAMBER = 0x8C6A00, CL_GREEN_DIM = 0x146E28, CL_RED = 0xFF1E14, CL_LOCK = 0x6E6E6E;
+static const uint32_t CL_AMBER = classicStyle::nativeAmber, CL_DIMAMBER = classicStyle::nativeDimAmber, CL_GREEN_DIM = classicStyle::nativeGreenDim, CL_RED = classicStyle::nativeRed, CL_LOCK = classicStyle::nativeLock;
 
 // ------------------------------------------------------------------ geometry
 struct ClGeo {
@@ -136,7 +136,7 @@ static void clBar(lv_obj_t* canvas, int w, int h, int strength, bool locked, boo
   if (key == clBarKey) return;
   clBarKey = key;
   lv_canvas_fill_bg(canvas, lv_color_black(), LV_OPA_COVER);
-  const int skew = h * 24 / 100 + 1, gap = 4, sw = (w - skew - 7 * gap) / 8;
+  const int skew = h * classicStyle::nativeSkewPct / 100 + 1, gap = classicStyle::nativeGap, sw = (w - skew - (classicStyle::segments - 1) * gap) / classicStyle::segments;
   lv_draw_rect_dsc_t r;
   lv_draw_rect_dsc_init(&r);
   r.bg_opa = LV_OPA_COVER;
