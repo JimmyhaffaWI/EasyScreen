@@ -45,7 +45,8 @@ static void rlArrows(char dir, bool show, uint16_t on) {
 }
 
 // ------------------------------------------------------------------ status row
-static const int RL_MBX = 276, RL_MBY = 1, RL_MBW = 42, RL_MBH = 27;   // menu button
+#include "../redline_style.h"
+using namespace redlineStyle;
 static void rlStatusRow(const View& v, uint16_t acc) {
   const bool shot = ::gShot;
   const bool pair = pairingActive() && !shot, ph = gPhone > 0 || shot;
@@ -79,12 +80,7 @@ static void rlStatusRow(const View& v, uint16_t acc) {
 }
 
 // ------------------------------------------------------------------ the panel
-static const int RL_PX = 20, RL_PY = 58, RL_PW = 280, RL_PH = 98;   // the area the panel clears (no frame drawn)
-static const int RL_BY = 66, RL_BH = 80;                  // box tops / heights: the two boxes are 80 x 80 squares
-static const int RL_SX = 22, RL_SW = 80;                  // speed box
-static const int RL_NX = 106, RL_NW = 80;                 // frequency box
-static const int RL_BCX = 210, RL_BCY = 106, RL_BR = 20;  // band badge
-static const int RL_GX = 234, RL_GW = 6, RL_GG = 2;       // signal meter: 8 bars, 6 px wide, 2 px apart, rising left to right
+
 static void rlPanel() {
   if (!chg(10, "panel")) return;
   tft.fillRect(RL_PX, RL_PY, RL_PW, RL_PH, K_BLACK);
