@@ -10,7 +10,10 @@ def select(paths):
     for path in paths:
         if path.startswith(("pi/", "test/pi/", "docs/")) or path in ("README.md", "LICENSE", "tools/test_select_ci.py", "tools/firmware_fingerprint.py"):
             continue
-        if path.startswith(("src/spotter/", "test/spotter/")):
+        # Exact allowlist: cosmetic header included only under Strata theme guards.
+        if path == "src/boards/strata_style.h":
+            selected.update(e for e in ALL if e.startswith(("t4s3_strata", "cyd_strata", "crowpanel_strata")))
+        elif path.startswith(("src/spotter/", "test/spotter/")):
             selected.add("spotter_esp32")
         elif path.startswith("src/boards/t4s3/"):
             selected.update(e for e in ALL if e.startswith("t4s3"))
