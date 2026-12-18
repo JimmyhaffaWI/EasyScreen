@@ -391,9 +391,15 @@ static void frameBox(int x, int y, int w, int h, int r, int t, uint16_t col) {
 }
 // a rounded tile: dark body, coloured frame, optional pressed/selected fill
 static void tile(int x, int y, int w, int h, uint16_t frame, bool selected = false, int t = 2) {
+#if CYD_STRATA
+  tft.fillRect(x,y,w,h,selected?dim565(frame,35):K_BLACK);
+  const int border=selected?t+1:t;
+  for(int i=0;i<border && w>2*i && h>2*i;i++)tft.drawRect(x+i,y+i,w-2*i,h-2*i,frame);
+#else
   const int radius = CYD_NEXUS ? 5 : 8;
   tft.fillRoundRect(x, y, w, h, radius, selected ? dim565(frame, 35) : K_TILE);
   frameBox(x, y, w, h, radius, selected ? t + 1 : t, frame);
+#endif
 }
 static void phoneIcon(int x, int cy, uint16_t col) {
   tft.drawRoundRect(x, cy - 8, 9, 16, 2, col); tft.drawRoundRect(x + 1, cy - 7, 7, 14, 2, col);
@@ -1043,7 +1049,7 @@ static void drawTile(int x, int y, int w, int h, const char* title, const char* 
     w=crowstrata::x(x+w)-crowstrata::x(x);h=crowstrata::y(y+h)-crowstrata::y(y);x=crowstrata::x(x);y=crowstrata::y(y);
     const bool two=value&&value[0];const uint16_t frame=enabled?acc:RGB(60,60,60);
     tile(x,y,w,h,frame,sel);
-    const uint16_t bg=sel?dim565(frame,35):K_TILE;
+    const uint16_t bg=sel?dim565(frame,35):K_BLACK;
     textBox(x+8,y+4,w-16,two?h/2-4:h-8,title,enabled?K_WHITE:K_GREY,L_MID,3,MC_DATUM,bg);
     if(two)textBox(x+8,y+h/2,w-16,h/2-4,value,enabled?(valCol?valCol:acc):K_GREY,L_SM,3,MC_DATUM,bg);
     return;
