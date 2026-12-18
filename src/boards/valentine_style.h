@@ -17,3 +17,8 @@ namespace valentineStyle {
 static constexpr int arrows[4][6]={{272,16,308,62,236,62},{236,98,256,84,256,112},{308,98,288,84,288,112},{236,134,308,134,272,180}};
 static constexpr int sideX=256, sideY=94, sideW=32, sideH=8;
 }
+
+namespace valentineStyle {
+static constexpr int cydMenuRadius=4, nativeMenuRadius=8;
+static constexpr unsigned menuTile=0x101018;
+}
