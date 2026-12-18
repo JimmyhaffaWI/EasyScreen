@@ -2019,6 +2019,62 @@ class RadarLearning(unittest.TestCase):
             self.assertEqual(env.defines,expected)
 
 
+class RecoveryRegression(unittest.TestCase):
+    def test_usb_uuid_reconnect(self):
+        from easyscreen_pi.storage import Storage
+        with tempfile.TemporaryDirectory() as d:
+            mp = os.path.join(d, "usb")
+            os.mkdir(mp)
+            devices = ["/dev/sda1"]
+            ids = {"/dev/sda1": "original", "/dev/sdb1": "other", "/dev/sdc1": "original"}
+            mounts = {"/dev/sda1": mp}
+            def run(cmd):
+                if cmd[0] == "umount":
+                    mounts.clear()
+                else:
+                    mounts[cmd[-2]] = cmd[-1]
+                return types.SimpleNamespace(returncode=0, stderr="")
+            storage = Storage(run=run, partitions=lambda: devices, mounted=mounts.get,
+                              mount_dir=mp, fallback=os.path.join(d, "ram"), identity=ids.get)
+            root = storage.find()
+            self.assertTrue(storage.usb())
+            devices[:] = ["/dev/sdb1"]
+            self.assertFalse(storage.usb())
+            self.assertEqual(storage.find(), storage.fallback)
+            self.assertFalse(storage.usb())
+            devices.append("/dev/sdc1")
+            self.assertEqual(storage.find(), root)
+            self.assertTrue(storage.usb())
+            self.assertEqual(storage.dev, "/dev/sdc1")
+
+    def test_power_flags(self):
+        from easyscreen_pi.health import power_status
+        for flags in (0, 0x50005, 0x50000):
+            self.assertEqual(power_status(lambda *a, **k: types.SimpleNamespace(
+                returncode=0, stdout="throttled=0x%x" % flags)), flags)
+        self.assertIsNone(power_status(lambda *a, **k: types.SimpleNamespace(
+            returncode=0, stdout="invalid")))
+
+    def test_sdr_supervisor_retry(self):
+        from easyscreen_pi.radio import SdrManager
+        manager = SdrManager(types.SimpleNamespace(sdr_enabled="on"), lambda *a: None)
+        dead = types.SimpleNamespace(done=lambda: True, cancelled=lambda: False, exception=lambda: None)
+        live = types.SimpleNamespace(done=lambda: False)
+        manager.tasks["test"] = (dead, (), {})
+        starts = []
+        def start(*args):
+            starts.append(args)
+            return live
+        manager._start = start
+        manager.recover()
+        manager.recover()
+        self.assertEqual(len(starts), 1)
+        self.assertIs(manager.tasks["test"][0], live)
+        manager.tasks["test"] = (dead, (), {})
+        manager.recover()
+        self.assertEqual(len(starts), 1)
+
+
 class DatabaseIsolation(unittest.TestCase):
     def test_closed_database_suspends_live_writes(self):
         from easyscreen_pi.eventlog import EventLog
