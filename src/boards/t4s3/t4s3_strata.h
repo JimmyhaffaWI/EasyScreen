@@ -136,7 +136,7 @@ static void stMenuTap(intptr_t row){
 }
 static void stListBuild(lv_obj_t* scr,Action cb,int n){
   gxNewScreen(scr);StrataGfx g;
-  for(int i=0;i<n;i++)gxHit(0,g.y(33+i*34),gxW,g.y(34),cb,i,"settings row");
+  for(int i=0;i<n;i++)gxHit(0,g.y(strata::style::menuY(i)),gxW,g.y(strata::style::menuHeight),cb,i,"settings row");
   gxHit(g.x(272),0,g.x(48),g.y(32),cb,6,"Back");
 }
 static void stListRow(StrataGfx& g,int i,const char* title,const char* val,unsigned acc){
