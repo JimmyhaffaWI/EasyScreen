@@ -362,6 +362,41 @@ static void zonePickerTap(int x,int y){
  if(i!=gStrataZone){gStrataZone=i;prefs.putUChar("stzone",gStrataZone);}
  menuPage=1;menuDirty=true;live.invalidate();
 }
+static void drawStylePicker(){
+ auto& g=*renderer;
+ const bool brightness=menuPage==15;
+ const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
+ const int selected=brightness?gBright:gStrataLogo;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,brightness?"SELECT BRIGHTNESS":"SELECT LOGO STYLE",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ const int rows=(count+1)/2;
+ const int step=192/rows;
+ for(int i=0;i<count;i++){
+  char label[24];
+  if(brightness)snprintf(label,sizeof label,"%u%%",(unsigned)BR_PCT[i]);
+  else snprintf(label,sizeof label,"%s",strata::logoStyles[i]);
+  g.textBg(4+(i%2)*160,36+(i/2)*step,152,step-4,label,
+   i==selected?strata::contrast(a):strata::white,0,i==selected?a:0x26303A);
+ }
+ g.endFrame();
+}
+static void stylePickerTap(int x,int y){
+ const bool brightness=menuPage==15;
+ const int parent=brightness?1:0;
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=parent;menuDirty=true;return;}
+ const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
+ const int step=192/((count+1)/2);
+ if(y<36||y>=36+step*((count+1)/2)||x%160<4||x%160>=156||(y-36)%step>=step-4)return;
+ const int i=((y-36)/step)*2+x/160;
+ if(i>=count)return;
+ if(brightness){
+  if(i!=gBright){gBright=i;prefs.putUChar("bright",gBright);applyBrightness();}
+ }else if(i!=gStrataLogo){gStrataLogo=i;prefs.putUChar("stlogo",gStrataLogo);}
+ menuPage=parent;menuDirty=true;live.invalidate();
+}
 static void drawMenu(){
 #if !DEMO_MODE
  if(menuPage==6){
@@ -373,6 +408,7 @@ static void drawMenu(){
 #endif
  if(!menuDirty)return;
  menuDirty=false;
+ if(menuPage==15||menuPage==16){drawStylePicker();return;}
  if(menuPage==14){drawZonePicker();return;}
  if(menuPage==13){drawPanelPicker();return;}
  if(menuPage==12){drawAccentPicker();return;}
@@ -409,6 +445,7 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==15||menuPage==16){stylePickerTap(x,y);return;}
  if(menuPage==14){zonePickerTap(x,y);return;}
  if(menuPage==13){panelPickerTap(x,y);return;}
  if(menuPage==12){accentPickerTap(x,y);return;}
@@ -460,7 +497,7 @@ static void menuTap(int x,int y){
   switch(row){
    case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
    case 1:zonePage=gStrataZone/ZONE_PAGE_SIZE;menuPage=14;break;
-   case 2:gBright=(gBright+1)%BR_N;prefs.putUChar("bright",gBright);applyBrightness();break;
+   case 2:menuPage=15;break;
    case 3:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);break;
    case 4:menuPage=4;break;
   }
@@ -470,7 +507,7 @@ static void menuTap(int x,int y){
  case 0:menuPage=13;break;
  case 1:menuPage=12;break;
  case 2:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
- case 3:gStrataLogo=(gStrataLogo+1)%strata::LOGO_STYLE_COUNT;prefs.putUChar("stlogo",gStrataLogo);break;
+ case 3:menuPage=16;break;
  case 4:menuPage=1;break;
  }
  menuDirty=true;
