@@ -9,6 +9,7 @@ on:
       - 'src/core/**'
       - 'tests/crowpanel_touch_host.cpp'
       - 'tests/crowpanel_render_host.cpp'
+      - 'tests/crowpanel_dirty_host.cpp'
       - 'src/boards/strata*.h'
       - 'platformio.ini'
       - '.github/workflows/crowpanel-diagnostics.yml'
@@ -27,6 +28,8 @@ jobs:
         run: g++ -std=c++11 -Wall -Wextra -Werror tests/crowpanel_touch_host.cpp -o /tmp/crowpanel-touch && /tmp/crowpanel-touch
       - name: CrowPanel rendering benchmark
         run: g++ -std=c++17 -O2 -include algorithm tests/crowpanel_render_host.cpp -o /tmp/crowpanel-render && /tmp/crowpanel-render
+      - name: CrowPanel dirty region regressions
+        run: g++ -std=c++11 tests/crowpanel_dirty_host.cpp -o /tmp/crowpanel-dirty && /tmp/crowpanel-dirty
       - run: pip install platformio
       - run: pio run -e crowpanel_lgfx_diagnostics
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
