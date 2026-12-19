@@ -1,0 +1,89 @@
+#pragma once
+// Strata uses its existing 320x240 design grid mapped to the native
+// 480x320 panel. Use the same visible row table for drawing and tapping.
+namespace crowmenu {
+enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=17 };
+enum class Item {
+ None, OpenDisplay, OpenClock, OpenConnections, OpenSystem, AlertButtons,
+ Brightness, InfoPanel, Accent, OpenVehicle, PiIndicator,
+ VehicleMake, VehicleModel, LogoStyle, ClockFormat, TimeZone, SetClock,
+ RadarLink, SelectDetector, PairPhone, PairedPhones, WifiSetup,
+ SoftwareUpdate, Diagnostics
+};
+constexpr int rowLeft=8,rowWidth=304,rowTop=36,rowStep=40,rowHeight=36,capacity=5;
+constexpr int rowY(int i){return rowTop+i*rowStep;}
+inline int parent(int page){return page==Vehicle?Display:Root;}
+inline const char* title(int page){
+ switch(page){
+  case Display:return "DISPLAY";
+  case Vehicle:return "VEHICLE BRANDING";
+  case Clock:return "CLOCK";
+  case Connections:return "CONNECTIONS";
+  case System:return "SYSTEM";
+  default:return "SETTINGS";
+ }
+}
+struct Rows {
+ Item items[capacity];
+ int count;
+ void add(Item i){if(count<capacity)items[count++]=i;}
+ Item hit(int x,int y)const{
+  if(x<rowLeft||x>=rowLeft+rowWidth||y<rowTop)return Item::None;
+  const int i=(y-rowTop)/rowStep;
+  return i<count&&(y-rowTop)%rowStep<rowHeight?items[i]:Item::None;
+ }
+};
+inline Rows rows(int page,bool piConnected,bool demo){
+ Rows r{};
+ using I=Item;
+ switch(page){
+  case Root:
+   r.add(I::OpenDisplay);r.add(I::OpenClock);r.add(I::OpenConnections);
+   r.add(I::AlertButtons);r.add(I::OpenSystem);break;
+  case Display:
+   r.add(I::Brightness);r.add(I::InfoPanel);r.add(I::Accent);r.add(I::OpenVehicle);
+   if(piConnected)r.add(I::PiIndicator);
+   break;
+  case Vehicle:
+   r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;
+  case Clock:
+   r.add(I::ClockFormat);r.add(I::TimeZone);r.add(I::SetClock);break;
+  case Connections:
+   r.add(I::RadarLink);
+   if(!demo)r.add(I::SelectDetector);
+   r.add(I::PairPhone);r.add(I::PairedPhones);r.add(I::WifiSetup);break;
+  case System:
+   r.add(I::SoftwareUpdate);r.add(I::Diagnostics);break;
+ }
+ return r;
+}
+inline const char* label(Item i){
+ using I=Item;
+ switch(i){
+  case I::OpenDisplay:return "Display";
+  case I::OpenClock:return "Clock";
+  case I::OpenConnections:return "Connections";
+  case I::OpenSystem:return "System";
+  case I::AlertButtons:return "Alert buttons";
+  case I::Brightness:return "Brightness";
+  case I::InfoPanel:return "Information panel";
+  case I::Accent:return "Accent color";
+  case I::OpenVehicle:return "Vehicle branding";
+  case I::PiIndicator:return "Pi indicator";
+  case I::VehicleMake:return "Vehicle make";
+  case I::VehicleModel:return "Vehicle model";
+  case I::LogoStyle:return "Logo style";
+  case I::ClockFormat:return "Clock format";
+  case I::TimeZone:return "Time zone";
+  case I::SetClock:return "Set local clock";
+  case I::RadarLink:return "Radar link";
+  case I::SelectDetector:return "Select detector";
+  case I::PairPhone:return "Pair phone";
+  case I::PairedPhones:return "Paired phones";
+  case I::WifiSetup:return "Wi-Fi setup";
+  case I::SoftwareUpdate:return "Software update";
+  case I::Diagnostics:return "Diagnostics";
+  default:return "";
+ }
+}
+} // namespace crowmenu
