@@ -5,7 +5,7 @@ namespace crowmenu {
 enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=17 };
 enum class Item {
  None, OpenDisplay, OpenClock, OpenConnections, OpenSystem, AlertButtons,
- Brightness, InfoPanel, Accent, OpenVehicle, PiIndicator,
+ Brightness, Layout, InfoPanel, Accent, OpenVehicle, PiIndicator,
  VehicleMake, VehicleModel, LogoStyle, ClockFormat, TimeZone, SetClock, RtcStatus,
  RadarLink, SelectDetector, PairPhone, PairedPhones, WifiSetup,
  SoftwareUpdate, Diagnostics
@@ -42,7 +42,8 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false){
    r.add(I::AlertButtons);r.add(I::OpenSystem);break;
   case Display:
    r.add(I::Brightness);r.add(I::InfoPanel);r.add(I::Accent);
-   if(!classic){r.add(I::OpenVehicle);if(piConnected)r.add(I::PiIndicator);}
+   if(classic)r.add(I::Layout);
+   else {r.add(I::OpenVehicle);if(piConnected)r.add(I::PiIndicator);}
    break;
   case Vehicle:
    r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;
@@ -66,6 +67,7 @@ inline const char* label(Item i){
   case I::OpenSystem:return "System";
   case I::AlertButtons:return "Alert buttons";
   case I::Brightness:return "Brightness";
+  case I::Layout:return "Screen layout";
   case I::InfoPanel:return "Information panel";
   case I::Accent:return "Accent color";
   case I::OpenVehicle:return "Vehicle branding";

@@ -96,6 +96,12 @@ public:
   d.border_width=4;d.border_color=lv_color_hex(color);d.border_opa=LV_OPA_COVER;d.radius=16;
   lv_canvas_draw_rect(canvas_,x,y,w,h,&d);mark(x,y,w,h);
  }
+ void nativeCircle(int x,int y,int r,unsigned color){
+  lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
+  d.radius=LV_RADIUS_CIRCLE;d.bg_color=lv_color_hex(color);d.bg_opa=LV_OPA_COVER;
+  lv_canvas_draw_rect(canvas_,x-r,y-r,2*r+1,2*r+1,&d);
+  mark(x-r,y-r,2*r+1,2*r+1);
+ }
  void nativeTriangle(int x,int y,int a,int b,int c,int d,unsigned color){
   lv_point_t p[]={{(lv_coord_t)x,(lv_coord_t)y},{(lv_coord_t)a,(lv_coord_t)b},{(lv_coord_t)c,(lv_coord_t)d}};
   lv_draw_rect_dsc_t desc;lv_draw_rect_dsc_init(&desc);
