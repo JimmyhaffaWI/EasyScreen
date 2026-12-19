@@ -1,29 +1,54 @@
 name: CrowPanel diagnostics
 on:
   workflow_dispatch:
-  push:
-    branches: [crowpanel-native-usb]
-    paths: ['.github/workflows/crowpanel-diagnostics.yml']
 permissions:
   contents: read
 jobs:
   diagnostics:
-    if: github.ref == 'refs/heads/crowpanel-native-usb'
+    if: github.ref == 'refs/heads/crowpanel-diagnostics'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.11'
+      - name: CrowPanel host regressions
+        run: g++ -std=c++11 -Wall -Wextra -Werror tests/crowpanel_touch_host.cpp -o /tmp/crowpanel-touch && /tmp/crowpanel-touch
+      - name: CrowPanel rendering benchmark
+        run: g++ -std=c++17 -O2 -include algorithm tests/crowpanel_render_host.cpp -o /tmp/crowpanel-render && /tmp/crowpanel-render
+      - name: CrowPanel dirty region regressions
+        run: g++ -std=c++11 tests/crowpanel_dirty_host.cpp -o /tmp/crowpanel-dirty && /tmp/crowpanel-dirty
       - run: pip install platformio
-      - run: pio run -e crowpanel_strata -e crowpanel_strata_demo
+      - run: pio run -e crowpanel_lgfx_diagnostics
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: crowpanel-native-usb-test
+          name: crowpanel-lgfx-diagnostics
+          path: |
+            .pio/build/crowpanel_lgfx_diagnostics/firmware.bin
+            .pio/build/crowpanel_lgfx_diagnostics/bootloader.bin
+            .pio/build/crowpanel_lgfx_diagnostics/partitions.bin
+          include-hidden-files: true
+          if-no-files-found: error
+      - run: pio run -e crowpanel_strata
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: crowpanel-strata-test
           path: |
             .pio/build/crowpanel_strata/firmware.bin
             .pio/build/crowpanel_strata/firmware.elf
             .pio/build/crowpanel_strata/bootloader.bin
             .pio/build/crowpanel_strata/partitions.bin
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Build experimental live LVGL firmware
+        run: pio run -e crowpanel_strata_lvgl
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: crowpanel-strata-lvgl-experimental
+          path: |
+            .pio/build/crowpanel_strata_lvgl/firmware.bin
+            .pio/build/crowpanel_strata_lvgl/firmware.elf
+            .pio/build/crowpanel_strata_lvgl/bootloader.bin
+            .pio/build/crowpanel_strata_lvgl/partitions.bin
           include-hidden-files: true
           if-no-files-found: error
