@@ -48,6 +48,45 @@ static void begin(){
 }
 static bool menuOpen=false, menuDirty=true;
 static int menuPage=0;
+#if !DEMO_MODE
+static PickDet shownDet[4]={};
+static int shownCount=0;
+static uint32_t lastDetRefresh=0;
+static void drawDetectors(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ PickDet found[7];int n;
+ {Guard gd;n=gPickN;memcpy(found,gPick,sizeof gPick);}
+ shownCount=0;
+ for(int i=0;i<n&&i<7&&shownCount<4;i++)
+  if(found[i].addr[0]&&millis()-found[i].seen<45000)shownDet[shownCount++]=found[i];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,250,30,"SELECT DETECTOR",strata::white,1);
+ g.textBg(260,0,60,30,"BACK",strata::contrast(a),0,a);
+ const char* status=gPickState==1?"Connecting...":gPickState==2?"Connected":gPickState==3?"Pairing failed":shownCount?"Tap a detector":"Searching...";
+ g.text(0,32,320,24,status,a,0);
+ for(int i=0;i<shownCount;i++){
+  const int y=58+i*33;
+  g.rowText(8,y,155,30,shownDet[i].name,strata::white,0);
+  g.text(165,y,150,30,shownDet[i].addr,a,0);
+ }
+ g.textBg(8,196,304,40,"RESCAN",strata::contrast(a),0,a);
+ g.endFrame();
+}
+static void detectorTap(int x,int y){
+ if(y<32&&x>=260){menuPage=5;menuDirty=true;return;}
+ if(y>=196){gScanReq=true;menuDirty=true;return;}
+ if(y<58||y>=190||gPickState==1)return;
+ const int i=(y-58)/33;
+ if(i>=shownCount)return;
+ {Guard gd;
+  strlcpy(gPickAddr,shownDet[i].addr,sizeof gPickAddr);
+  strlcpy(gPickName,shownDet[i].name,sizeof gPickName);
+  gPickType=shownDet[i].type?shownDet[i].type:1;
+ }
+ gPickState=1;gPickGo=true;menuDirty=true;
+}
+#endif
 static char edit[24]="";
 static bool editError=false;
 static const char keyboard[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -/."; 
@@ -91,6 +130,14 @@ static void editorTap(int x,int y){
  editError=false;menuDirty=true;
 }
 static void drawMenu(){
+#if !DEMO_MODE
+ if(menuPage==6){
+  if(menuDirty||millis()-lastDetRefresh>=1000){
+   lastDetRefresh=millis();menuDirty=false;drawDetectors();
+  }
+  return;
+ }
+#endif
  if(!menuDirty)return;
  menuDirty=false;
  if(menuPage==2||menuPage==3){drawEditor();return;}
@@ -107,8 +154,8 @@ static void drawMenu(){
  const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],"<"};
  const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity",""};
  const char* values4[]={gStrataModel,">","<",">",""};
- const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Back to settings"};
- const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF","<"};
+ const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Select detector"};
+ const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF",">"};
  const char* const* labels=menuPage==5?labels5:menuPage==4?labels4:menuPage?labels1:labels0;
  const char* const* values=menuPage==5?values5:menuPage==4?values4:menuPage?values1:values0;
  for(int i=0;i<5;i++){
@@ -120,8 +167,11 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+#if !DEMO_MODE
+ if(menuPage==6){detectorTap(x,y);return;}
+#endif
  if(menuPage==2||menuPage==3){editorTap(x,y);return;}
- if(y<32&&x>=260){menuOpen=false;live.invalidate();return;}
+ if(y<32&&x>=260){if(menuPage==5){menuPage=4;menuDirty=true;}else{menuOpen=false;live.invalidate();}return;}
  if(y<36||y>=236)return;
  const int row=(y-36)/40;
  if(menuPage==5){
@@ -130,7 +180,11 @@ static void menuTap(int x,int y){
    case 1:pairingOpen(PAIR_MENU_MS,"menu");menuOpen=false;live.invalidate();break;
    case 2:if(dg::wifiOn)dg::wifiStop();else dg::wifiStart(prefs);break;
    case 3:gAlertBtns=!gAlertBtns;savePrefs();break;
-   case 4:menuPage=4;break;
+   case 4:
+#if !DEMO_MODE
+    menuPage=6;gScanReq=true;
+#endif
+    break;
   }
   menuDirty=true;return;
  }
