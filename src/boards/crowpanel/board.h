@@ -8,7 +8,9 @@
 // v1 bring-up: the shared CYD screens (cyd_ui.h) are drawn at 320x240 in the top-left of the 480x320 panel, to prove the
 // display, touch and BLE come up. A full 480x320 layout pass is the next step (needs the hardware in hand). UNTESTED.
 #pragma once
-#if defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
+#if defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL
+#define BOARD_NAME "crowpanel_strata_lvgl"
+#elif defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
 #define BOARD_NAME "crowpanel_strata"
 #elif defined(CYD_HORIZON) && CYD_HORIZON
 #define BOARD_NAME "crowpanel_horizon"          // the Horizon look: its own Wi-Fi update folder (crowpanel_horizon/dist/)
