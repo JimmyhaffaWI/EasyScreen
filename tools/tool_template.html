@@ -378,10 +378,10 @@ async function connect() {
     await openConsole(); setConn(true, "Connected. Waiting for the display to answer…");
     verOk = false; lists = {B:[],L:[],C:[],A:[],I:[]};
     for (let t = 0; t < 12 && !verOk && writer; t++) { await cmd("ver").catch(() => {}); await new Promise(r => setTimeout(r, 700)); }
-    if (!verOk) { $("connMsg").textContent = "Connected to the port, but the display did not answer. It may be running older firmware: flash the new build in step 3."; return; }
+    if (!verOk) { $("connMsg").textContent = "Serial port open, but no firmware response. The display may use a different serial interface. If it is running normally, no reflash is needed. Click Disconnect when finished."; return; }
     $("connMsg").textContent = "Display found.";
     await cmd("list"); await new Promise(r => setTimeout(r, 400)); await cmd("get");
-  } catch (e) { setConn(false, "Could not open the port: " + e.message); port = null; }
+  } catch (e) { if (port) await closeConsole(); setConn(false, "Could not open the port: " + e.message); port = null; }
 }
 async function disconnect() { await closeConsole(); setConn(false, "Disconnected."); }
 navigator.serial && navigator.serial.addEventListener("disconnect", () => { if (!flashing) { reading = false; writer = null; if (spMode) spSetConn(false, "unplugged"); else setConn(false, "The USB cable was unplugged."); port = null; } });
@@ -594,6 +594,11 @@ async function doFlash(bd, which, data, ui) {
       port = null; setConn(false);
       say("Done. The Spotter is flashed. Unplug it and power it from the car or a USB charger, then pair it (step 3), or watch it live in step 4.");
       break;                                             // out of the retry loop: the buttons come back below
+    }
+    if (bd === "crowpanel") {
+      port = null; setConn(false, "Flashed successfully. Unplug and reconnect USB if needed. Automatic serial reconnection is disabled for this display.");
+      say("Flashed OK. Restart the display if needed.");
+      break;
     }
     await new Promise(r => setTimeout(r, 1500));
     // Reconnect to the display by itself. The board restarts and, on the T4-S3 (native USB), its port disappears and comes
