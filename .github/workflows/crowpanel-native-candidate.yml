@@ -18,7 +18,7 @@ jobs:
       - name: Native renderer and shared CrowPanel tests
         run: |
           set -euo pipefail
-          for t in test/crowpanel_classic/test_classic.cpp test/crowpanel_uniden/test_uniden.cpp test/crowpanel_strata_menu/test_menu.cpp test/crowpanel_native/test_layout.cpp test/crowpanel_native/test_wifi_editor.cpp test/crowpanel_wifi_scan/test_scan.cpp test/crowpanel_rtc/test_calendar.cpp; do
+          for t in test/crowpanel_classic/test_classic.cpp test/crowpanel_uniden/test_uniden.cpp test/crowpanel_strata_menu/test_menu.cpp test/crowpanel_native/test_layout.cpp test/crowpanel_wifi_editor/test_wifi_editor.cpp test/crowpanel_wifi_scan/test_scan.cpp test/crowpanel_rtc/test_calendar.cpp; do
             g++ -std=c++11 -Wall -Wextra -Werror "$t" -o /tmp/crow-native-test
             /tmp/crow-native-test
             echo "PASS $t"

@@ -42,7 +42,9 @@ static bool gStrata12h=true;
 static crowrtc::Status rtcStatus=crowrtc::Status::Unavailable;
 static bool gAlertBtns=true;
 static char gStrataModel[24]="";
+#if !CROWPANEL_NATIVE_RADAR
 #include "../strata_data.h"
+#endif
 // Copy telemetry under the core lock; render only after releasing it.
 struct LiveSnapshot { r8::Telemetry tel; r8::DetSettings det; r8::AlertSnapshot alerts; };
 static LiveSnapshot snap(){Guard gd; return {g.tel,g.det,g.alerts};}
@@ -1112,14 +1114,14 @@ static crowuniden::Data makeUnidenData(const View& v,const LiveSnapshot& s,const
  const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  d.v1=gV1Active;
  d.hideInfo=d.v1||!esc::showSpeedBox(gEscActive,unidenSpeedSeen.update(v.connected,fresh&&s.tel.hasSpeed));
- d.bogeyVisible=d.v1&&fresh&&(d.mode==Mode::Idle||d.mode==Mode::Detector);
+ d.bogeyVisible=d.v1&&fresh&&(d.mode==crowuniden::Mode::Idle||d.mode==crowuniden::Mode::Detector);
  d.bogey=bogeyImage(gV1Bogey,millis());
  static char lockModel[16]="";
  if(!v.connected||strcmp(lockModel,gModelTxt)){
   unidenLocks.reset();unidenSlots.reset();strlcpy(lockModel,gModelTxt,sizeof lockModel);
  }
- if(d.mode!=Mode::Detector)unidenSlots.reset();
- if(d.mode==Mode::Idle&&unidenToastMs&&millis()-unidenToastMs<2500)snprintf(d.state,sizeof d.state,"%s",unidenToast);
+ if(d.mode!=crowuniden::Mode::Detector)unidenSlots.reset();
+ if(d.mode==crowuniden::Mode::Idle&&unidenToastMs&&millis()-unidenToastMs<2500)snprintf(d.state,sizeof d.state,"%s",unidenToast);
  if(v.mode==M_ALERT&&gEscActive&&!gEscToggle&&strcmp(d.mute,"UNMUTE")==0){
   snprintf(d.mute,sizeof d.mute,"MUTED");d.muteEnabled=false;
  }
@@ -1377,7 +1379,7 @@ static void loop(const View& v){
  }
 #if CROWPANEL_NATIVE_RADAR
  classicLive.render(*renderer,classicData,millis());runtime.service();return;
-#endif
+#else
  const auto data=strataData(v,snapshot,pv);
  // Camera layout has its own dirty keys and resets on mode transitions.
  static bool cameraActive=false;
@@ -1446,6 +1448,7 @@ static void loop(const View& v){
   live.render(*renderer,data,strata::palette[gStAccent]);
  }
  runtime.service();
+#endif
 }
 }
 
