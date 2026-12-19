@@ -219,7 +219,8 @@ template<class D> void draw(D& g,const Data& d,unsigned acc,bool splitHeader=fal
       // Identical opaque triangles overwrite the old segments without a black
       // intermediate frame; the tick marks do not need to be repainted.
       for(int i=0;i<16;i++) {
-        if(incrementalArc&&!frame&&previousLit>=0&&previousAccent==acc&&((i<lit)==(i<previousLit)))continue;
+        // Adjacent triangles share rasterized edges: repaint the next segment in original draw order.
+        if(incrementalArc&&!frame&&previousLit>=0&&previousAccent==acc&&((i<lit)==(i<previousLit))&&i!=(lit>previousLit?lit:previousLit))continue;
         const float a=3.14159265f*(1.f-i/16.f),b=3.14159265f*(1.f-(i+1.f)/16.f);
         int x1=160+(int)(118*cosf(a)),y1=179-(int)(118*sinf(a)),x2=160+(int)(118*cosf(b)),y2=179-(int)(118*sinf(b));
         int x3=160+(int)(111*cosf(b)),y3=179-(int)(111*sinf(b)),x4=160+(int)(111*cosf(a)),y4=179-(int)(111*sinf(a));
