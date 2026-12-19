@@ -6,12 +6,28 @@
 // Persistent canvas; LVGL owns display invalidation and partial flushing.
 class StrataLvgl {
  lv_obj_t* canvas_;
+ lv_area_t dirty_{};
+ bool pending_=false;
+ void mark(int x,int y,int w,int h){
+  int x1=x<0?0:x,y1=y<0?0:y,x2=x+w-1,y2=y+h-1;
+  if(x2>479)x2=479;if(y2>319)y2=319;
+  if(x1>x2||y1>y2)return;
+  if(!pending_){dirty_={(lv_coord_t)x1,(lv_coord_t)y1,(lv_coord_t)x2,(lv_coord_t)y2};pending_=true;}
+  else {if(x1<dirty_.x1)dirty_.x1=x1;if(y1<dirty_.y1)dirty_.y1=y1;if(x2>dirty_.x2)dirty_.x2=x2;if(y2>dirty_.y2)dirty_.y2=y2;}
+ }
  std::string keys_[32];
  bool valid_[32]={};
  static int X(int x){return x*480/320;}
  static int Y(int y){return y*320/240;}
 public:
  explicit StrataLvgl(lv_obj_t* canvas):canvas_(canvas){}
+ // Suppress canvas-wide invalidations during synchronous drawing; restore
+ // display invalidation before submitting the accumulated screen region.
+ void beginFrame(){pending_=false;lv_disp_enable_invalidation(lv_obj_get_disp(canvas_),false);}
+ void endFrame(){
+  lv_disp_enable_invalidation(lv_obj_get_disp(canvas_),true);
+  if(pending_)lv_obj_invalidate_area(canvas_,&dirty_);
+ }
  void reset(){for(auto& v:valid_)v=false;}
  bool changed(int i,const char* k){
   if(i<0||i>=32)return true;
@@ -22,17 +38,22 @@ public:
   lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
   d.bg_color=lv_color_hex(c);d.bg_opa=LV_OPA_COVER;
   lv_canvas_draw_rect(canvas_,X(x),Y(y),X(x+w)-X(x),Y(y+h)-Y(y),&d);
+  mark(X(x),Y(y),X(x+w)-X(x),Y(y+h)-Y(y));
  }
  void triangle(int x,int y,int a,int b,int c,int d,unsigned color){
   lv_point_t p[]={{(lv_coord_t)X(x),(lv_coord_t)Y(y)},{(lv_coord_t)X(a),(lv_coord_t)Y(b)},{(lv_coord_t)X(c),(lv_coord_t)Y(d)}};
   lv_draw_rect_dsc_t desc;lv_draw_rect_dsc_init(&desc);
   desc.bg_color=lv_color_hex(color);desc.bg_opa=LV_OPA_COVER;
   lv_canvas_draw_polygon(canvas_,p,3,&desc);
+  int l=p[0].x,t=p[0].y,r=l,b=t;
+  for(int i=1;i<3;i++){if(p[i].x<l)l=p[i].x;if(p[i].x>r)r=p[i].x;if(p[i].y<t)t=p[i].y;if(p[i].y>b)b=p[i].y;}
+  mark(l-1,t-1,r-l+3,b-t+3);
  }
  void dot(int x,int y,int r,unsigned c){
   lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
   d.radius=LV_RADIUS_CIRCLE;d.bg_color=lv_color_hex(c);d.bg_opa=LV_OPA_COVER;
   lv_canvas_draw_rect(canvas_,X(x)-Y(r),Y(y)-Y(r),2*Y(r)+1,2*Y(r)+1,&d);
+  mark(X(x)-Y(r)-1,Y(y)-Y(r)-1,2*Y(r)+3,2*Y(r)+3);
  }
  void textBg(int x,int y,int w,int h,const char* s,unsigned c,int size,unsigned back,bool left=false){
   rect(x,y,w,h,back);
@@ -49,6 +70,7 @@ public:
   d.align=left?LV_TEXT_ALIGN_LEFT:LV_TEXT_ALIGN_CENTER;
   int yy=Y(y)+(Y(y+h)-Y(y)-lv_font_get_line_height(d.font))/2;
   lv_canvas_draw_text(canvas_,X(x),yy,X(x+w)-X(x),&d,s);
+  mark(X(x),yy,X(x+w)-X(x),Y(y+h)-yy+lv_font_get_line_height(d.font));
  }
  void text(int x,int y,int w,int h,const char* s,unsigned c,int size){textBg(x,y,w,h,s,c,size,strata::bg);}
  void rowText(int x,int y,int w,int h,const char* s,unsigned c,int size){textBg(x,y,w,h,s,c,size,strata::bg,true);}
@@ -64,6 +86,7 @@ public:
    lv_color_t color;color.full=p;
    lv_canvas_set_px_color(canvas_,ox+ix,oy+iy,color);
   }
+  mark(ox,oy,dw,dh);
   return true;
  }
 };
