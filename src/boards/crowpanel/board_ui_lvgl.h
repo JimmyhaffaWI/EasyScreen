@@ -375,14 +375,23 @@ static void multiWarning(StrataLvgl& g,const strata::Data& data,
  char key[128];
  snprintf(key,sizeof key,"%s|%u",w.title,w.color);
  if(g.changed(4,key))g.textBg(4,34,312,36,w.title,strata::contrast(w.color),1,w.color);
- snprintf(key,sizeof key,"%c|%d|%d|%u|%s",w.dir,w.strength,w.bar,w.color,w.note);
+ static int previousLit[4]={};
+ static unsigned previousColor[4]={};
+ static bool previousVisible[4]={};
+ auto meter=[&](int slot,int strength,bool visible,unsigned color,int x,int y,int step,int width,int height){
+  const int lit=strength<0?0:strength>8?8:strength;
+  const bool full=reset||previousVisible[slot]!=visible||previousColor[slot]!=color;
+  for(int j=0;j<8;j++)if(full||(visible&&((j<lit)!=(j<previousLit[slot]))))
+   g.rect(x+j*step,y,width,height,!visible?strata::bg:j<lit?color:strata::grey);
+  previousLit[slot]=lit;previousColor[slot]=color;previousVisible[slot]=visible;
+ };
+ snprintf(key,sizeof key,"%c|%u",w.dir,w.color);
  if(g.changed(5,key)){
-  g.rect(0,72,320,62,strata::bg);
   const char* direction=w.dir=='F'?"FRONT":w.dir=='R'?"REAR":w.dir=='S'?"SIDE":"";
   g.text(4,72,100,28,direction,w.color,1);
-  g.text(108,72,208,28,w.note,strata::white,0);
-  if(w.bar)for(int i=0;i<8;i++)g.rect(10+i*38,106,32,16,i<w.strength?w.color:strata::grey);
  }
+ if(g.changed(6,w.note))g.text(108,72,208,28,w.note,strata::white,0);
+ meter(0,w.strength,w.bar,w.color,10,106,38,32,16);
  const bool piRow=pv.link==1&&pv.on;
  int row=0;
  for(int i=0;i<(int)alerts.alerts.size()&&row<(piRow?2:3);i++){
@@ -392,30 +401,32 @@ static void multiWarning(StrataLvgl& g,const strata::Data& data,
   char label[48],freq[16]="";
   if(a.hasFreq)snprintf(freq,sizeof freq,"%.3f",a.freqGhz);
   snprintf(label,sizeof label,"%c  %s  %s",a.dir,r8::prettyBand(a.band).c_str(),freq);
-  snprintf(key,sizeof key,"%s|%d|%u",label,a.strength,color);
+  snprintf(key,sizeof key,"RADAR|%s|%u",label,color);
   const int y=134+row*22;
   if(g.changed(24+row,key)){
-   g.rect(0,y,320,22,strata::bg);
+   g.rect(0,y,4,22,strata::bg);
    g.text(4,y,208,22,label,color,0);
-   for(int j=0;j<8;j++)g.rect(220+j*12,y+6,9,10,j<a.strength?color:strata::grey);
   }
+  meter(row+1,a.strength,true,color,220,y+6,12,9,10);
   row++;
  }
  if(piRow){
   const unsigned color=pv.kind=='C'?0xA855F7:0x448AFF;
   char label[48];
   snprintf(label,sizeof label,"%s %s%s",piKindWord(pv.kind),pv.tag,pv.appr?" +":"");
-  snprintf(key,sizeof key,"PI|%s|%d|%u",label,pv.str,color);
+  snprintf(key,sizeof key,"PI|%s|%u",label,color);
   const int y=134+row*22;
   if(g.changed(24+row,key)){
-   g.rect(0,y,320,22,strata::bg);
    g.rect(0,y,2,22,color);
    g.text(4,y,208,22,label,color,0);
-   for(int j=0;j<8;j++)g.rect(220+j*12,y+6,9,10,j<pv.str?color:strata::grey);
   }
+  meter(row+1,pv.str,true,color,220,y+6,12,9,10);
   row++;
  }
- for(;row<3;row++)if(g.changed(24+row,""))g.rect(0,134+row*22,320,22,strata::bg);
+ for(;row<3;row++){
+  if(g.changed(24+row,""))g.rect(0,134+row*22,320,22,strata::bg);
+  previousVisible[row+1]=false;
+ }
  snprintf(key,sizeof key,"%u|%d|%s|%u",(unsigned)alerts.alerts.size(),piRow,data.pi,data.piColor);
  if(g.changed(8,key)){
   char count[32];snprintf(count,sizeof count,piRow?"%u RADAR + PI":"%u ALERTS",(unsigned)alerts.alerts.size());
