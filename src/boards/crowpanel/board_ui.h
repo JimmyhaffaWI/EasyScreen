@@ -4,6 +4,9 @@
 // v1 bring-up: the CYD screens are drawn at their native 320x240 in the top-left of the 480x320 panel. This proves the
 // display driver, touch and BLE on the real board; a full 480x320 layout pass follows once it is confirmed on hardware.
 #pragma once
+#if defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL
+#include "board_ui_lvgl.h"
+#else
 #include <TFT_eSPI.h>
 #include "touch.h"
 
@@ -41,3 +44,5 @@ static bool menuFlipped() { return gLayout == LY_FLIP || gLayout == LY_HUDFLIP; 
 static int menuRotation() { return menuFlipped() ? FLIP_ROT : TFT_ROT; }
 
 #include "cyd_ui.h"
+
+#endif // experimental LVGL UI
