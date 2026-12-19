@@ -17,9 +17,10 @@ struct Secondary {
 };
 struct Data : crowclassic::Data {
  char clock[20]="";
- Secondary secondary[2]{};
+ Secondary secondary[3]{};
  int rows=0,more=0;
- bool demoMenu=false,hideInfo=false,muteEnabled=true;
+ bool demoMenu=false,hideInfo=false,muteEnabled=true,v1=false,bogeyVisible=false;
+ uint8_t bogey=0;
 };
 constexpr Rect header(){return {12,6,456,48};}
 constexpr Rect menu(){return {360,6,108,48};}
@@ -31,7 +32,72 @@ inline bool hasArrow(const Data& d){return d.mode==Mode::Detector&&(d.direction=
 inline bool actionable(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0]&&d.rows==0;}
 inline bool lockable(const Data& d){return actionable(d)&&d.lock[0];}
 inline bool showMenu(const Data& d){return d.mode==Mode::Idle||d.demoMenu;}
-inline int bodyBottom(const Data& d){return actionable(d)?248:300-d.rows*32;}
+inline int bodyBottom(const Data& d){return actionable(d)?248:d.v1&&d.rows?230:300-d.rows*32;}
+constexpr unsigned v1Red=0xFF2A1E;
+constexpr Rect v1Card(int i){return {12+i*154,240,148,68};}
+inline uint8_t bogeyImage(uint16_t images,uint32_t now){return uint8_t((now/160)%2?images>>8:images);}
+inline bool sensitivityHold(int x,int y,uint32_t started,uint32_t now){return x>=12&&x<468&&y>=68&&y<308&&now-started>=650;}
+inline const char* muteState(int v){
+ switch(v){case 2:return "MUTED";case 3:return "MUTE MEMORY";case 4:return "AUTO MUTE MEMORY";case 5:return "BLOCKED";case 6:return "QUIET RIDE";default:return "";}
+}
+// Only smooth the visual lock status. Actual commands always use current telemetry.
+class LockMemory {
+ struct Entry {int band=-1,khz=0;uint32_t since=0;bool opening=false;};
+ Entry entries_[8]{};unsigned next_=0;
+ Entry* find(int band,int khz){
+  for(auto& e:entries_)if(e.band==band&&abs(e.khz-khz)<2500)return &e;
+  return nullptr;
+ }
+public:
+ void reset(){for(auto& e:entries_)e=Entry{};next_=0;}
+ void forget(int band,int khz){auto* e=find(band,khz);if(e)*e=Entry{};}
+ bool observe(int band,int khz,int muteVal,uint32_t now){
+  auto* e=find(band,khz);
+  if(muteVal==3||muteVal==4){
+   if(!e)e=&entries_[next_++%8];
+   e->band=band;e->khz=khz;e->opening=false;return true;
+  }
+  if(e&&muteVal==1){
+   if(!e->opening){e->opening=true;e->since=now;}
+   if(now-e->since<1200)return true;
+   *e=Entry{};
+  }
+  return false;
+ }
+};
+// Stable V1 secondary slots by band and frequency; unused slots stay empty.
+struct SignalKey {int band=-1,khz=0;SignalKey()=default;SignalKey(int b,int f):band(b),khz(f){}};
+class StableSlots {
+ SignalKey keys_[3]{};
+public:
+ void reset(){for(auto& k:keys_)k=SignalKey{};}
+ void assign(const SignalKey* incoming,int n,int (&out)[3]){
+  bool used[8]={};if(n>8)n=8;
+  for(int i=0;i<3;i++){
+   out[i]=-1;
+   if(keys_[i].band<0)continue;
+   for(int j=0;j<n;j++){
+    if(!used[j]&&incoming[j].band==keys_[i].band&&abs(incoming[j].khz-keys_[i].khz)<=5000){
+     out[i]=j;used[j]=true;keys_[i]=incoming[j];break;
+    }
+   }
+   if(out[i]<0)keys_[i]=SignalKey{};
+  }
+  for(int j=0;j<n;j++)if(!used[j])for(int i=0;i<3;i++)if(out[i]<0){
+   out[i]=j;keys_[i]=incoming[j];break;
+  }
+ }
+};
+template<class R> void bogeyDigit(R& g,Rect r,uint8_t bits,unsigned color){
+ box(g,r,black);
+ const int t=r.w/7,gap=2,dw=r.w-t-gap*2,vh=(r.h-3*t)/2;
+ const int x=r.x,y=r.y;
+ const Rect segs[]={{x+t,y,dw-2*t,t},{x+dw-t,y+t+gap,t,vh-gap},
+ {x+dw-t,y+r.h/2+t/2+gap,t,vh-gap},{x+t,y+r.h-t,dw-2*t,t},
+ {x,y+r.h/2+t/2+gap,t,vh-gap},{x,y+t+gap,t,vh-gap},
+ {x+t,y+(r.h-t)/2,dw-2*t,t},{r.right()-t,r.bottom()-t,t,t}};
+ for(int i=0;i<8;i++)box(g,segs[i],bits&(1<<i)?color:0x241010);
+}
 inline Rect panel(const Data& d){return hasArrow(d)?Rect{150,66,318,bodyBottom(d)-66}:Rect{12,66,456,bodyBottom(d)-66};}
 inline Rect arrowBox(const Data& d){return {12,66,126,bodyBottom(d)-66};}
 inline Rect row(int i,int n){return {12,308-n*32+i*32,456,28};}
@@ -72,7 +138,7 @@ class Live {
 public:
  void invalidate(){valid_=false;}
  template<class R> void render(R& g,const Data& d,uint32_t now){
-  const int shape=int(d.mode)*128+int(hasArrow(d))*64+int(actionable(d))*32+int(lockable(d))*16+d.rows*2+int(d.hideInfo);
+  const int shape=int(!d.frequency[0])*4096+int(d.meter)*2048+int(d.v1)*1024+int(d.bogeyVisible)*512+int(d.mode)*128+int(hasArrow(d))*64+int(actionable(d))*32+int(lockable(d))*16+d.rows*2+int(d.hideInfo);
   g.beginFrame();
   if(!valid_||shape_!=shape){
    g.reset();box(g,{0,0,480,320},black);shape_=shape;valid_=true;
@@ -90,6 +156,11 @@ public:
   }
   if(d.mode==Mode::Idle){
    const auto a=idleArea(d.hideInfo);
+   if(d.bogeyVisible){
+    snprintf(key,sizeof key,"%u|%u",d.bogey,d.accent);
+    if(g.changed(24,key))bogeyDigit(g,{181,80,118,156},d.bogey,d.accent);
+    if(g.changed(4,d.state))text(g,{12,248,456,52},d.state,grey,1);
+   }else{
    if(!d.hideInfo){
     const auto i=info();
     snprintf(key,sizeof key,"%u|%s|%s",d.accent,d.infoTop,d.unit);
@@ -112,22 +183,26 @@ public:
     if(g.changed(10+i,key))box(g,{a.x+i*pitch+2,a.y+118,pitch-3,42},c);
    }
    if(g.changed(4,d.state))text(g,{a.x,a.y+174,a.w,52},d.state,grey,1);
+   }
   }else{
    const auto p=panel(d);
-   const int bandH=p.h*34/100,stateH=26,barH=d.meter?26:0,unitH=d.units[0]?22:0;
+   const int stateH=d.meter?26:36,barH=d.meter?26:0,unitH=d.units[0]?22:0;
+   const int bandH=!d.frequency[0]?p.h-stateH-barH-5:p.h*34/100;
+   const int bandW=d.bogeyVisible?p.w-64:p.w;
    const int freqY=p.y+bandH+stateH,freqH=p.bottom()-freqY-barH-unitH-5;
    if(hasArrow(d)){
     snprintf(key,sizeof key,"%c|%u",d.direction,d.arrowColor);
     if(g.changed(1,key))drawArrow(g,arrowBox(d),d.direction,d.arrowColor);
    }
    snprintf(key,sizeof key,"%s|%u",d.band,d.bandColor);
-   if(g.changed(2,key))text(g,{p.x,p.y,p.w,bandH},d.band,d.bandColor,2);
+   if(g.changed(2,key))text(g,{p.x,p.y,bandW,bandH},d.band,d.bandColor,2);
+   if(d.bogeyVisible){snprintf(key,sizeof key,"%u|%u",d.bogey,d.accent);if(g.changed(24,key))bogeyDigit(g,{p.right()-60,p.y,60,bandH>98?98:bandH},d.bogey,d.accent);}
    snprintf(key,sizeof key,"%s|%d|%u",d.state,d.jamming,d.detailColor);
    if(g.changed(3,key))text(g,{p.x,p.y+bandH,p.w,stateH},d.state,d.jamming?0xFF3030:d.detailColor,0);
    snprintf(key,sizeof key,"%s|%s|%u|%d",d.frequency,d.units,d.frequencyColor,d.meter);
    if(g.changed(4,key)){
-    box(g,{p.x,freqY,p.w,p.bottom()-freqY},black);
-    text(g,{p.x,freqY,p.w,freqH},d.frequency,d.frequencyColor,2);
+    if(freqY<p.bottom())box(g,{p.x,freqY,p.w,p.bottom()-freqY},black);
+    if(freqH>0&&d.frequency[0])text(g,{p.x,freqY,p.w,freqH},d.frequency,d.frequencyColor,2);
     if(unitH)text(g,{p.x,freqY+freqH,p.w,unitH},d.units,d.frequencyColor);
     g.changed(5,"");
    }
@@ -136,10 +211,17 @@ public:
     if(g.changed(5,key))meter(g,{p.x,p.bottom()-barH,p.w,barH},d.strength,d.locked,d.muted);
    }
    for(int i=0;i<d.rows;i++){
-    const auto& a=d.secondary[i];const auto r=row(i,d.rows);
+    const auto& a=d.secondary[i];const auto r=d.v1?v1Card(i):row(i,d.rows);
     snprintf(key,sizeof key,"%c|%s|%s|%d|%d|%d|%d|%d",a.direction,a.band,a.frequency,a.strength,a.locked,a.muted,a.meter,i==d.rows-1?d.more:0);
     if(g.changed(6+i,key)){
      box(g,r,0x151515);
+     if(d.v1){
+      char info[56];snprintf(info,sizeof info,"%s%s%s",a.band,a.frequency[0]?" ":"",a.frequency);
+      text(g,{r.x,r.y,r.w,30},info,a.muted?grey:d.accent,0,0x151515);
+      if(a.meter)meter(g,{r.x+8,r.y+34,r.w-16,15},a.strength,a.locked,a.muted);
+      if(i==2&&d.more){char more[12];snprintf(more,sizeof more,"+%d",d.more);text(g,{r.x,r.y+50,r.w,18},more,grey,0,0x151515);}
+      continue;
+     }
      char dir[2]={a.direction=='F'?'^':a.direction=='R'?'v':a.direction=='S'?'<':'-',0};
      const unsigned c=a.locked?grey:white;
      text(g,{r.x,r.y,36,r.h},dir,c,0,0x151515);

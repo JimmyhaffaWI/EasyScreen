@@ -110,17 +110,18 @@ static int classicAb(r8::BandGrp b){
 }
 static unsigned classicArrow(const r8::DetSettings& d,r8::BandGrp b,char dir){
  if(classicOwnColors)return r8::ARROW_PALETTE[gArrowCol[classicAb(b)]%7];
+ if(CROWPANEL_UNIDEN&&gV1Active)return 0xFF2A1E;
  const uint8_t v=b==r8::BG_LASER?(dir=='R'&&d.laserArrowR!=0xff?d.laserArrowR:d.laserArrowF)
   :(dir=='R'&&d.rearArrow[b]!=0xff?d.rearArrow[b]:d.arrow[b]);
  return r8::ARROW_PALETTE[v%7];
 }
 static unsigned classicBand(const r8::DetSettings& d,r8::BandGrp b,char dir,int strength){
- if(classicOwnColors||b==r8::BG_LASER)return classicArrow(d,b,dir);
+ if(classicOwnColors||b==r8::BG_LASER||(CROWPANEL_UNIDEN&&gV1Active))return classicArrow(d,b,dir);
  const uint8_t v=d.bandCol[b];
  return v==r8::BANDCOL_SIGNAL?crowclassic::segment(strength>0?strength-1:0):
   v==r8::BANDCOL_ARROW?classicArrow(d,b,dir):r8::ARROW_PALETTE[(v-1)%7];
 }
-static unsigned classicAccent(const r8::DetSettings& d){return r8::BG_PALETTE[(classicOwnColors?classicFrameColor:d.bgColor)&7];}
+static unsigned classicAccent(const r8::DetSettings& d){return CROWPANEL_UNIDEN&&gV1Active&&!classicOwnColors?0xFF2A1E:r8::BG_PALETTE[(classicOwnColors?classicFrameColor:d.bgColor)&7];}
 static void classicLoad(){
  classicInfoMatch=CROWPANEL_UNIDEN||prefs.getBool("ibmatch",true);
  classicClockPanel=!CROWPANEL_UNIDEN&&prefs.getBool("clclock",false);
@@ -906,6 +907,36 @@ static int mutePending=-1;
 static uint32_t mutePendingMs=0;
 #if CROWPANEL_NATIVE_RADAR
 static uint32_t classicDisarmMs=0;
+#if CROWPANEL_UNIDEN
+static crowuniden::LockMemory unidenLocks;
+static crowuniden::StableSlots unidenSlots;
+static esc::SpeedSeen unidenSpeedSeen;
+static uint32_t unidenToastMs=0;
+static char unidenToast[56]="";
+static void unidenNote(const char* note){snprintf(unidenToast,sizeof unidenToast,"%s",note);unidenToastMs=millis()|1;}
+static void unidenSensitivity(const View& v,const LiveSnapshot& s){
+ if(!v.connected||v.mode!=M_IDLE){unidenNote("Detector not ready");return;}
+ if(gV1Active){
+  const int next=gV1Mode==1?2:gV1Mode==2?3:1;
+  gV1ModeReq=next;unidenNote(v1::modeName(next));return;
+ }
+ if(gEscActive){
+  int next=-1;
+  if(gEscCobra)next=esc::cobraSensNext(gEscSens);
+  else if(gEscLogin&&gEscSens>=0&&gEscSensN){
+   const int n=gEscSensN;
+   int i=0;while(i<n&&gEscSensList[i]!=gEscSens)i++;
+   next=gEscSensList[(i+1)%n];
+  }
+  if(next<0){unidenNote("Sensitivity not ready");return;}
+  gEscSensReq=next;const char* name=esc::sensNameFor(next,gEscCobra);unidenNote(name?name:"Sensitivity requested");return;
+ }
+ if(ds1Now()){unidenNote("Sensitivity set on detector");return;}
+ if(!s.det.valid){unidenNote("Sensitivity not read yet");return;}
+ const int next=(s.det.cityMode+1)&3;
+ queueDetectorSetting(r8::S_CITY_MODE,next);unidenNote(r8::CITY_NAMES[next]);
+}
+#endif
 static bool classicDisarmPending(){return classicDisarmMs&&millis()-classicDisarmMs<3000;}
 #endif
 static void alertTap(const View& v,int x,int y){
@@ -936,7 +967,11 @@ static void alertTap(const View& v,int x,int y){
  const std::string code=(!laser&&!gV1Active&&!(CROWPANEL_UNIDEN&&gEscActive)&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
  if(y>=203&&x>=160&&!code.empty()){
   char cmd[80];snprintf(cmd,sizeof cmd,"BTreqMMEM:%d,%s",locked?0:1,code.c_str());
-  queueDetectorCommand(cmd);return;
+  queueDetectorCommand(cmd);
+#if CROWPANEL_UNIDEN
+  if(locked&&a.hasFreq)unidenLocks.forget(r8::bandGroup(a.band),(int)lroundf(a.freqGhz*1000000));
+#endif
+  return;
  }
  if(y<32||(CROWPANEL_UNIDEN&&x>=160))return;
  bool muted=muteObserve(a,jam);
@@ -1054,10 +1089,10 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   if(fresh&&classicOwnColors){if(gArrowCol[AB_CLEAR]>=AC_N)d.band[0]=0;else d.bandColor=r8::ARROW_PALETTE[gArrowCol[AB_CLEAR]];}
   d.scanning=fresh&&v.linkOn;
 #if CROWPANEL_UNIDEN
-  d.scanning=d.scanning&&s.det.displayMode==r8::DM_SCAN&&!gV1Active&&!gEscActive;
+  d.scanning=d.scanning&&s.det.displayMode==r8::DM_SCAN&&!gV1Active&&!gEscActive&&!ds1Now();
   d.bandColor=d.accent;
   if(fresh){
-   if(!d.scanning){const char* sens=gEscActive?esc::sensNameFor(gEscSens,gEscCobra):gV1Active?"LINKED":r8::CITY_NAMES[s.det.cityMode&3];snprintf(d.band,sizeof d.band,"%s",sens?sens:"LINKED");}
+   if(!d.scanning){const char* sens=gEscActive?esc::sensNameFor(gEscSens,gEscCobra):gV1Active||ds1Now()?"LINKED":r8::CITY_NAMES[s.det.cityMode&3];snprintf(d.band,sizeof d.band,"%s",sens?sens:"LINKED");}
    snprintf(d.state,sizeof d.state,"%s",d.scanning?"SCANNING":"");
   }
 #else
@@ -1070,38 +1105,74 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
 
 #if CROWPANEL_UNIDEN
 static crowuniden::Data makeUnidenData(const View& v,const LiveSnapshot& s,const PiView& pv,int primary,bool multi){
- crowuniden::Data d;
+ using namespace crowuniden;
+ Data d;
  static_cast<crowclassic::Data&>(d)=makeClassicData(v,s,pv,primary,multi);
  d.demoMenu=DEMO_MODE;
- d.hideInfo=gEscActive&&!s.tel.hasSpeed;
+ const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
+ d.v1=gV1Active;
+ d.hideInfo=d.v1||!esc::showSpeedBox(gEscActive,unidenSpeedSeen.update(v.connected,fresh&&s.tel.hasSpeed));
+ d.bogeyVisible=d.v1&&fresh&&(d.mode==Mode::Idle||d.mode==Mode::Detector);
+ d.bogey=bogeyImage(gV1Bogey,millis());
+ static char lockModel[16]="";
+ if(!v.connected||strcmp(lockModel,gModelTxt)){
+  unidenLocks.reset();unidenSlots.reset();strlcpy(lockModel,gModelTxt,sizeof lockModel);
+ }
+ if(d.mode!=Mode::Detector)unidenSlots.reset();
+ if(d.mode==Mode::Idle&&unidenToastMs&&millis()-unidenToastMs<2500)snprintf(d.state,sizeof d.state,"%s",unidenToast);
  if(v.mode==M_ALERT&&gEscActive&&!gEscToggle&&strcmp(d.mute,"UNMUTE")==0){
   snprintf(d.mute,sizeof d.mute,"MUTED");d.muteEnabled=false;
  }
  // Optional RTC clock stays in the status bar; detector info is not replaced.
  strata::Data clock;strata::clockText(clock,time(nullptr),gStrataZone,gStrata12h);
  if(clock.clock[0]&&strcmp(clock.clock,"--:--")!=0)snprintf(d.clock,sizeof d.clock,"%s",clock.clock);
+ if(v.mode==M_ALERT&&primary>=0){
+  const auto& a=s.alerts.alerts[primary];
+  if(!d.jamming&&!a.hasRcv){
+   const char* state=escAlertLocked(a)?"LOCKED OUT":muteState(a.muteVal);
+   if(state[0])snprintf(d.state,sizeof d.state,"%s",state);
+  }
+  if(a.hasFreq&&unidenLocks.observe(r8::bandGroup(a.band),(int)lroundf(a.freqGhz*1000000),a.muteVal,millis())){
+   d.bandColor=d.arrowColor=d.frequencyColor=0x6E6E6E;
+   if(!d.locked)snprintf(d.state,sizeof d.state,"MUTE MEMORY");
+   d.locked=true;
+  }
+  if(d.v1&&!classicOwnColors&&!d.locked)d.frequencyColor=d.muted?dim(v1Red,55):v1Red;
+ }
  if(v.mode==M_ALERT&&primary>=0&&multi){
   d.detail[0]=0;
   if(v.hasVolt)snprintf(d.detail,sizeof d.detail,"%.1f V",v.volt);
   if(gPhone>0||::gShot){size_t used=strlen(d.detail);snprintf(d.detail+used,sizeof d.detail-used,"%s+PHONE",used?"  ":"");}
-  for(size_t i=0;i<s.alerts.alerts.size();i++){
-   if((int)i==primary)continue;
-   if(d.rows>=2){d.more++;continue;}
-   const auto& a=s.alerts.alerts[i];auto& r=d.secondary[d.rows++];
-   r.direction=a.dir;r.strength=a.strength;r.locked=a.muteVal==3||a.muteVal==4;r.muted=a.muteVal>=2&&a.muteVal<=6;
+  int candidates[8],n=0;
+  for(size_t i=0;i<s.alerts.alerts.size()&&n<8;i++)if((int)i!=primary)candidates[n++]=i;
+  auto populate=[&](Secondary& r,int i){
+   const auto& a=s.alerts.alerts[i];r.direction=a.dir;r.strength=a.strength;
+   r.locked=a.muteVal==3||a.muteVal==4||escAlertLocked(a);r.muted=a.muteVal>=2&&a.muteVal<=6;
    r.meter=r8::bandGroup(a.band)!=r8::BG_LASER;
    snprintf(r.band,sizeof r.band,"%s",r8::alertLabel(a,true).c_str());
    if(a.hasFreq)snprintf(r.frequency,sizeof r.frequency,"%.3f",a.freqGhz);
-  }
-  if(pv.link==1&&pv.on){
-   if(d.rows>=2)d.more++;
-   else {
-    auto& r=d.secondary[d.rows++];r.strength=pv.str;r.meter=true;
-    snprintf(r.band,sizeof r.band,"PI %s",piKindWord(pv.kind));
+  };
+  const bool pi=pv.link==1&&pv.on;
+  int shown=0;
+  if(d.v1){
+   // Order new V1 signals by band/strength; preserve existing slots with 5 MHz tolerance.
+   auto rank=[&](int i){const auto& a=s.alerts.alerts[i];const int order[]={4,2,3,3,1,0};
+    const int b=r8::bandGroup(a.band);return (a.muted?100:0)+(b>=0&&b<6?order[b]:5)*10+8-a.strength;};
+   for(int i=1;i<n;i++)for(int j=i;j>0&&rank(candidates[j])<rank(candidates[j-1]);j--){int t=candidates[j];candidates[j]=candidates[j-1];candidates[j-1]=t;}
+   SignalKey keys[8];
+   for(int i=0;i<n;i++){const auto& a=s.alerts.alerts[candidates[i]];keys[i]=SignalKey(r8::bandGroup(a.band),a.hasFreq?(int)lroundf(a.freqGhz*1000000):0);}
+   int slots[3];unidenSlots.assign(keys,n,slots);d.rows=3;
+   for(int i=0;i<3;i++)if(slots[i]>=0){populate(d.secondary[i],candidates[slots[i]]);shown++;}
+   if(pi)for(int i=0;i<3;i++)if(slots[i]<0){
+    auto& r=d.secondary[i];r.strength=pv.str;r.meter=true;snprintf(r.band,sizeof r.band,"PI %s",piKindWord(pv.kind));shown++;break;
    }
+  }else{
+   for(int i=0;i<n&&d.rows<2;i++){populate(d.secondary[d.rows++],candidates[i]);shown++;}
+   if(pi&&d.rows<2){auto& r=d.secondary[d.rows++];r.strength=pv.str;r.meter=true;snprintf(r.band,sizeof r.band,"PI %s",piKindWord(pv.kind));shown++;}
   }
-  d.actions=false;
- }
+  const int total=(int)s.alerts.alerts.size()-1+int(pi);
+  d.more=total>shown?total-shown:0;d.actions=false;
+ }else if(d.v1)unidenSlots.reset();
  return d;
 }
 #endif
@@ -1245,13 +1316,19 @@ static void loop(const View& v){
   if(sample)orientation.point(x,y);
   touchRotation=1+int(orientation.x)+2*int(orientation.y);
 #endif
+#if CROWPANEL_UNIDEN
+  static uint32_t unidenTouchStarted=0;
+  if(sample&&!tap.tracking)unidenTouchStarted=millis();
+#endif
   if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,menuOpen?1+menuPage:alert?(multi?110:100+static_cast<int>(presentation)):0,touchRotation)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
 #if CROWPANEL_NATIVE_RADAR
    if(menuOpen)menuTap(ux,uy);
    else{
 #if CROWPANEL_UNIDEN
-    const auto action=crowuniden::hit(classicData,tap.x,tap.y);
+    const bool hold=!alert&&crowuniden::sensitivityHold(tap.x,tap.y,unidenTouchStarted,millis());
+    if(hold)unidenSensitivity(v,snapshot);
+    const auto action=hold?crowclassic::Action::None:crowuniden::hit(classicData,tap.x,tap.y);
 #else
     const auto action=crowclassic::hit(classicData,tap.x,tap.y);
 #endif

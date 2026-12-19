@@ -14,6 +14,24 @@ struct Painter {
  void nativeText(int x,int y,int w,int h,const char*,unsigned c,int,unsigned){nativeRect(x,y,w,h,c);}
 };
 int main(){
+ assert(bogeyImage(0xAB12,0)==0x12&&bogeyImage(0xAB12,160)==0xAB);
+ assert(sensitivityHold(240,150,100,750)&&!sensitivityHold(240,150,100,749)&&!sensitivityHold(414,30,100,900));
+ assert(sensitivityHold(240,150,0xffffff00u,420));
+ LockMemory memory;
+ assert(!memory.observe(4,34700000,1,0));
+ assert(memory.observe(4,34700000,3,0));
+ assert(memory.observe(4,34701200,1,10));
+ assert(!memory.observe(3,34701200,1,10));
+ assert(memory.observe(4,34701200,1,1209));
+ assert(!memory.observe(4,34701200,1,1210));
+ assert(memory.observe(4,34700000,4,1300));memory.forget(4,34700000);
+ assert(!memory.observe(4,34700000,1,1400));
+ StableSlots slots;SignalKey keys[]={SignalKey(4,34700000),SignalKey(1,24100000)};int placed[3];
+ slots.assign(keys,2,placed);assert(placed[0]==0&&placed[1]==1&&placed[2]==-1);
+ SignalKey changed[]={SignalKey(1,24104000),SignalKey(0,10500000)};
+ slots.assign(changed,2,placed);assert(placed[0]==1&&placed[1]==0&&placed[2]==-1);
+ slots.reset();slots.assign(changed,2,placed);assert(placed[0]==0&&placed[1]==1);
+ assert(std::string(muteState(6))=="QUIET RIDE");
  Data d;Painter p;Live live;
  assert(crownative::touchable(menu())&&crownative::touchable(mute(false))&&crownative::touchable(mute(true))&&crownative::touchable(lock()));
  assert(!crownative::overlaps(info(),idleArea(false))&&!crownative::overlaps(header(),info()));
@@ -49,6 +67,16 @@ int main(){
  assert(!hasArrow(d)&&panel(d).w==456);
  d.mode=Mode::Pi;d.meter=true;std::strcpy(d.lock,"NOT POLICE");live.render(p,d,0);
  assert(hit(d,350,282)==Action::Lock);
+ // V1 counter, stable three-card area, and plain laser all fit 480x320.
+ d.mode=Mode::Idle;d.v1=true;d.hideInfo=true;d.bogeyVisible=true;d.bogey=0x3f;d.rows=0;
+ live.render(p,d,0);live.render(p,d,0);assert(p.count==0);
+ d.bogey=0x06;live.render(p,d,0);assert(p.count>0);
+ d.mode=Mode::Detector;d.direction='F';d.actions=false;d.rows=3;d.meter=true;
+ std::strcpy(d.frequency,"34.700");std::strcpy(d.units,"GHz");
+ live.render(p,d,0);assert(!crownative::overlaps(panel(d),v1Card(0)));
+ for(int i=0;i<3;i++)assert(crownative::fits(v1Card(i)));
+ d.frequency[0]=0;d.units[0]=0;d.meter=false;std::strcpy(d.band,"LASER");live.render(p,d,0);
+ live.render(p,d,0);assert(p.count==0);
  using I=crowmenu::Item;
  auto root=crowmenu::rows(crowmenu::Root,true,false,false,true);assert(root.count==4);
  for(int i=0;i<root.count;i++)assert(root.items[i]!=I::AlertButtons);
