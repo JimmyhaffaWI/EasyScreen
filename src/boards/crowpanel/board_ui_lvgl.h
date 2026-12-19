@@ -281,6 +281,29 @@ static void brandPickerTap(int x,int y){
  if(i!=gStrataBrand){gStrataBrand=i;prefs.putUChar("stbrand",gStrataBrand);}
  menuPage=0;menuDirty=true;live.invalidate();
 }
+static void drawAccentPicker(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"SELECT ACCENT COLOR",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int i=0;i<strata::COLOR_COUNT;i++){
+  const int x=4+(i%2)*160,y=36+(i/2)*40;
+  const unsigned color=strata::palette[i];
+  char label[32];snprintf(label,sizeof label,"%s%s",strata::colorNames[i],i==gStAccent?" *":"");
+  g.textBg(x,y,152,36,label,strata::contrast(color),0,color);
+ }
+ g.endFrame();
+}
+static void accentPickerTap(int x,int y){
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y<36||y>=236||x%160<4||x%160>=156||(y-36)%40>=36)return;
+ const int i=((y-36)/40)*2+x/160;
+ if(i>=strata::COLOR_COUNT)return;
+ if(i!=gStAccent){gStAccent=i;prefs.putUChar("staccent",gStAccent);}
+ menuPage=0;menuDirty=true;live.invalidate();
+}
 static void drawMenu(){
 #if !DEMO_MODE
  if(menuPage==6){
@@ -292,6 +315,7 @@ static void drawMenu(){
 #endif
  if(!menuDirty)return;
  menuDirty=false;
+ if(menuPage==12){drawAccentPicker();return;}
  if(menuPage==11){drawBrandPicker();return;}
  if(menuPage==10){drawUpdateInfo();return;}
  if(menuPage==7){drawPhoneConfirm();return;}
@@ -325,6 +349,7 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==12){accentPickerTap(x,y);return;}
  if(menuPage==11){brandPickerTap(x,y);return;}
  if(menuPage==10){
   if(y<32&&x>=260){menuPage=9;menuDirty=true;}
@@ -381,7 +406,7 @@ static void menuTap(int x,int y){
  }
  switch(row){
  case 0:gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);break;
- case 1:gStAccent=(gStAccent+1)%strata::COLOR_COUNT;prefs.putUChar("staccent",gStAccent);break;
+ case 1:menuPage=12;break;
  case 2:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
  case 3:gStrataLogo=(gStrataLogo+1)%strata::LOGO_STYLE_COUNT;prefs.putUChar("stlogo",gStrataLogo);break;
  case 4:menuPage=1;break;
