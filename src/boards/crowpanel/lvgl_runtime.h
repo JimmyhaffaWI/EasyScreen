@@ -3,17 +3,21 @@
 #include <lvgl.h>
 #include <esp_heap_caps.h>
 #include "display_lgfx.h"
+#include "orientation.h"
 
 class CrowLvglRuntime {
  CrowDisplay& lcd_;
  lv_disp_draw_buf_t buffers_{};
  lv_disp_drv_t driver_{};
+ croworientation::Transform transform_{false,false};
  static void flush(lv_disp_drv_t* d,const lv_area_t* a,lv_color_t* c){
   auto& self=*static_cast<CrowLvglRuntime*>(d->user_data);
   const uint32_t start=micros();
   const int w=a->x2-a->x1+1,h=a->y2-a->y1+1;
+  const auto r=self.transform_.rect({a->x1,a->y1,w,h});
+  self.transform_.pixels(c,w,h);
   self.lcd_.startWrite();
-  self.lcd_.pushImageDMA(a->x1,a->y1,w,h,reinterpret_cast<lgfx::rgb565_t*>(c));
+  self.lcd_.pushImageDMA(r.x,r.y,w,h,reinterpret_cast<lgfx::rgb565_t*>(c));
   self.lcd_.waitDMA();self.lcd_.endWrite();
   self.transferUs+=micros()-start;self.pixels+=w*h;++self.flushes;
   lv_disp_flush_ready(d);
@@ -44,6 +48,11 @@ public:
   lv_canvas_fill_bg(canvas_,lv_color_hex(background),LV_OPA_COVER);
   last_=millis();
   return canvas_;
+ }
+ void orient(croworientation::Transform transform){
+  if(transform_==transform)return;
+  transform_=transform;
+  if(canvas_)lv_obj_invalidate(canvas_);
  }
  void tick(uint32_t now){lv_tick_inc(now-last_);last_=now;}
  void service(){lv_timer_handler();}

@@ -759,6 +759,7 @@ static void drawMenu(){
   const char* value=">";
   switch(item){
    case I::Brightness:value=brightness;break;
+   case I::Layout:value=LY_NAME[gLayout>=0&&gLayout<LY_N?gLayout:LY_NORMAL];break;
    case I::InfoPanel:
 #if CROWPANEL_CLASSIC
  value=classicInfoName();
@@ -848,6 +849,7 @@ static void menuTap(int x,int y){
   case I::OpenVehicle:menuPage=crowmenu::Vehicle;break;
   case I::AlertButtons:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
   case I::Brightness:menuPage=15;break;
+  case I::Layout:gLayout=(gLayout>=0&&gLayout<LY_N?(gLayout+1)%LY_N:LY_NORMAL);prefs.putUChar("layout",(uint8_t)gLayout);requestRebuild();break;
   case I::InfoPanel:
 #if CROWPANEL_CLASSIC
  classicPickerPage=0;menuPage=CLASSIC_INFO;
@@ -888,20 +890,36 @@ static void menuTap(int x,int y){
 }
 static int mutePending=-1;
 static uint32_t mutePendingMs=0;
+#if CROWPANEL_CLASSIC
+static uint32_t classicDisarmMs=0;
+static bool classicDisarmPending(){return classicDisarmMs&&millis()-classicDisarmMs<3000;}
+#endif
 static void alertTap(const View& v,int x,int y){
  if(!gAlertBtns||v.mode!=M_ALERT)return;
  const auto s=snap();
  if(s.alerts.alerts.size()!=1)return;
  const auto& a=s.alerts.alerts[0];
- if(r8::bandGroup(a.band)==r8::BG_LASER)return;
+ const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
+ bool jam=false;
+#if CROWPANEL_CLASSIC
+ jam=laser&&a.hasRcv;
+ if(laser){
+  if(x>=160||y<32)return;
+  if(crowclassic::activeJamming(jam,a.alertId,classicDisarmPending())){
+   queueDetectorCommand("BTreqMUTE:4");classicDisarmMs=millis();return;
+  }
+ }
+#else
+ if(laser)return;
+#endif
  const bool locked=a.muteVal==3||a.muteVal==4;
- const std::string code=(!gV1Active&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
+ const std::string code=(!laser&&!gV1Active&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
  if(y>=203&&x>=160&&!code.empty()){
   char cmd[80];snprintf(cmd,sizeof cmd,"BTreqMMEM:%d,%s",locked?0:1,code.c_str());
   queueDetectorCommand(cmd);return;
  }
  if(y<32)return;
- bool muted=muteObserve(a,false);
+ bool muted=muteObserve(a,jam);
  if(mutePending>=0&&millis()-mutePendingMs<8000)muted=mutePending==1;
  queueDetectorCommand(muted?"BTreqMUTE:0":"BTreqMUTE:1");
  mutePending=muted?0:1;mutePendingMs=millis();muteUser(!muted);
@@ -930,7 +948,8 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   if(fresh&&t.hasVoltage)snprintf(d.info,sizeof d.info,"%.1f",t.voltage);
   snprintf(d.unit,sizeof d.unit,"VOLTS");
  }else if(left==r8::LD_COMPASS){
-  if(fresh&&t.hasHeading)snprintf(d.info,sizeof d.info,"%s",t.heading.c_str());
+  d.compass=true;
+  if(fresh&&t.hasHeading){snprintf(d.info,sizeof d.info,"%s",t.heading.c_str());d.heading=headingIndex(t.heading.c_str());}
   snprintf(d.unit,sizeof d.unit,"HEADING");
  }else if(left==r8::LD_ALTITUDE){
   if(fresh&&t.hasAltitude)snprintf(d.info,sizeof d.info,"%d",kmh?(int)lroundf(t.altitude*0.3048f):t.altitude);
@@ -953,6 +972,8 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   if(primary<0){snprintf(d.band,sizeof d.band,"ALERT");return d;}
   const auto& a=s.alerts.alerts[primary];const auto bg=r8::bandGroup(a.band);
   const bool laser=bg==r8::BG_LASER;
+  const bool jam=laser&&a.hasRcv;
+  d.jamming=activeJamming(jam,a.alertId,classicDisarmPending());
   d.locked=a.muteVal==3||a.muteVal==4;d.muted=a.muteVal>=2&&a.muteVal<=6;
   d.bandColor=d.locked?grey:d.muted?dim(classicBand(s.det,bg,a.dir,a.strength),55):classicBand(s.det,bg,a.dir,a.strength);
   d.arrowColor=d.locked?grey:d.muted?dim(classicArrow(s.det,bg,a.dir),45):classicArrow(s.det,bg,a.dir);
@@ -960,15 +981,20 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   d.direction=a.dir;d.strength=a.strength;d.meter=!laser;
   snprintf(d.band,sizeof d.band,"%s",alertBandLabel(a).c_str());
   if(a.hasFreq){snprintf(d.frequency,sizeof d.frequency,"%.3f",a.freqGhz);snprintf(d.units,sizeof d.units,"GHz");}
-  if(d.locked)snprintf(d.state,sizeof d.state,"LOCKED OUT");
+  if(laser&&s.det.laserGunId){
+   const char* name=laserName(a.laserId);
+   if(name){snprintf(d.frequency,sizeof d.frequency,"%s",name);d.units[0]=0;}
+  }
+  if(jam)laserState(d.state,sizeof d.state,true,d.jamming,a.rcv,d.muted);
+  else if(d.locked)snprintf(d.state,sizeof d.state,"LOCKED OUT");
+  else if(laser)laserState(d.state,sizeof d.state,false,false,0,d.muted);
   else if(d.muted)snprintf(d.state,sizeof d.state,"MUTED");
-  else if(laser)snprintf(d.state,sizeof d.state,"%s",a.hasRcv?"LASER TELEMETRY":"LASER DETECTED");
   else if(multi)snprintf(d.state,sizeof d.state,"%u RADAR%s",(unsigned)s.alerts.alerts.size(),pv.link==1&&pv.on?" + PI":"");
-  if(gAlertBtns&&!multi&&!laser){
-   bool muted=muteObserve(a,false);
+  if(gAlertBtns&&!multi){
+   bool muted=muteObserve(a,jam);
    if(mutePending>=0){if((mutePending==1)==muted||millis()-mutePendingMs>8000)mutePending=-1;else muted=mutePending==1;}
-   d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",muted?"UNMUTE":"MUTE");
-   if(!gV1Active&&(d.locked||r8::canLockOut(s.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())snprintf(d.lock,sizeof d.lock,"%s",d.locked?"UNLOCK":"LOCK OUT");
+   d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",d.jamming?"DISARM":muted?"UNMUTE":"MUTE");
+   if(!laser&&!gV1Active&&(d.locked||r8::canLockOut(s.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())snprintf(d.lock,sizeof d.lock,"%s",d.locked?"UNLOCK":"LOCK OUT");
   }
  }else if(v.mode==M_CAM){
   d.mode=crowclassic::Mode::Camera;d.bandColor=classicArrow(s.det,r8::BG_GATSO,'F');
@@ -1105,21 +1131,29 @@ static void loop(const View& v){
   touchPiKind=presentation==Presentation::Pi?pv.kind:0;
  }
  #if CROWPANEL_CLASSIC
- const auto classicData=makeClassicData(v,snapshot,pv,primary,multi);
  static char previousAlert[96]="";
  char currentAlert[96]="";
  if(presentation==Presentation::Detector&&primary>=0){
   const auto& a=snapshot.alerts.alerts[primary];
   snprintf(currentAlert,sizeof currentAlert,"%s|%s|%c",a.band.c_str(),a.freqStr.c_str(),a.dir);
  }
- if(strcmp(previousAlert,currentAlert)){if(tap.tracking)tap.canceled=true;strlcpy(previousAlert,currentAlert,sizeof previousAlert);}
+ if(strcmp(previousAlert,currentAlert)){if(tap.tracking)tap.canceled=true;classicDisarmMs=0;strlcpy(previousAlert,currentAlert,sizeof previousAlert);}
+ const auto classicData=makeClassicData(v,snapshot,pv,primary,multi);
+ static bool previousJamming=false;
+ if(previousJamming!=classicData.jamming){if(tap.tracking)tap.canceled=true;previousJamming=classicData.jamming;}
 #endif
  static uint32_t lastTouch=0;
  if(millis()-lastTouch>=10){
   lastTouch=millis();
   int x=0,y=0;
   const bool sample=xt::read(x,y);
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?(multi?110:100+static_cast<int>(presentation)):menuOpen?1+menuPage:0,1)){
+  int touchRotation=1;
+#if CROWPANEL_CLASSIC
+  const auto orientation=croworientation::forLayout(gLayout,menuOpen);
+  if(sample)orientation.point(x,y);
+  touchRotation=1+int(orientation.x)+2*int(orientation.y);
+#endif
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?(multi?110:100+static_cast<int>(presentation)):menuOpen?1+menuPage:0,touchRotation)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
 #if CROWPANEL_CLASSIC
    if(menuOpen)menuTap(ux,uy);
@@ -1159,6 +1193,9 @@ static void loop(const View& v){
 #endif
   }
  }
+ #if CROWPANEL_CLASSIC
+ runtime.orient(croworientation::forLayout(gLayout,menuOpen));
+#endif
  if(menuOpen){
 #if CROWPANEL_CLASSIC
   classicLive.invalidate();

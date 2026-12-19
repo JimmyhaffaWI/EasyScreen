@@ -1,5 +1,6 @@
 #include "../../src/boards/crowpanel/classic_native.h"
 #include "../../src/boards/crowpanel/strata_menu.h"
+#include "../../src/boards/crowpanel/orientation.h"
 #include <string>
 #include <cassert>
 using namespace crowclassic;
@@ -10,11 +11,18 @@ struct Painter {
  bool changed(int i,const char*s){if(valid[i]&&keys[i]==s)return false;keys[i]=s;valid[i]=true;return true;}
  void nativeRect(int x,int y,int w,int h,unsigned){assert(crownative::fits({x,y,w,h}));if(w==480&&h==320)++full;++count;}
  void nativeFrame(int x,int y,int w,int h,unsigned c){nativeRect(x,y,w,h,c);}
+ void nativeCircle(int x,int y,int r,unsigned c){nativeRect(x-r,y-r,2*r+1,2*r+1,c);}
  void nativeTriangle(int x,int y,int a,int b,int c,int d,unsigned){assert(x>=0&&x<480&&a>=0&&a<480&&c>=0&&c<480&&y>=0&&y<320&&b>=0&&b<320&&d>=0&&d<320);++count;}
  void nativeText(int x,int y,int w,int h,const char*,unsigned c,int,unsigned){nativeRect(x,y,w,h,c);}
  bool nativeLogo(int x,int y,int w,int h,int,int){nativeRect(x,y,w,h,0);return true;}
 };
 int main(){
+ char st[64];
+ assert(activeJamming(true,2,false)&&!activeJamming(true,2,true)&&!activeJamming(false,2,false));
+ laserState(st,sizeof st,true,true,0,false);assert(std::string(st)=="JAMMING");
+ laserState(st,sizeof st,true,false,3,true);assert(std::string(st)=="RECEIVE ONLY 3s - MUTED");
+ laserState(st,sizeof st,true,false,0,false);assert(std::string(st)=="DISARMED");
+ assert(laserName(0)&&laserName(19)&&!laserName(20)&&!laserName(-1));
  Painter p;Live live;Data d;d.scanning=true;
  std::strcpy(d.info,"65");std::strcpy(d.unit,"MPH");std::strcpy(d.band,"CLEAR");
  live.render(p,d,0);assert(p.full==1&&p.count>0);
@@ -32,6 +40,20 @@ int main(){
  d.mode=Mode::Pi;d.meter=true;live.render(p,d,0);assert(p.full==4);
  d.mode=Mode::Idle;d.logoMake=3;live.render(p,d,0);assert(p.full==5);
  live.invalidate();live.render(p,d,0);assert(p.full==6);
- auto m=crowmenu::rows(crowmenu::Display,true,false,true);assert(m.count==3);
+ d.logoMake=-1;d.compass=true;
+ assert(headingIndex("N")==0&&headingIndex("NE")==2&&headingIndex("W")==12&&headingIndex("--")==-1);
+ for(int h=-1;h<16;h++){d.heading=h;live.render(p,d,0);assert(p.count>0);live.render(p,d,0);assert(p.count==0);}
+ for(int layout=0;layout<4;layout++)for(bool menu:{false,true}){
+  auto t=croworientation::forLayout(layout,menu);
+  assert(t.x==(menu?(layout==1||layout==3):(layout==1||layout==2)));
+  assert(t.y==(layout==1||layout==3));
+  int x=13,y=27;t.point(x,y);const auto r=t.rect({13,27,3,2});
+  assert(x==r.x+(t.x?2:0)&&y==r.y+(t.y?1:0));
+  int pixels[]={0,1,2,3,4,5};t.pixels(pixels,3,2);
+  for(int j=0;j<2;j++)for(int i=0;i<3;i++)assert(pixels[j*3+i]==(t.y?1-j:j)*3+(t.x?2-i:i));
+  t.point(x,y);assert(x==13&&y==27);
+  x=414;y=282;t.point(x,y);t.point(x,y);assert(hit(d,x,y)==Action::Menu);
+ }
+ auto m=crowmenu::rows(crowmenu::Display,true,false,true);assert(m.count==4&&m.items[3]==crowmenu::Item::Layout);
  assert(crowmenu::rows(crowmenu::Display,true,false).count==5);
 }
