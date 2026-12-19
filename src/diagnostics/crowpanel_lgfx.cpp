@@ -28,40 +28,15 @@ static void clicked(lv_event_t*){
  static unsigned count=0;
  lv_label_set_text_fmt(touchLabel,"Touch count: %u",++count);
 }
-static lv_disp_draw_buf_t buffers;
-static lv_disp_drv_t driver;
-static lv_obj_t* label;
-static lv_obj_t* bar;
-static uint32_t pixels=0, transferUs=0, flushes=0;
-static void flush(lv_disp_drv_t* d,const lv_area_t* a,lv_color_t* c){
- const uint32_t start=micros();
- const int w=a->x2-a->x1+1,h=a->y2-a->y1+1;
- lcd.startWrite();
- lcd.pushImageDMA(a->x1,a->y1,w,h,reinterpret_cast<lgfx::rgb565_t*>(c));
- lcd.waitDMA(); lcd.endWrite();
- transferUs+=micros()-start; pixels+=w*h; ++flushes;
- lv_disp_flush_ready(d);
-}
+#include "../boards/crowpanel/lvgl_runtime.h"
+static CrowLvglRuntime runtime(lcd);
 void setup(){
  Serial.begin(115200);
  pinMode(38,OUTPUT); digitalWrite(38,LOW);
  lcd.init(); lcd.setRotation(1); lcd.fillScreen(0);
  digitalWrite(38,HIGH);
- lv_init();
- static_assert(LV_COLOR_DEPTH==16,"RGB565 required");
- constexpr size_t count=480*24;
- auto* a=static_cast<lv_color_t*>(heap_caps_malloc(count*sizeof(lv_color_t),MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL));
- auto* b=static_cast<lv_color_t*>(heap_caps_malloc(count*sizeof(lv_color_t),MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL));
- if(!a||!b){lcd.setCursor(12,12);lcd.print("DMA buffer allocation failed");while(true)delay(1000);}
- lv_disp_draw_buf_init(&buffers,a,b,count);
- lv_disp_drv_init(&driver);driver.hor_res=480;driver.ver_res=320;
- driver.draw_buf=&buffers;driver.flush_cb=flush;lv_disp_drv_register(&driver);
- auto* frame=heap_caps_malloc(480*320*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
- if(!frame){lcd.setCursor(12,12);lcd.print("Canvas allocation failed");while(true)delay(1000);}
- auto* canvas=lv_canvas_create(lv_scr_act());
- lv_canvas_set_buffer(canvas,frame,480,320,LV_IMG_CF_TRUE_COLOR);
- lv_obj_set_pos(canvas,0,0);
- lv_canvas_fill_bg(canvas,lv_color_hex(strata::bg),LV_OPA_COVER);
+ auto* canvas=runtime.begin(strata::bg);
+ if(!canvas){lcd.setCursor(12,12);lcd.print("LVGL buffer allocation failed");while(true)delay(1000);}
  static StrataLvgl renderer(canvas);strataRenderer=&renderer;
  lv_obj_add_flag(canvas,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(canvas,switchPanel,LV_EVENT_CLICKED,nullptr);
@@ -74,8 +49,8 @@ void setup(){
 
 }
 void loop(){
- static uint32_t last=millis(),report=last;
- uint32_t now=millis();lv_tick_inc(now-last);last=now;
+ static uint32_t report=millis();
+ uint32_t now=millis();runtime.tick(now);
  static uint32_t lastDraw=0;
  static uint32_t lastPanel=0;
  static unsigned switches=0;
@@ -111,11 +86,11 @@ void loop(){
  }
  strataRenderer->endFrame();
  }
- lv_timer_handler();
+ runtime.service();
  if(now-report>=1000){
  report=now;
- char msg[240];snprintf(msg,sizeof(msg),"LVGL + LovyanGFX\\n%lu px / %lu us / %lu flushes / panel=%d switches=%u pi=%u heap=%lu min=%lu psram=%lu",(unsigned long)pixels,(unsigned long)transferUs,(unsigned long)flushes,(int)demo.panel,switches,(unsigned)(demo.pi[0]!=0),(unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned long)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
- Serial.println(msg);pixels=transferUs=flushes=0;
+ char msg[240];snprintf(msg,sizeof(msg),"LVGL + LovyanGFX\\n%lu px / %lu us / %lu flushes / panel=%d switches=%u pi=%u heap=%lu min=%lu psram=%lu",(unsigned long)runtime.pixels,(unsigned long)runtime.transferUs,(unsigned long)runtime.flushes,(int)demo.panel,switches,(unsigned)(demo.pi[0]!=0),(unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned long)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+ Serial.println(msg);runtime.pixels=runtime.transferUs=runtime.flushes=0;
  }
  delay(5);
 }
