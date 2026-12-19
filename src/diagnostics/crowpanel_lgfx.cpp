@@ -99,7 +99,9 @@ void loop(){
  if(now-lastDraw>=100){
  lastDraw=now;demo.speed=(now/500)%121;demo.heading=(now/3000)%8;
  snprintf(demo.clock,sizeof demo.clock,"12:%02u",(unsigned)(now/60000)%60);
+ strataRenderer->beginFrame();
  strata::draw(*strataRenderer,demo,strata::lime,true,true);
+ strataRenderer->endFrame();
  }
  lv_timer_handler();
  if(now-report>=1000){
