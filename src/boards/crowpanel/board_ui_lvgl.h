@@ -243,6 +243,44 @@ static void editorTap(int x,int y){
  }
  editError=false;menuDirty=true;
 }
+static constexpr int BRAND_PAGE_SIZE=10;
+static constexpr int BRAND_PAGE_COUNT=(strata::MAKE_COUNT+BRAND_PAGE_SIZE-1)/BRAND_PAGE_SIZE;
+static int brandPage=0;
+static void drawBrandPicker(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"SELECT VEHICLE MAKE",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int slot=0;slot<BRAND_PAGE_SIZE;slot++){
+  const int i=brandPage*BRAND_PAGE_SIZE+slot;
+  if(i>=strata::MAKE_COUNT)break;
+  const bool selected=i==gStrataBrand;
+  g.textBg(4+(slot%2)*160,36+(slot/2)*33,152,30,
+   strata::brands[i],selected?strata::contrast(a):strata::white,0,selected?a:0x26303A);
+ }
+ char page[20];snprintf(page,sizeof page,"%d / %d",brandPage+1,BRAND_PAGE_COUNT);
+ g.textBg(4,205,100,31,"PREVIOUS",brandPage>0?strata::white:strata::grey,0,0x26303A);
+ g.text(108,205,104,31,page,a,0);
+ g.textBg(216,205,100,31,"NEXT",brandPage+1<BRAND_PAGE_COUNT?strata::white:strata::grey,0,0x26303A);
+ g.endFrame();
+}
+static void brandPickerTap(int x,int y){
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y>=205&&y<236){
+  if(x>=4&&x<104&&brandPage>0){--brandPage;menuDirty=true;}
+  else if(x>=216&&x<316&&brandPage+1<BRAND_PAGE_COUNT){++brandPage;menuDirty=true;}
+  return;
+ }
+ if(y<36||y>=201)return;
+ const int col=x/160,row=(y-36)/33;
+ if(x%160<4||x%160>=156||(y-36)%33>=30)return;
+ const int i=brandPage*BRAND_PAGE_SIZE+row*2+col;
+ if(i>=strata::MAKE_COUNT)return;
+ if(i!=gStrataBrand){gStrataBrand=i;prefs.putUChar("stbrand",gStrataBrand);}
+ menuPage=0;menuDirty=true;live.invalidate();
+}
 static void drawMenu(){
 #if !DEMO_MODE
  if(menuPage==6){
@@ -254,6 +292,7 @@ static void drawMenu(){
 #endif
  if(!menuDirty)return;
  menuDirty=false;
+ if(menuPage==11){drawBrandPicker();return;}
  if(menuPage==10){drawUpdateInfo();return;}
  if(menuPage==7){drawPhoneConfirm();return;}
  if(menuPage==2||menuPage==3){drawEditor();return;}
@@ -286,6 +325,7 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==11){brandPickerTap(x,y);return;}
  if(menuPage==10){
   if(y<32&&x>=260){menuPage=9;menuDirty=true;}
 #if CROWPANEL_LVGL_OTA_READY
@@ -342,7 +382,7 @@ static void menuTap(int x,int y){
  switch(row){
  case 0:gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);break;
  case 1:gStAccent=(gStAccent+1)%strata::COLOR_COUNT;prefs.putUChar("staccent",gStAccent);break;
- case 2:gStrataBrand=(gStrataBrand+1)%strata::MAKE_COUNT;prefs.putUChar("stbrand",gStrataBrand);break;
+ case 2:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
  case 3:gStrataLogo=(gStrataLogo+1)%strata::LOGO_STYLE_COUNT;prefs.putUChar("stlogo",gStrataLogo);break;
  case 4:menuPage=1;break;
  }
