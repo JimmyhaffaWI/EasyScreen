@@ -440,6 +440,10 @@ static void loop(const View& v){
    if(locked||muted)snprintf(warning.note,sizeof warning.note,"%s",locked?"LOCKED OUT":"MUTED");
    else if(snapshot.alerts.alerts.size()>1)snprintf(warning.note,sizeof warning.note,"%u ALERTS",(unsigned)snapshot.alerts.alerts.size());
    else if(laser)snprintf(warning.note,sizeof warning.note,"LASER DETECTED");
+  }else if(v.mode!=M_ALERT&&pv.on){
+   snprintf(warning.title,sizeof warning.title,"%s",piKindWord(pv.kind));
+   warning.color=pv.kind=='C'?0xA855F7:0x448AFF;
+   warning.dir='N';warning.bar=false;
   }else{
    snprintf(warning.title,sizeof warning.title,"ALERT");
    snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
