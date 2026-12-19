@@ -30,7 +30,7 @@ int main(){
   assert(has(display,I::Brightness)&&has(display,I::OpenVehicle)&&has(display,I::PiIndicator)==pi);
   assert(has(rows(Vehicle,pi,demo),I::LogoStyle));
   auto clock=rows(Clock,pi,demo);
-  assert(has(clock,I::ClockFormat)&&has(clock,I::TimeZone)&&has(clock,I::SetClock));
+  assert(has(clock,I::ClockFormat)&&has(clock,I::TimeZone)&&has(clock,I::SetClock)&&has(clock,I::RtcStatus));
   assert(!has(clock,I::Brightness)&&!has(clock,I::PiIndicator));
   auto conn=rows(Connections,pi,demo);
   assert(has(conn,I::SelectDetector)==!demo);
