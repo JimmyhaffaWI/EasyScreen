@@ -3,5 +3,30 @@
   "button": "CroPanel Advance 3.5",
   "ds1": true,
   "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
-  "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin"
+  "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin",
+  "themes": [
+    {
+      "name": "Strata",
+      "by": "Jimmyhaffa",
+      "desc": "Native 480 × 320 Strata dashboard.",
+      "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
+      "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin"
+    },
+    {
+      "name": "Classic",
+      "by": "Jimmyhaffa",
+      "desc": "Original Classic look tailored to the 480 × 320 CrowPanel.",
+      "real": "crowpanel_classic/dist/crowpanel_classic-full-0x0.bin",
+      "demo": "crowpanel_classic/dist/crowpanel_classic_demo-full-0x0.bin",
+      "optionalUntilPublished": true
+    },
+    {
+      "name": "Uniden",
+      "by": "Vortex Radar",
+      "desc": "EasyScreen Uniden look tailored to the 480 × 320 CrowPanel.",
+      "real": "crowpanel_uniden/dist/crowpanel_uniden-full-0x0.bin",
+      "demo": "crowpanel_uniden/dist/crowpanel_uniden_demo-full-0x0.bin",
+      "optionalUntilPublished": true
+    }
+  ]
 }

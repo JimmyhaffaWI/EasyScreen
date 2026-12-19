@@ -4,7 +4,7 @@ name: Refresh published installer
 on:
   push:
     branches: [main]
-    paths: ['cyd/tools/board.json', 't4s3/tools/board.json', 'tools/tool_template.html', '.github/workflows/installer-refresh.yml']
+    paths: ['cyd/tools/board.json', 't4s3/tools/board.json', 'crowpanel/tools/board.json', 'tools/make_tool.py', 'tools/tool_template.html', '.github/workflows/installer-refresh.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,7 +20,9 @@ jobs:
       - name: Validate installer settings before refreshing
         env:
           CHROME: /usr/bin/google-chrome
-        run: python3 tools/test_installer_settings.py
+        run: |
+          python3 tools/test_crowpanel_catalog.py
+          python3 tools/test_installer_settings.py
       - name: Regenerate the existing release installer
         run: |
           set -euo pipefail
@@ -36,3 +38,4 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m 'Refresh self-contained installer from published firmware'
           git push origin HEAD:main
+

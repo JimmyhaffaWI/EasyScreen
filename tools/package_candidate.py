@@ -18,10 +18,11 @@ def collect(board, dest, manifest="latest.json"):
             shutil.copyfile(images/name, dest/name)
     subprocess.run([sys.executable, "tools/make_manifest.py", board, str(dest), manifest], check=True)
 
-for board in ("t4s3", "cyd", "cyd_classic", "cyd_vortex", "cyd_valentine", "cyd_redline", "cyd_scope", "cyd_horizon", "cyd_nexus", "cyd_strata", "crowpanel", "crowpanel_horizon", "crowpanel_strata"):
+for board in ("t4s3", "cyd", "cyd_classic", "cyd_vortex", "cyd_valentine", "cyd_redline", "cyd_scope", "cyd_horizon", "cyd_nexus", "cyd_strata", "crowpanel", "crowpanel_horizon", "crowpanel_strata", "crowpanel_classic", "crowpanel_uniden"):
     collect(board, board+"/dist")
 for theme in ("classic", "scope", "redline", "valentine", "horizon", "nexus", "strata"):
     collect("t4s3_"+theme, "t4s3/dist", "latest-"+theme+".json")
 Path("spotter/dist").mkdir(parents=True, exist_ok=True)
 shutil.copyfile(images/"spotter_esp32-full-0x0.bin", "spotter/dist/spotter_esp32-full-0x0.bin")
 subprocess.run([sys.executable, "tools/make_tool.py"], check=True)
+
