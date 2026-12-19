@@ -368,7 +368,7 @@ static void alertTap(const View& v,int x,int y){
 }
 // Compact multi-alert view, local to CrowPanel; secondary rows are read-only.
 static void multiWarning(StrataLvgl& g,const strata::Data& data,
- const strata::Warning& w,const r8::AlertSnapshot& alerts,int primary,bool reset){
+ const strata::Warning& w,const r8::AlertSnapshot& alerts,int primary,const PiView& pv,bool reset){
  g.beginFrame();
  if(reset){g.reset();g.rect(0,0,320,240,strata::bg);}
  strata::header(g,data,strata::palette[gStAccent],true);
@@ -383,8 +383,9 @@ static void multiWarning(StrataLvgl& g,const strata::Data& data,
   g.text(108,72,208,28,w.note,strata::white,0);
   if(w.bar)for(int i=0;i<8;i++)g.rect(10+i*38,106,32,16,i<w.strength?w.color:strata::grey);
  }
+ const bool piRow=pv.link==1&&pv.on;
  int row=0;
- for(int i=0;i<(int)alerts.alerts.size()&&row<3;i++){
+ for(int i=0;i<(int)alerts.alerts.size()&&row<(piRow?2:3);i++){
   if(i==primary)continue;
   const auto& a=alerts.alerts[i];
   const unsigned color=(a.muteVal==3||a.muteVal==4)?strata::grey:strata::white;
@@ -400,10 +401,24 @@ static void multiWarning(StrataLvgl& g,const strata::Data& data,
   }
   row++;
  }
+ if(piRow){
+  const unsigned color=pv.kind=='C'?0xA855F7:0x448AFF;
+  char label[48];
+  snprintf(label,sizeof label,"%s %s%s",piKindWord(pv.kind),pv.tag,pv.appr?" +":"");
+  snprintf(key,sizeof key,"PI|%s|%d|%u",label,pv.str,color);
+  const int y=134+row*22;
+  if(g.changed(24+row,key)){
+   g.rect(0,y,320,22,strata::bg);
+   g.rect(0,y,2,22,color);
+   g.text(4,y,208,22,label,color,0);
+   for(int j=0;j<8;j++)g.rect(220+j*12,y+6,9,10,j<pv.str?color:strata::grey);
+  }
+  row++;
+ }
  for(;row<3;row++)if(g.changed(24+row,""))g.rect(0,134+row*22,320,22,strata::bg);
- snprintf(key,sizeof key,"%u|%s|%u",(unsigned)alerts.alerts.size(),data.pi,data.piColor);
+ snprintf(key,sizeof key,"%u|%d|%s|%u",(unsigned)alerts.alerts.size(),piRow,data.pi,data.piColor);
  if(g.changed(8,key)){
-  char count[32];snprintf(count,sizeof count,"%u ALERTS",(unsigned)alerts.alerts.size());
+  char count[32];snprintf(count,sizeof count,piRow?"%u RADAR + PI":"%u ALERTS",(unsigned)alerts.alerts.size());
   g.rect(0,202,320,38,strata::bg);
   g.text(4,204,208,32,count,strata::white,0);
   g.text(216,204,100,32,data.pi,data.piColor,0);
@@ -448,7 +463,7 @@ static void loop(const View& v){
   if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100+static_cast<int>(presentation):menuOpen?1+menuPage:0,1)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
    if(alert){
-    if(presentation==Presentation::Detector)alertTap(v,ux,uy);
+    if(presentation==Presentation::Detector){if(!(pv.link==1&&pv.on))alertTap(v,ux,uy);}
     else if(presentation==Presentation::Pi&&gAlertBtns&&uy>=203&&uy<240&&ux>=0&&ux<320){
      const auto currentPi=piView();
      if(currentPi.link==1&&currentPi.on&&currentPi.proto==pv.proto&&
@@ -474,7 +489,7 @@ static void loop(const View& v){
  static bool cameraActive=false;
  static bool multiActive=false;
  const int primary=r8::primaryAlert(snapshot.alerts);
- const bool multi=presentation==Presentation::Detector&&primary>=0&&snapshot.alerts.alerts.size()>1;
+ const bool multi=presentation==Presentation::Detector&&primary>=0&&(snapshot.alerts.alerts.size()>1||(pv.link==1&&pv.on));
  if(multiActive&&!multi){multiActive=false;live.invalidate();}
  if(presentation==Presentation::Camera){
   auto& g=*renderer;
@@ -532,7 +547,7 @@ static void loop(const View& v){
    snprintf(warning.title,sizeof warning.title,"ALERT");
    snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
   }
-  if(multi){multiWarning(*renderer,data,warning,snapshot.alerts,primary,!multiActive);multiActive=true;live.invalidate();}
+  if(multi){multiWarning(*renderer,data,warning,snapshot.alerts,primary,pv,!multiActive);multiActive=true;live.invalidate();}
   else live.render(*renderer,data,strata::palette[gStAccent],&warning);
  }else{
   mutePending=-1;
