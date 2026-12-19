@@ -1,0 +1,748 @@
+#pragma once
+#include "lvgl_runtime.h"
+#include "strata_lvgl.h"
+#include "live_strata.h"
+#include "touch.h"
+#include "net_update.h"
+
+namespace ui {
+static CrowDisplay lcd;
+static CrowLvglRuntime runtime(lcd);
+static StrataLvgl* renderer=nullptr;
+static crowrender::LiveStrata live;
+static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
+static int gStAccent=0,gStPiMode=0;
+static bool gStrata12h=true;
+static bool gAlertBtns=true;
+static char gStrataModel[24]="";
+#include "../strata_data.h"
+// Copy telemetry under the core lock; render only after releasing it.
+struct LiveSnapshot { r8::Telemetry tel; r8::DetSettings det; r8::AlertSnapshot alerts; };
+static LiveSnapshot snap(){Guard gd; return {g.tel,g.det,g.alerts};}
+static int NPICK=0;
+static uint8_t pickList[1]={};
+static const char* infoName(int){return "";}
+static void cfgExtra(){Serial.print(" ui=lvgl-experimental");}
+static bool command(const char*){return false;}
+static void setBrightness(uint8_t duty){ledcWrite(0,duty);}
+static void setLayout(int){live.invalidate();}
+static void requestRebuild(){live.invalidate();}
+static void begin(){
+ gStrataPanel=strata::panel(prefs.getUChar("stpanel",0));
+ gStrataBrand=strata::brand(prefs.getUChar("stbrand",0));
+ gStrataLogo=strata::logoStyle(prefs.getUChar("stlogo",0));
+ gStrataZone=strata::zone(prefs.getUChar("stzone",0));
+ gStrata12h=prefs.getUChar("st12h",1)!=0;
+ gAlertBtns=prefs.getBool("btns",true);
+ gStAccent=strata::colorIndex(prefs.getUChar("staccent",0));
+ gStPiMode=strata::piMode(prefs.getUChar("stpimode",0));
+ strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
+ pinMode(38,OUTPUT);digitalWrite(38,LOW);
+ lcd.init();lcd.setRotation(1);lcd.fillScreen(0);
+ auto* canvas=runtime.begin(strata::bg);
+ if(canvas){
+  static StrataLvgl instance(canvas);
+  renderer=&instance;
+  xt::begin();
+ }else{
+  lcd.setCursor(12,12);lcd.print("LVGL allocation failed");
+ }
+ ledcSetup(0,5000,8);ledcAttachPin(38,0);
+}
+static bool menuOpen=false, menuDirty=true;
+static int menuPage=0;
+// Enable only after a matching release manifest and OTA layout are validated.
+#ifndef CROWPANEL_LVGL_OTA_READY
+#define CROWPANEL_LVGL_OTA_READY 0
+#endif
+#if CROWPANEL_LVGL_OTA_READY
+static void updateStatus(const char* msg){
+ Serial.printf("[lvgl update] %s\n",msg);
+ prefs.putString("updstep",msg);
+ renderer->beginFrame();
+ renderer->rect(0,0,320,240,strata::bg);
+ renderer->text(0,12,320,40,"SOFTWARE UPDATE",strata::white,1);
+ renderer->text(8,72,304,64,msg,strata::white,0);
+ renderer->text(8,196,304,32,"BOOT button = cancel",strata::grey,0);
+ renderer->endFrame();
+ runtime.tick(millis());runtime.service();
+}
+static void updateProgress(int pct){
+ renderer->beginFrame();
+ renderer->rect(8,150,304,20,strata::grey);
+ if(pct>0)renderer->rect(8,150,304*pct/100,20,strata::palette[gStAccent]);
+ renderer->endFrame();runtime.tick(millis());runtime.service();
+}
+static void updateTask(void*){
+ const String ssid=prefs.getString("ssid",""),pass=prefs.getString("pass","");
+ String err;net::Manifest m;bool ok=false;
+ if(!ssid.length())err="Wi-Fi not configured";
+ else if(!net::maxApp())err="No spare OTA slot";
+ else {
+  gLinkEnabled=false;
+#if !DEMO_MODE
+  relayStop();
+#endif
+  if(dg::wifiOn)dg::wifiStop();
+  updateStatus("Pausing Bluetooth...");
+#if !DEMO_MODE
+  const uint32_t start=millis();
+  while(!gBleStopped&&millis()-start<9000)delay(50);
+  if(!gBleStopped)err="Bluetooth did not stop";
+  else NimBLEDevice::deinit(false);
+#endif
+  if(!err.length()){
+   if(!net::join(ssid.c_str(),pass.c_str(),updateStatus))err="Wi-Fi connection failed";
+   else if(!net::syncClock(updateStatus))err="Clock sync failed";
+   else if(net::fetchManifest(m,DEMO_MODE,updateStatus,err)){
+    if(m.build==FW_BUILD)updateStatus("Already up to date");
+    else ok=net::install(m,updateStatus,updateProgress,err);
+   }
+  }
+ }
+ WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
+ updateStatus(ok?"Installed. Restarting...":err.length()?err.c_str():"Already up to date");
+ delay(2500);ESP.restart();
+ vTaskDelete(nullptr);
+}
+static void startUpdate(){
+ if(xTaskCreatePinnedToCore(updateTask,"lvgl-ota",24576,nullptr,2,nullptr,1)!=pdPASS){
+  prefs.putString("updstep","No memory for update task");menuDirty=true;return;
+ }
+ for(;;)delay(50);
+}
+#endif
+static void drawUpdateInfo(){
+ auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ const String ssid=prefs.getString("ssid","");
+ const String last=prefs.getString("updstep","");
+ char version[80];snprintf(version,sizeof version,"Installed: %s",FW_BUILD);
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,250,32,"SOFTWARE UPDATE",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ g.rowText(8,38,304,28,version,strata::white,0);
+ g.rowText(8,70,304,28,ssid.length()?ssid.c_str():"Wi-Fi not configured",strata::white,0);
+ g.rowText(8,102,304,28,last.length()?last.c_str():"No previous update recorded",strata::grey,0);
+#if CROWPANEL_LVGL_OTA_READY
+ g.text(8,138,304,32,"Bluetooth pauses during update",a,0);
+ g.textBg(8,176,304,42,"INSTALL UPDATE",strata::contrast(a),0,a);
+#else
+ g.text(8,138,304,32,"Experimental firmware: USB updates only",a,0);
+ g.text(8,176,304,42,"OTA disabled until matching release is validated",strata::white,0);
+#endif
+ g.endFrame();
+}
+static uint32_t diagLast=0,diagPixels=0,diagUs=0,diagFlush=0;
+static void drawDiagnostics(const View& v){
+ const uint32_t now=millis();
+ if(!menuDirty&&now-diagLast<1000)return;
+ const uint32_t elapsed=now-diagLast;
+ const uint32_t pixels=runtime.pixels-diagPixels,us=runtime.transferUs-diagUs,flushes=runtime.flushes-diagFlush;
+ diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;diagLast=now;menuDirty=false;
+ auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ char rows[5][64];
+ snprintf(rows[0],64,"Detector: %s | BT: %s",v.connected?"connected":"offline",v.linkOn?"on":"off");
+ snprintf(rows[1],64,"Internal heap: %lu / min %lu KB",(unsigned long)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)/1024),(unsigned long)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)/1024));
+ snprintf(rows[2],64,"Free PSRAM: %lu KB",(unsigned long)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)/1024));
+ snprintf(rows[3],64,"Pixels: %lu | Flushes: %lu",(unsigned long)pixels,(unsigned long)flushes);
+ snprintf(rows[4],64,"Transfer: %lu ms / %lu ms",(unsigned long)(us/1000),(unsigned long)elapsed);
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,250,32,"DIAGNOSTICS",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int i=0;i<5;i++)g.rowText(8,36+i*40,304,38,rows[i],strata::white,0);
+ g.endFrame();
+}
+static void drawPhoneConfirm(){
+ auto& g=*renderer;
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,320,40,"FORGET PAIRED PHONES?",strata::white,1);
+ g.text(8,52,304,32,"All phone pairings will be removed.",strata::white,0);
+ g.text(8,88,304,32,"Detector pairing stays saved.",strata::white,0);
+ g.textBg(8,180,148,48,"CANCEL",strata::white,0,0x26303A);
+ g.textBg(164,180,148,48,"FORGET",strata::white,0,0xB3261E);
+ g.endFrame();
+}
+#if !DEMO_MODE
+static PickDet shownDet[4]={};
+static int shownCount=0;
+static uint32_t lastDetRefresh=0;
+static void drawDetectors(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ PickDet found[7];int n;
+ {Guard gd;n=gPickN;memcpy(found,gPick,sizeof gPick);}
+ shownCount=0;
+ for(int i=0;i<n&&i<7&&shownCount<4;i++)
+  if(found[i].addr[0]&&millis()-found[i].seen<45000)shownDet[shownCount++]=found[i];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,250,30,"SELECT DETECTOR",strata::white,1);
+ g.textBg(260,0,60,30,"BACK",strata::contrast(a),0,a);
+ const char* status=gPickState==1?"Connecting...":gPickState==2?"Connected":gPickState==3?"Pairing failed":shownCount?"Tap a detector":"Searching...";
+ g.text(0,32,320,24,status,a,0);
+ for(int i=0;i<shownCount;i++){
+  const int y=58+i*33;
+  g.rowText(8,y,155,30,shownDet[i].name,strata::white,0);
+  g.text(165,y,150,30,shownDet[i].addr,a,0);
+ }
+ g.textBg(8,196,304,40,"RESCAN",strata::contrast(a),0,a);
+ g.endFrame();
+}
+static void detectorTap(int x,int y){
+ if(y<32&&x>=260){menuPage=5;menuDirty=true;return;}
+ if(y>=196){gScanReq=true;menuDirty=true;return;}
+ if(y<58||y>=190||gPickState==1)return;
+ const int i=(y-58)/33;
+ if(i>=shownCount)return;
+ {Guard gd;
+  strlcpy(gPickAddr,shownDet[i].addr,sizeof gPickAddr);
+  strlcpy(gPickName,shownDet[i].name,sizeof gPickName);
+  gPickType=shownDet[i].type?shownDet[i].type:1;
+ }
+ gPickState=1;gPickGo=true;menuDirty=true;
+}
+#endif
+static char edit[24]="";
+static bool editError=false;
+static const char keyboard[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -/."; 
+static void startEdit(int page){
+ menuPage=page;editError=false;
+ if(page==2)strlcpy(edit,gStrataModel,sizeof edit);
+ else edit[0]=0;
+ menuDirty=true;
+}
+static void drawEditor(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,320,28,menuPage==2?"VEHICLE MODEL":"LOCAL TIME YYYYMMDDHHMM",strata::white,0);
+ g.text(0,28,320,32,edit[0]?edit:"_",a,0);
+ const char* keys=menuPage==2?keyboard:"0123456789";
+ const int n=strlen(keys);
+ for(int i=0;i<n;i++){
+  char k[]={keys[i],0};
+  g.textBg((i%10)*32+1,64+(i/10)*32,30,30,k,strata::white,0,0x26303A);
+ }
+ g.text(0,194,320,14,editError?"INVALID DATE / TIME":"",0xFF3B30,0);
+ g.textBg(0,210,105,30,"CANCEL",strata::white,0,0x26303A);
+ g.textBg(107,210,105,30,"DELETE",strata::white,0,0x26303A);
+ g.textBg(214,210,106,30,"SAVE",strata::contrast(a),0,a);
+ g.endFrame();
+}
+static void editorTap(int x,int y){
+ const size_t n=strlen(edit);
+ if(y>=210){
+  if(x<106){menuPage=4;}
+  else if(x<213){if(n)edit[n-1]=0;}
+  else if(menuPage==2){strlcpy(gStrataModel,edit,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);menuPage=4;}
+  else if(strata::setLocalClock(edit,gStrataZone)){menuPage=4;}
+  else {editError=true;menuDirty=true;return;}
+ }else if(y>=64&&y<192){
+  const char* keys=menuPage==2?keyboard:"0123456789";
+  const int i=((y-64)/32)*10+x/32;
+  if(i<(int)strlen(keys)&&n<(menuPage==2?sizeof edit-1:12)){edit[n]=keys[i];edit[n+1]=0;}
+ }
+ editError=false;menuDirty=true;
+}
+static constexpr int BRAND_PAGE_SIZE=10;
+static constexpr int BRAND_PAGE_COUNT=(strata::MAKE_COUNT+BRAND_PAGE_SIZE-1)/BRAND_PAGE_SIZE;
+static int brandPage=0;
+static void drawBrandPicker(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"SELECT VEHICLE MAKE",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int slot=0;slot<BRAND_PAGE_SIZE;slot++){
+  const int i=brandPage*BRAND_PAGE_SIZE+slot;
+  if(i>=strata::MAKE_COUNT)break;
+  const bool selected=i==gStrataBrand;
+  g.textBg(4+(slot%2)*160,36+(slot/2)*33,152,30,
+   strata::brands[i],selected?strata::contrast(a):strata::white,0,selected?a:0x26303A);
+ }
+ char page[20];snprintf(page,sizeof page,"%d / %d",brandPage+1,BRAND_PAGE_COUNT);
+ g.textBg(4,205,100,31,"PREVIOUS",brandPage>0?strata::white:strata::grey,0,0x26303A);
+ g.text(108,205,104,31,page,a,0);
+ g.textBg(216,205,100,31,"NEXT",brandPage+1<BRAND_PAGE_COUNT?strata::white:strata::grey,0,0x26303A);
+ g.endFrame();
+}
+static void brandPickerTap(int x,int y){
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y>=205&&y<236){
+  if(x>=4&&x<104&&brandPage>0){--brandPage;menuDirty=true;}
+  else if(x>=216&&x<316&&brandPage+1<BRAND_PAGE_COUNT){++brandPage;menuDirty=true;}
+  return;
+ }
+ if(y<36||y>=201)return;
+ const int col=x/160,row=(y-36)/33;
+ if(x%160<4||x%160>=156||(y-36)%33>=30)return;
+ const int i=brandPage*BRAND_PAGE_SIZE+row*2+col;
+ if(i>=strata::MAKE_COUNT)return;
+ if(i!=gStrataBrand){gStrataBrand=i;prefs.putUChar("stbrand",gStrataBrand);}
+ menuPage=0;menuDirty=true;live.invalidate();
+}
+static void drawAccentPicker(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"SELECT ACCENT COLOR",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int i=0;i<strata::COLOR_COUNT;i++){
+  const int x=4+(i%2)*160,y=36+(i/2)*40;
+  const unsigned color=strata::palette[i];
+  char label[32];snprintf(label,sizeof label,"%s%s",strata::colorNames[i],i==gStAccent?" *":"");
+  g.textBg(x,y,152,36,label,strata::contrast(color),0,color);
+ }
+ g.endFrame();
+}
+static void accentPickerTap(int x,int y){
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y<36||y>=236||x%160<4||x%160>=156||(y-36)%40>=36)return;
+ const int i=((y-36)/40)*2+x/160;
+ if(i>=strata::COLOR_COUNT)return;
+ if(i!=gStAccent){gStAccent=i;prefs.putUChar("staccent",gStAccent);}
+ menuPage=0;menuDirty=true;live.invalidate();
+}
+static void drawPanelPicker(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"SELECT INFO PANEL",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int i=0;i<strata::PANEL_COUNT;i++){
+  const bool selected=i==gStrataPanel;
+  g.textBg(4+(i%2)*160,36+(i/2)*48,152,44,
+   strata::panels[i],selected?strata::contrast(a):strata::white,0,selected?a:0x26303A);
+ }
+ g.endFrame();
+}
+static void panelPickerTap(int x,int y){
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y<36||y>=228||x%160<4||x%160>=156||(y-36)%48>=44)return;
+ const int i=((y-36)/48)*2+x/160;
+ if(i>=strata::PANEL_COUNT)return;
+ if(i!=gStrataPanel){gStrataPanel=i;prefs.putUChar("stpanel",gStrataPanel);}
+ menuPage=0;menuDirty=true;live.invalidate();
+}
+static constexpr int ZONE_PAGE_SIZE=10;
+static constexpr int ZONE_PAGE_COUNT=(strata::ZONE_COUNT+ZONE_PAGE_SIZE-1)/ZONE_PAGE_SIZE;
+static int zonePage=0;
+static void drawZonePicker(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"SELECT TIME ZONE",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int slot=0;slot<ZONE_PAGE_SIZE;slot++){
+  const int i=zonePage*ZONE_PAGE_SIZE+slot;
+  if(i>=strata::ZONE_COUNT)break;
+  const bool selected=i==gStrataZone;
+  g.textBg(4+(slot%2)*160,36+(slot/2)*33,152,30,
+   strata::zones[i].name,selected?strata::contrast(a):strata::white,0,selected?a:0x26303A);
+ }
+ char page[20];snprintf(page,sizeof page,"%d / %d",zonePage+1,ZONE_PAGE_COUNT);
+ g.textBg(4,205,100,31,"PREVIOUS",zonePage>0?strata::white:strata::grey,0,0x26303A);
+ g.text(108,205,104,31,page,a,0);
+ g.textBg(216,205,100,31,"NEXT",zonePage+1<ZONE_PAGE_COUNT?strata::white:strata::grey,0,0x26303A);
+ g.endFrame();
+}
+static void zonePickerTap(int x,int y){
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=1;menuDirty=true;return;}
+ if(y>=205&&y<236){
+  if(x>=4&&x<104&&zonePage>0){--zonePage;menuDirty=true;}
+  else if(x>=216&&x<316&&zonePage+1<ZONE_PAGE_COUNT){++zonePage;menuDirty=true;}
+  return;
+ }
+ if(y<36||y>=201||x%160<4||x%160>=156||(y-36)%33>=30)return;
+ const int i=zonePage*ZONE_PAGE_SIZE+((y-36)/33)*2+x/160;
+ if(i>=strata::ZONE_COUNT)return;
+ if(i!=gStrataZone){gStrataZone=i;prefs.putUChar("stzone",gStrataZone);}
+ menuPage=1;menuDirty=true;live.invalidate();
+}
+static void drawStylePicker(){
+ auto& g=*renderer;
+ const bool brightness=menuPage==15;
+ const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
+ const int selected=brightness?gBright:gStrataLogo;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,brightness?"SELECT BRIGHTNESS":"SELECT LOGO STYLE",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ const int rows=(count+1)/2;
+ const int step=192/rows;
+ for(int i=0;i<count;i++){
+  char label[24];
+  if(brightness)snprintf(label,sizeof label,"%u%%",(unsigned)BR_PCT[i]);
+  else snprintf(label,sizeof label,"%s",strata::logoStyles[i]);
+  g.textBg(4+(i%2)*160,36+(i/2)*step,152,step-4,label,
+   i==selected?strata::contrast(a):strata::white,0,i==selected?a:0x26303A);
+ }
+ g.endFrame();
+}
+static void stylePickerTap(int x,int y){
+ const bool brightness=menuPage==15;
+ const int parent=brightness?1:0;
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=parent;menuDirty=true;return;}
+ const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
+ const int step=192/((count+1)/2);
+ if(y<36||y>=36+step*((count+1)/2)||x%160<4||x%160>=156||(y-36)%step>=step-4)return;
+ const int i=((y-36)/step)*2+x/160;
+ if(i>=count)return;
+ if(brightness){
+  if(i!=gBright){gBright=i;prefs.putUChar("bright",gBright);applyBrightness();}
+ }else if(i!=gStrataLogo){gStrataLogo=i;prefs.putUChar("stlogo",gStrataLogo);}
+ menuPage=parent;menuDirty=true;live.invalidate();
+}
+static void drawMenu(){
+#if !DEMO_MODE
+ if(menuPage==6){
+  if(menuDirty||millis()-lastDetRefresh>=1000){
+   lastDetRefresh=millis();menuDirty=false;drawDetectors();
+  }
+  return;
+ }
+#endif
+ if(!menuDirty)return;
+ menuDirty=false;
+ if(menuPage==15||menuPage==16){drawStylePicker();return;}
+ if(menuPage==14){drawZonePicker();return;}
+ if(menuPage==13){drawPanelPicker();return;}
+ if(menuPage==12){drawAccentPicker();return;}
+ if(menuPage==11){drawBrandPicker();return;}
+ if(menuPage==10){drawUpdateInfo();return;}
+ if(menuPage==7){drawPhoneConfirm();return;}
+ if(menuPage==2||menuPage==3){drawEditor();return;}
+ auto& g=*renderer;
+ const unsigned accent=strata::palette[gStAccent];
+ g.beginFrame();
+ g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,240,32,menuPage==9?"SYSTEM / DEVICES":menuPage==5?"CONNECTIVITY":menuPage==4?"EDIT SETTINGS":menuPage?"MORE SETTINGS":"DISPLAY SETTINGS",strata::white,1);
+ g.textBg(260,0,60,32,menuPage==0?"CLOSE":"BACK",strata::contrast(accent),0,accent);
+ char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
+ const char* labels0[]={"Information panel","Accent color","Vehicle make","Logo style","More settings"};
+ const char* values0[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],">"};
+ const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","More / editors"};
+ const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],">"};
+ const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity","System / devices"};
+ char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
+ const char* values4[]={gStrataModel,">","<",">",">"};
+ const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Select detector"};
+ const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF",">"};
+ const char* labels9[]={"Diagnostics","Paired phones","Software update","",""};
+ const char* values9[]={">",gPhoneBonds>=0?bonds:">",">","",""};
+ const char* const* labels=menuPage==9?labels9:menuPage==5?labels5:menuPage==4?labels4:menuPage?labels1:labels0;
+ const char* const* values=menuPage==9?values9:menuPage==5?values5:menuPage==4?values4:menuPage?values1:values0;
+ for(int i=0;i<5;i++){
+  const int y=36+i*40;
+  g.rowText(8,y,130,38,labels[i],strata::white,0);
+  g.text(140,y,172,38,values[i],accent,0);
+  g.rect(8,y+38,304,1,strata::grey);
+ }
+ g.endFrame();
+}
+static void menuTap(int x,int y){
+ if(menuPage==15||menuPage==16){stylePickerTap(x,y);return;}
+ if(menuPage==14){zonePickerTap(x,y);return;}
+ if(menuPage==13){panelPickerTap(x,y);return;}
+ if(menuPage==12){accentPickerTap(x,y);return;}
+ if(menuPage==11){brandPickerTap(x,y);return;}
+ if(menuPage==10){
+  if(y<32&&x>=260){menuPage=9;menuDirty=true;}
+#if CROWPANEL_LVGL_OTA_READY
+  else if(y>=176&&y<218&&x>=8&&x<312)startUpdate();
+#endif
+  return;
+ }
+ if(menuPage==8){if(y<32&&x>=260){menuPage=9;menuDirty=true;}return;}
+ if(menuPage==9){if(y<32&&x>=260){menuPage=4;menuDirty=true;}else if(y>=36&&y<76){menuPage=8;diagLast=millis();diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;menuDirty=true;}else if(y>=76&&y<116){menuPage=7;menuDirty=true;}else if(y>=116&&y<156){menuPage=10;menuDirty=true;}return;}
+ if(menuPage==7){
+  if(y>=180&&y<228){
+   if(x>=164&&x<312){
+    gForgetReq=true;
+#if DEMO_MODE
+    gForgetReq=false;gPhoneBonds=0;
+#endif
+    menuPage=9;menuDirty=true;
+   }else if(x>=8&&x<156){menuPage=9;menuDirty=true;}
+  }
+  return;
+ }
+#if !DEMO_MODE
+ if(menuPage==6){detectorTap(x,y);return;}
+#endif
+ if(menuPage==2||menuPage==3){editorTap(x,y);return;}
+ if(y<32&&x>=260){
+  if(menuPage==5)menuPage=4;
+  else if(menuPage==4)menuPage=1;
+  else if(menuPage==1)menuPage=0;
+  else {menuOpen=false;live.invalidate();return;}
+  menuDirty=true;return;
+ }
+ if(y<36||y>=236)return;
+ const int row=(y-36)/40;
+ if(menuPage==5){
+  switch(row){
+   case 0:setLinkEnabled(!gLinkEnabled);break;
+   case 1:pairingOpen(PAIR_MENU_MS,"menu");menuOpen=false;live.invalidate();break;
+   case 2:if(dg::wifiOn)dg::wifiStop();else dg::wifiStart(prefs);break;
+   case 3:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
+   case 4:
+#if !DEMO_MODE
+    menuPage=6;gScanReq=true;
+#endif
+    break;
+  }
+  menuDirty=true;return;
+ }
+ if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}else if(row==3){menuPage=5;menuDirty=true;}else if(row==4){menuPage=9;menuDirty=true;}return;}
+ if(menuPage){
+  switch(row){
+   case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
+   case 1:zonePage=gStrataZone/ZONE_PAGE_SIZE;menuPage=14;break;
+   case 2:menuPage=15;break;
+   case 3:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);break;
+   case 4:menuPage=4;break;
+  }
+  menuDirty=true;return;
+ }
+ switch(row){
+ case 0:menuPage=13;break;
+ case 1:menuPage=12;break;
+ case 2:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
+ case 3:menuPage=16;break;
+ case 4:menuPage=1;break;
+ }
+ menuDirty=true;
+}
+static int mutePending=-1;
+static uint32_t mutePendingMs=0;
+static void alertTap(const View& v,int x,int y){
+ if(!gAlertBtns||v.mode!=M_ALERT)return;
+ const auto s=snap();
+ if(s.alerts.alerts.size()!=1)return;
+ const auto& a=s.alerts.alerts[0];
+ if(r8::bandGroup(a.band)==r8::BG_LASER)return;
+ const bool locked=a.muteVal==3||a.muteVal==4;
+ const std::string code=(!gV1Active&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
+ if(y>=203&&x>=160&&!code.empty()){
+  char cmd[80];snprintf(cmd,sizeof cmd,"BTreqMMEM:%d,%s",locked?0:1,code.c_str());
+  queueDetectorCommand(cmd);return;
+ }
+ if(y<32)return;
+ bool muted=muteObserve(a,false);
+ if(mutePending>=0&&millis()-mutePendingMs<8000)muted=mutePending==1;
+ queueDetectorCommand(muted?"BTreqMUTE:0":"BTreqMUTE:1");
+ mutePending=muted?0:1;mutePendingMs=millis();muteUser(!muted);
+}
+// Match CYD Strata's detector band labels in both alert layouts.
+static std::string alertBandLabel(const r8::Alert& a){
+ if(r8::bandGroup(a.band)==r8::BG_GATSO)return "GATSO "+a.band;
+ return r8::prettyBand(a.band);
+}
+// Compact multi-alert view, local to CrowPanel; secondary rows are read-only.
+static void multiWarning(StrataLvgl& g,const strata::Data& data,
+ const strata::Warning& w,const r8::AlertSnapshot& alerts,int primary,const PiView& pv,bool reset){
+ g.beginFrame();
+ if(reset){g.reset();g.rect(0,0,320,240,strata::bg);}
+ strata::header(g,data,strata::palette[gStAccent],true);
+ char key[128];
+ snprintf(key,sizeof key,"%s|%u",w.title,w.color);
+ if(g.changed(4,key))g.textBg(4,34,312,36,w.title,strata::contrast(w.color),1,w.color);
+ static int previousLit[4]={};
+ static unsigned previousColor[4]={};
+ static bool previousVisible[4]={};
+ auto meter=[&](int slot,int strength,bool visible,unsigned color,int x,int y,int step,int width,int height){
+  const int lit=strength<0?0:strength>8?8:strength;
+  const bool full=reset||previousVisible[slot]!=visible||previousColor[slot]!=color;
+  for(int j=0;j<8;j++)if(full||(visible&&((j<lit)!=(j<previousLit[slot]))))
+   g.rect(x+j*step,y,width,height,!visible?strata::bg:j<lit?color:strata::grey);
+  previousLit[slot]=lit;previousColor[slot]=color;previousVisible[slot]=visible;
+ };
+ snprintf(key,sizeof key,"%c|%u",w.dir,w.color);
+ if(g.changed(5,key)){
+  const char* direction=w.dir=='F'?"FRONT":w.dir=='R'?"REAR":w.dir=='S'?"SIDE":"";
+  g.text(4,72,100,28,direction,w.color,1);
+ }
+ if(g.changed(6,w.note))g.text(108,72,208,28,w.note,strata::white,0);
+ meter(0,w.strength,w.bar,w.color,10,106,38,32,16);
+ const bool piRow=pv.link==1&&pv.on;
+ int row=0;
+ for(int i=0;i<(int)alerts.alerts.size()&&row<(piRow?2:3);i++){
+  if(i==primary)continue;
+  const auto& a=alerts.alerts[i];
+  const unsigned color=(a.muteVal==3||a.muteVal==4)?strata::grey:strata::white;
+  char label[48],freq[16]="";
+  if(a.hasFreq)snprintf(freq,sizeof freq,"%.3f",a.freqGhz);
+  snprintf(label,sizeof label,"%c  %s  %s",a.dir,alertBandLabel(a).c_str(),freq);
+  snprintf(key,sizeof key,"RADAR|%s|%u",label,color);
+  const int y=134+row*22;
+  if(g.changed(24+row,key)){
+   g.rect(0,y,4,22,strata::bg);
+   g.text(4,y,208,22,label,color,0);
+  }
+  meter(row+1,a.strength,true,color,220,y+6,12,9,10);
+  row++;
+ }
+ if(piRow){
+  const unsigned color=pv.kind=='C'?0xA855F7:0x448AFF;
+  char label[48];
+  snprintf(label,sizeof label,"%s %s%s",piKindWord(pv.kind),pv.tag,pv.appr?" +":"");
+  snprintf(key,sizeof key,"PI|%s|%u",label,color);
+  const int y=134+row*22;
+  if(g.changed(24+row,key)){
+   g.rect(0,y,2,22,color);
+   g.text(4,y,208,22,label,color,0);
+  }
+  meter(row+1,pv.str,true,color,220,y+6,12,9,10);
+  row++;
+ }
+ for(;row<3;row++){
+  if(g.changed(24+row,""))g.rect(0,134+row*22,320,22,strata::bg);
+  previousVisible[row+1]=false;
+ }
+ snprintf(key,sizeof key,"%u|%d|%s|%u",(unsigned)alerts.alerts.size(),piRow,data.pi,data.piColor);
+ if(g.changed(8,key)){
+  char count[32];snprintf(count,sizeof count,piRow?"%u RADAR + PI":"%u ALERTS",(unsigned)alerts.alerts.size());
+  g.rect(0,202,320,38,strata::bg);
+  g.text(4,204,208,32,count,strata::white,0);
+  g.text(216,204,100,32,data.pi,data.piColor,0);
+ }
+ g.endFrame();
+}
+static void loop(const View& v){
+ if(!renderer)return;
+ runtime.tick(millis());
+ const auto pv=piView();
+ enum class Presentation { Idle, Detector, Camera, Pi };
+ const Presentation presentation=v.mode==M_ALERT?Presentation::Detector:
+  v.mode==M_CAM?Presentation::Camera:
+  pv.link==1&&pv.on?Presentation::Pi:Presentation::Idle;
+ const bool alert=presentation!=Presentation::Idle;
+ const auto snapshot=snap();
+ const int primary=r8::primaryAlert(snapshot.alerts);
+ const bool multi=presentation==Presentation::Detector&&primary>=0&&(snapshot.alerts.alerts.size()>1||(pv.link==1&&pv.on));
+ static Presentation previous=Presentation::Idle;
+ if(presentation!=previous){
+  live.invalidate();
+  if(presentation!=Presentation::Detector)mutePending=-1;
+  previous=presentation;
+ }
+ if(alert&&menuOpen){menuOpen=false;live.invalidate();}
+ static crowtouch::Tap tap;
+ static Presentation touchPresentation=Presentation::Idle;
+ static bool touchMulti=false;
+ static char touchPiId[18]="";
+ static char touchPiProto=0;
+ static char touchPiKind=0;
+ const bool piIdentityChanged=presentation==Presentation::Pi&&
+  (strcmp(touchPiId,pv.id)!=0||touchPiProto!=pv.proto||touchPiKind!=pv.kind);
+ if(presentation!=touchPresentation||piIdentityChanged||multi!=touchMulti){
+  if(tap.tracking)tap.canceled=true;
+  touchPresentation=presentation;
+  touchMulti=multi;
+  strlcpy(touchPiId,presentation==Presentation::Pi?pv.id:"",sizeof touchPiId);
+  touchPiProto=presentation==Presentation::Pi?pv.proto:0;
+  touchPiKind=presentation==Presentation::Pi?pv.kind:0;
+ }
+ static uint32_t lastTouch=0;
+ if(millis()-lastTouch>=10){
+  lastTouch=millis();
+  int x=0,y=0;
+  const bool sample=xt::read(x,y);
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?(multi?110:100+static_cast<int>(presentation)):menuOpen?1+menuPage:0,1)){
+   const int ux=tap.x*320/480,uy=tap.y*240/320;
+   if(alert){
+    if(presentation==Presentation::Detector){if(!multi)alertTap(v,ux,uy);}
+    else if(presentation==Presentation::Pi&&gAlertBtns&&uy>=203&&uy<240&&ux>=0&&ux<320){
+     const auto currentPi=piView();
+     if(currentPi.link==1&&currentPi.on&&currentPi.proto==pv.proto&&
+        currentPi.kind==pv.kind&&strcmp(currentPi.id,pv.id)==0){
+      if(ux>=160)piLockOut(currentPi);
+      else if(ux<159)piMute(currentPi);
+     }
+    }
+   }
+   else if(menuOpen)menuTap(ux,uy);
+   else if(ux>=272&&uy<32){menuOpen=true;menuPage=0;menuDirty=true;}
+   else if(uy>=32&&uy<206){
+    gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;
+    prefs.putUChar("stpanel",gStrataPanel);
+    Serial.printf("[lvgl touch] panel=%d x=%d y=%d\n",gStrataPanel,tap.x,tap.y);
+   }
+  }
+ }
+ if(menuOpen){if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;}
+ const auto data=strataData(v,snapshot,pv);
+ // Camera layout has its own dirty keys and resets on mode transitions.
+ static bool cameraActive=false;
+ static bool multiActive=false;
+ if(multiActive&&!multi){multiActive=false;live.invalidate();}
+ if(presentation==Presentation::Camera){
+  auto& g=*renderer;
+  g.beginFrame();
+  if(!cameraActive){
+   g.reset();g.rect(0,0,320,240,strata::bg);
+   cameraActive=true;live.invalidate();
+  }
+  strata::header(g,data,strata::palette[gStAccent],true);
+  const char* kind=v.camKind=="SPEEDCAM"?"SPEED CAM":v.camKind=="REDLIGHT"?"RED LIGHT":"CAMERA";
+  const unsigned color=0xFFB000;
+  if(g.changed(24,kind))g.textBg(0,34,320,42,kind,strata::contrast(color),1,color);
+  char distance[32],limit[32];
+  if(v.camDist>=0)snprintf(distance,sizeof distance,"%d ft",v.camDist);
+  else snprintf(distance,sizeof distance,"Distance unavailable");
+  if(v.camLimit>0)snprintf(limit,sizeof limit,"LIMIT %d",v.camLimit);
+  else snprintf(limit,sizeof limit,"Speed limit unavailable");
+  if(g.changed(25,distance))g.text(8,80,304,88,distance,strata::white,v.camDist>=0?2:0);
+  if(g.changed(26,limit))g.text(8,172,304,42,limit,color,1);
+  g.endFrame();runtime.service();return;
+ }
+ if(cameraActive){cameraActive=false;live.invalidate();}
+ // Do not present an idle screen during an unsupported alert.
+ if(alert){
+  strata::Warning warning;
+  warning.color=0xFF3B30;
+  warning.mute="";warning.lock="";
+  if(presentation==Presentation::Detector&&primary>=0){
+   const auto& a=snapshot.alerts.alerts[primary];
+   const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
+   if(laser)snprintf(warning.title,sizeof warning.title,"LASER");
+   else if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",alertBandLabel(a).c_str(),a.freqGhz);
+   else snprintf(warning.title,sizeof warning.title,"%s",alertBandLabel(a).c_str());
+   warning.dir=a.dir;warning.strength=a.strength;
+   warning.bar=!laser;
+   const bool locked=a.muteVal==3||a.muteVal==4;
+   bool muted=muteObserve(a,false);
+   if(mutePending>=0){if((mutePending==1)==muted||millis()-mutePendingMs>8000)mutePending=-1;else muted=mutePending==1;}
+   if(gAlertBtns&&snapshot.alerts.alerts.size()==1&&!laser){
+    warning.mute=muted?"UNMUTE":"MUTE";
+    if(!gV1Active&&(locked||r8::canLockOut(snapshot.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())warning.lock=locked?"UNLOCK":"LOCK OUT";
+   }
+   warning.color=laser?0xFF3B30:locked?strata::grey:strata::palette[gStAccent];
+   if(locked||muted)snprintf(warning.note,sizeof warning.note,"%s",locked?"LOCKED OUT":"MUTED");
+   else if(snapshot.alerts.alerts.size()>1)snprintf(warning.note,sizeof warning.note,"%u ALERTS",(unsigned)snapshot.alerts.alerts.size());
+   else if(laser)snprintf(warning.note,sizeof warning.note,"%s",a.hasRcv?"LASER DEVICE TELEMETRY":"LASER DETECTED");
+  }else if(presentation==Presentation::Pi){
+   snprintf(warning.title,sizeof warning.title,"%s",piKindWord(pv.kind));
+   warning.color=pv.kind=='C'?0xA855F7:0x448AFF;
+   warning.dir='N';warning.bar=true;
+   warning.strength=pv.str;
+   snprintf(warning.note,sizeof warning.note,"%s%s",pv.tag,pv.appr?" - APPROACHING":"");
+   if(gAlertBtns&&pv.link==1){warning.mute="MUTE";warning.lock="NOT POLICE";}
+  }else{
+   snprintf(warning.title,sizeof warning.title,"ALERT");
+   snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
+  }
+  if(multi){multiWarning(*renderer,data,warning,snapshot.alerts,primary,pv,!multiActive);multiActive=true;live.invalidate();}
+  else live.render(*renderer,data,strata::palette[gStAccent],&warning);
+ }else{
+  mutePending=-1;
+  live.render(*renderer,data,strata::palette[gStAccent]);
+ }
+ runtime.service();
+}
+}

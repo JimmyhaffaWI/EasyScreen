@@ -160,7 +160,7 @@ struct Warning {
   unsigned color=lime; bool bar=true;
   const char* mute="MUTE"; const char* lock="";
 };
-template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,bool splitHeader=false){
+template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,bool splitHeader=false,bool incrementalMeter=false){
   header(g,d,acc,splitHeader);
   char k[96];
   snprintf(k,sizeof k,"%s|%u",w.title,w.color);
@@ -172,8 +172,17 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,
     style::alertArrows(g,f,r,s);
   }
   snprintf(k,sizeof k,"%d|%d|%u",w.strength,w.bar,w.color);
-  if(g.changed(6,k)){
-    style::alertMeter(g,w.bar,w.strength*2,w.color);
+  const bool meterFrame=incrementalMeter&&g.changed(31,"alert-meter");
+  static int previousLit=0;
+  static bool previousVisible=false;
+  static unsigned previousColor=0;
+  if(g.changed(6,k)||meterFrame){
+    const int lit=w.strength<0?0:w.strength>8?16:w.strength*2;
+    if(!incrementalMeter||meterFrame||previousVisible!=w.bar||previousColor!=w.color)
+      style::alertMeter(g,w.bar,lit,w.color);
+    else if(w.bar)for(int i=0;i<16;i++)
+      if((i<lit)!=(i<previousLit))g.rect(10+i*19,163,16,18,i<lit?w.color:grey);
+    if(incrementalMeter){previousLit=lit;previousVisible=w.bar;previousColor=w.color;}
   }
   snprintf(k,sizeof k,"%s|%s|%u",w.note,d.pi,d.piColor);
   if(g.changed(8,k)){
@@ -184,7 +193,7 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,
     style::alertButtons(g,w.mute,w.lock);
   }
 }
-template<class D> void draw(D& g,const Data& d,unsigned acc,bool splitHeader=false) {
+template<class D> void draw(D& g,const Data& d,unsigned acc,bool splitHeader=false,bool incrementalArc=false) {
   char key[96],v[24],n[24];
   header(g,d,acc,splitHeader);
   // Keep independent dirty keys for visible fields. Raw telemetry must never
@@ -213,16 +222,21 @@ template<class D> void draw(D& g,const Data& d,unsigned acc,bool splitHeader=fal
   if(p==SPEED){
     const int lit=segments(d.speed,d.speedValid,d.kmh);
     snprintf(key,sizeof key,"%d|%u",lit,acc);
+    static int previousLit=-1;
+    static unsigned previousAccent=0;
     if(g.changed(10,key)||frame){
       // Identical opaque triangles overwrite the old segments without a black
       // intermediate frame; the tick marks do not need to be repainted.
       for(int i=0;i<16;i++) {
+        // Adjacent triangles share rasterized edges: repaint the next segment in original draw order.
+        if(incrementalArc&&!frame&&previousLit>=0&&previousAccent==acc&&((i<lit)==(i<previousLit))&&i!=(lit>previousLit?lit:previousLit))continue;
         const float a=3.14159265f*(1.f-i/16.f),b=3.14159265f*(1.f-(i+1.f)/16.f);
         int x1=160+(int)(118*cosf(a)),y1=179-(int)(118*sinf(a)),x2=160+(int)(118*cosf(b)),y2=179-(int)(118*sinf(b));
         int x3=160+(int)(111*cosf(b)),y3=179-(int)(111*sinf(b)),x4=160+(int)(111*cosf(a)),y4=179-(int)(111*sinf(a));
         unsigned c=i<lit?acc:0x293037;g.triangle(x1,y1,x2,y2,x3,y3,c);g.triangle(x1,y1,x3,y3,x4,y4,c);
       }
     }
+    previousLit=lit;previousAccent=acc;
     if(frame)for(int i=0;i<=48;i++){
       float a=3.14159265f*i/48.f;
       int r=i%4?101:94;
