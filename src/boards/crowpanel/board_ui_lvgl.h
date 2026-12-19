@@ -48,6 +48,21 @@ static void begin(){
 }
 static bool menuOpen=false, menuDirty=true;
 static int menuPage=0;
+static void drawUpdateInfo(){
+ auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ const String ssid=prefs.getString("ssid","");
+ const String last=prefs.getString("updstep","");
+ char version[80];snprintf(version,sizeof version,"Installed: %s",FW_BUILD);
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,250,32,"SOFTWARE UPDATE",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ g.rowText(8,38,304,28,version,strata::white,0);
+ g.rowText(8,70,304,28,ssid.length()?ssid.c_str():"Wi-Fi not configured",strata::white,0);
+ g.rowText(8,102,304,28,last.length()?last.c_str():"No previous update recorded",strata::grey,0);
+ g.text(8,138,304,32,"Experimental firmware: USB updates only",a,0);
+ g.text(8,176,304,42,"OTA disabled until matching release is validated",strata::white,0);
+ g.endFrame();
+}
 static uint32_t diagLast=0,diagPixels=0,diagUs=0,diagFlush=0;
 static void drawDiagnostics(const View& v){
  const uint32_t now=millis();
@@ -170,6 +185,7 @@ static void drawMenu(){
 #endif
  if(!menuDirty)return;
  menuDirty=false;
+ if(menuPage==10){drawUpdateInfo();return;}
  if(menuPage==7){drawPhoneConfirm();return;}
  if(menuPage==2||menuPage==3){drawEditor();return;}
  auto& g=*renderer;
@@ -188,8 +204,8 @@ static void drawMenu(){
  const char* values4[]={gStrataModel,">","<",">",">"};
  const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Select detector"};
  const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF",">"};
- const char* labels9[]={"Diagnostics","Paired phones","","",""};
- const char* values9[]={">",gPhoneBonds>=0?bonds:">","","",""};
+ const char* labels9[]={"Diagnostics","Paired phones","Software update","",""};
+ const char* values9[]={">",gPhoneBonds>=0?bonds:">",">","",""};
  const char* const* labels=menuPage==9?labels9:menuPage==5?labels5:menuPage==4?labels4:menuPage?labels1:labels0;
  const char* const* values=menuPage==9?values9:menuPage==5?values5:menuPage==4?values4:menuPage?values1:values0;
  for(int i=0;i<5;i++){
@@ -201,8 +217,9 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==10){if(y<32&&x>=260){menuPage=9;menuDirty=true;}return;}
  if(menuPage==8){if(y<32&&x>=260){menuPage=9;menuDirty=true;}return;}
- if(menuPage==9){if(y<32&&x>=260){menuPage=4;menuDirty=true;}else if(y>=36&&y<76){menuPage=8;diagLast=millis();diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;menuDirty=true;}else if(y>=76&&y<116){menuPage=7;menuDirty=true;}return;}
+ if(menuPage==9){if(y<32&&x>=260){menuPage=4;menuDirty=true;}else if(y>=36&&y<76){menuPage=8;diagLast=millis();diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;menuDirty=true;}else if(y>=76&&y<116){menuPage=7;menuDirty=true;}else if(y>=116&&y<156){menuPage=10;menuDirty=true;}return;}
  if(menuPage==7){
   if(y>=180&&y<228){
    if(x>=164&&x<312){
@@ -268,7 +285,7 @@ static void loop(const View& v){
   lastTouch=millis();
   int x=0,y=0;
   const bool sample=xt::read(x,y);
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?10:menuOpen?1+menuPage:0,1)&&!alert){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100:menuOpen?1+menuPage:0,1)&&!alert){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
    if(menuOpen)menuTap(ux,uy);
    else if(ux>=272&&uy<32){menuOpen=true;menuPage=0;menuDirty=true;}
