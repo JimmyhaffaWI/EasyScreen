@@ -83,4 +83,52 @@ public:
   mark(ox,oy,dw,dh);
   return true;
  }
+ // Native physical-pixel primitives for other CrowPanel looks.
+ void nativeRect(int x,int y,int w,int h,unsigned color){
+  lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
+  d.bg_color=lv_color_hex(color);d.bg_opa=LV_OPA_COVER;
+  lv_canvas_draw_rect(canvas_,x,y,w,h,&d);mark(x,y,w,h);
+ }
+ void nativeFrame(int x,int y,int w,int h,unsigned color){
+  nativeRect(x,y,w,h,0);
+  lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
+  d.bg_color=lv_color_hex(0);d.bg_opa=LV_OPA_COVER;
+  d.border_width=4;d.border_color=lv_color_hex(color);d.border_opa=LV_OPA_COVER;d.radius=16;
+  lv_canvas_draw_rect(canvas_,x,y,w,h,&d);mark(x,y,w,h);
+ }
+ void nativeTriangle(int x,int y,int a,int b,int c,int d,unsigned color){
+  lv_point_t p[]={{(lv_coord_t)x,(lv_coord_t)y},{(lv_coord_t)a,(lv_coord_t)b},{(lv_coord_t)c,(lv_coord_t)d}};
+  lv_draw_rect_dsc_t desc;lv_draw_rect_dsc_init(&desc);
+  desc.bg_color=lv_color_hex(color);desc.bg_opa=LV_OPA_COVER;
+  lv_canvas_draw_polygon(canvas_,p,3,&desc);
+  int l=x,t=y,r=x,bt=y;
+  for(int i=1;i<3;i++){if(p[i].x<l)l=p[i].x;if(p[i].x>r)r=p[i].x;if(p[i].y<t)t=p[i].y;if(p[i].y>bt)bt=p[i].y;}
+  mark(l,t,r-l+1,bt-t+1);
+ }
+ void nativeText(int x,int y,int w,int h,const char* s,unsigned color,int size,unsigned back){
+  nativeRect(x,y,w,h,back);
+  lv_draw_label_dsc_t d;lv_draw_label_dsc_init(&d);d.color=lv_color_hex(color);
+  const lv_font_t* fonts[]={&lv_font_montserrat_48,&lv_font_montserrat_40,&lv_font_montserrat_32,&lv_font_montserrat_24,&lv_font_montserrat_18,LV_FONT_DEFAULT};
+  char safe[160];snprintf(safe,sizeof safe,"%s",s);
+  lv_point_t measured{};
+  for(int i=size>=2?0:size==1?2:4;i<6;i++){
+   d.font=fonts[i];lv_txt_get_size(&measured,safe,d.font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+   if(measured.x<=w&&measured.y<=h)break;
+  }
+  while(safe[0]&&measured.x>w){safe[strlen(safe)-1]=0;lv_txt_get_size(&measured,safe,d.font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);}
+  if(!safe[0]||lv_font_get_line_height(d.font)>h)return;
+  d.align=LV_TEXT_ALIGN_CENTER;
+  const int yy=y+(h-lv_font_get_line_height(d.font))/2;
+  lv_canvas_draw_text(canvas_,x,yy,w,&d,safe);mark(x,y,w,h);
+ }
+ bool nativeLogo(int x,int y,int w,int h,int make,int style){
+  const auto l=style==strata::LOGO_STYLE_COUNT?strata::imageByIndex(make):strata::image(make,style);if(!l.px)return false;
+  int dw=w,dh=h;strata::fit(l,dw,dh);
+  const int ox=x+(w-dw)/2,oy=y+(h-dh)/2;
+  for(int i=0;i<dh;i++)for(int j=0;j<dw;j++){
+   lv_color_t color;color.full=l.px[(i*l.h/dh)*l.w+j*l.w/dw];
+   lv_canvas_set_px_color(canvas_,ox+j,oy+i,color);
+  }
+  mark(ox,oy,dw,dh);return true;
+ }
 };

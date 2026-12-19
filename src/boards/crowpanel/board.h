@@ -9,7 +9,9 @@
 // display, touch and BLE come up. A full 480x320 layout pass is the next step (needs the hardware in hand). UNTESTED.
 #pragma once
 #include "native_layout.h"
-#if defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL && !defined(CROWPANEL_LVGL_PRODUCTION)
+#if defined(CROWPANEL_CLASSIC) && CROWPANEL_CLASSIC
+#define BOARD_NAME "crowpanel_classic"
+#elif defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL && !defined(CROWPANEL_LVGL_PRODUCTION)
 #define BOARD_NAME "crowpanel_strata_lvgl"
 #elif defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
 #define BOARD_NAME "crowpanel_strata"
@@ -19,7 +21,7 @@
 #define BOARD_NAME "crowpanel"                  // env prefix and Wi-Fi update folder (crowpanel/dist/)
 #endif
 #define BOARD_TITLE "CrowPanel Advance 3.5\" (ESP32-S3, ILI9488 480x320)"
-#if defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
+#if (defined(CROWPANEL_STRATA) && CROWPANEL_STRATA) || (defined(CROWPANEL_CLASSIC) && CROWPANEL_CLASSIC)
 #define BOARD_SCREEN_W CROWPANEL_NATIVE_W
 #define BOARD_SCREEN_H CROWPANEL_NATIVE_H
 #else
