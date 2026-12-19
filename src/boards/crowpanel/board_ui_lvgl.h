@@ -370,7 +370,17 @@ static void loop(const View& v){
  if(!renderer)return;
  runtime.tick(millis());
  const auto pv=piView();
- const bool alert=v.mode==M_ALERT||v.mode==M_CAM||pv.on;
+ enum class Presentation { Idle, Detector, Camera, Pi };
+ const Presentation presentation=v.mode==M_ALERT?Presentation::Detector:
+  v.mode==M_CAM?Presentation::Camera:
+  pv.link==1&&pv.on?Presentation::Pi:Presentation::Idle;
+ const bool alert=presentation!=Presentation::Idle;
+ static Presentation previous=Presentation::Idle;
+ if(presentation!=previous){
+  live.invalidate();
+  if(presentation!=Presentation::Detector)mutePending=-1;
+  previous=presentation;
+ }
  if(alert&&menuOpen){menuOpen=false;live.invalidate();}
  static crowtouch::Tap tap;
  static uint32_t lastTouch=0;
@@ -381,8 +391,8 @@ static void loop(const View& v){
   if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100:menuOpen?1+menuPage:0,1)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
    if(alert){
-    if(v.mode==M_ALERT)alertTap(v,ux,uy);
-    else if(v.mode!=M_CAM&&pv.link==1&&pv.on&&gAlertBtns&&uy>=203&&uy<240&&ux>=0&&ux<320){
+    if(presentation==Presentation::Detector)alertTap(v,ux,uy);
+    else if(presentation==Presentation::Pi&&gAlertBtns&&uy>=203&&uy<240&&ux>=0&&ux<320){
      if(ux>=160)piLockOut(pv);
      else if(ux<159)piMute(pv);
     }
@@ -401,7 +411,7 @@ static void loop(const View& v){
  const auto data=strataData(v,snapshot,pv);
  // Camera layout has its own dirty keys and resets on mode transitions.
  static bool cameraActive=false;
- if(v.mode==M_CAM){
+ if(presentation==Presentation::Camera){
   auto& g=*renderer;
   g.beginFrame();
   if(!cameraActive){
@@ -427,7 +437,7 @@ static void loop(const View& v){
   strata::Warning warning;
   warning.color=0xFF3B30;
   warning.mute="";warning.lock="";
-  if(v.mode==M_ALERT&&!snapshot.alerts.alerts.empty()){
+  if(presentation==Presentation::Detector&&!snapshot.alerts.alerts.empty()){ 
    const auto& a=snapshot.alerts.alerts[0];
    const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
    if(laser)snprintf(warning.title,sizeof warning.title,"LASER");
@@ -446,7 +456,7 @@ static void loop(const View& v){
    if(locked||muted)snprintf(warning.note,sizeof warning.note,"%s",locked?"LOCKED OUT":"MUTED");
    else if(snapshot.alerts.alerts.size()>1)snprintf(warning.note,sizeof warning.note,"%u ALERTS",(unsigned)snapshot.alerts.alerts.size());
    else if(laser)snprintf(warning.note,sizeof warning.note,"LASER DETECTED");
-  }else if(v.mode!=M_ALERT&&pv.on){
+  }else if(presentation==Presentation::Pi){
    snprintf(warning.title,sizeof warning.title,"%s",piKindWord(pv.kind));
    warning.color=pv.kind=='C'?0xA855F7:0x448AFF;
    warning.dir='N';warning.bar=true;
