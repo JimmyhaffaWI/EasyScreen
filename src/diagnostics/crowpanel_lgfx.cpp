@@ -96,6 +96,10 @@ void loop(){
  static uint32_t last=millis(),report=last;
  uint32_t now=millis();lv_tick_inc(now-last);last=now;
  static uint32_t lastDraw=0;
+ static uint32_t lastPanel=0;
+ static unsigned switches=0;
+ if(now-lastPanel>=5000){lastPanel=now;demo.panel=(demo.panel+1)%strata::PANEL_COUNT;++switches;}
+ snprintf(demo.pi,sizeof demo.pi,"%s",(now/15000)%2?"PI":"");
  if(now-lastDraw>=100){
  lastDraw=now;demo.speed=(now/500)%121;demo.heading=(now/3000)%8;
  snprintf(demo.clock,sizeof demo.clock,"12:%02u",(unsigned)(now/60000)%60);
@@ -106,7 +110,7 @@ void loop(){
  lv_timer_handler();
  if(now-report>=1000){
  report=now;
- char msg[100];snprintf(msg,sizeof(msg),"LVGL + LovyanGFX\\n%lu px / %lu us / %lu flushes",(unsigned long)pixels,(unsigned long)transferUs,(unsigned long)flushes);
+ char msg[240];snprintf(msg,sizeof(msg),"LVGL + LovyanGFX\\n%lu px / %lu us / %lu flushes / panel=%d switches=%u pi=%u heap=%lu min=%lu psram=%lu",(unsigned long)pixels,(unsigned long)transferUs,(unsigned long)flushes,(int)demo.panel,switches,(unsigned)(demo.pi[0]!=0),(unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned long)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
  Serial.println(msg);pixels=transferUs=flushes=0;
  }
  delay(5);
