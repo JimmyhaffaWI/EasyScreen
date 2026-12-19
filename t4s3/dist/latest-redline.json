@@ -1,14 +1,14 @@
 {
- "build_real": "Dec 19 2026 19:35:07",
+ "build_real": "Dec 19 2026 22:14:43",
  "board_real": "t4s3_redline",
  "file_real": "t4s3_redline-update.bin",
  "size_real": 2289088,
- "md5_real": "755711d5be6f6ddb36ebdf505dfdc023",
- "sha256_real": "b09b562140a1b5fef2007f73e4f2f468259ae84c349f28140e6a8b7479ff45b4",
- "build_demo": "Dec 19 2026 19:34:40",
+ "md5_real": "b45e74662bcf63bd13100865dc915d01",
+ "sha256_real": "f44d9852c36dedecc792102b7eff9de7de863032bd3044ef286896d0a82f89d4",
+ "build_demo": "Dec 19 2026 22:14:09",
  "board_demo": "t4s3_redline",
  "file_demo": "t4s3_redline_demo-update.bin",
  "size_demo": 1989888,
- "md5_demo": "c0710df5ea168a72529f987e1e935a06",
- "sha256_demo": "3b6d94627c6d5c2f65923a9221edc4a51dfeb4db2c89d6d07f5ee426ed6ce548"
+ "md5_demo": "63ce488b8a6ae5f0f11870085e117d57",
+ "sha256_demo": "194d58e9a52a4a9f4cb14357d4681fb15a37567b4342ab6a7433b623dc8a6f75"
 }
