@@ -52,3 +52,15 @@ jobs:
             .pio/build/crowpanel_strata/partitions.bin
           include-hidden-files: true
           if-no-files-found: error
+      - name: Build experimental live LVGL firmware
+        run: pio run -e crowpanel_strata_lvgl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: crowpanel-strata-lvgl-experimental
+          path: |
+            .pio/build/crowpanel_strata_lvgl/firmware.bin
+            .pio/build/crowpanel_strata_lvgl/firmware.elf
+            .pio/build/crowpanel_strata_lvgl/bootloader.bin
+            .pio/build/crowpanel_strata_lvgl/partitions.bin
+          include-hidden-files: true
+          if-no-files-found: error
