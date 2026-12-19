@@ -548,7 +548,7 @@ static void loop(const View& v){
    warning.color=laser?0xFF3B30:locked?strata::grey:strata::palette[gStAccent];
    if(locked||muted)snprintf(warning.note,sizeof warning.note,"%s",locked?"LOCKED OUT":"MUTED");
    else if(snapshot.alerts.alerts.size()>1)snprintf(warning.note,sizeof warning.note,"%u ALERTS",(unsigned)snapshot.alerts.alerts.size());
-   else if(laser)snprintf(warning.note,sizeof warning.note,"LASER DETECTED");
+   else if(laser)snprintf(warning.note,sizeof warning.note,"%s",a.hasRcv?"LASER DEVICE TELEMETRY":"LASER DETECTED");
   }else if(presentation==Presentation::Pi){
    snprintf(warning.title,sizeof warning.title,"%s",piKindWord(pv.kind));
    warning.color=pv.kind=='C'?0xA855F7:0x448AFF;
