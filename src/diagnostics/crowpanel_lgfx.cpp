@@ -123,7 +123,7 @@ void loop(){
   w.strength=(now/500)%9;
   w.mute=(now/2000)%2?"MUTED":"MUTE";
   w.lock=(now/3000)%2?"LOCK":"";
-  strata::warning(*strataRenderer,demo,w,strata::lime,true);
+  strata::warning(*strataRenderer,demo,w,strata::lime,true,true);
  }else{
   strata::draw(*strataRenderer,demo,strata::lime,true,true);
  }
