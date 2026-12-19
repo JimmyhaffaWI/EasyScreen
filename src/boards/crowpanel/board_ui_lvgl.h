@@ -4,6 +4,7 @@
 #include "live_strata.h"
 #include "touch.h"
 #include "net_update.h"
+#include "wifi_editor.h"
 
 namespace ui {
 static CrowDisplay lcd;
@@ -51,6 +52,96 @@ static void begin(){
 }
 static bool menuOpen=false, menuDirty=true;
 static int menuPage=0;
+// Separate the diagnostic AP from the saved home network used by OTA.
+static constexpr int WIFI_SETUP=18, WIFI_EDITOR=19;
+static int wifiParent=5;
+static crowwifi::Editor wifiEditor;
+static const char* wifiNotice="";
+static void openWifiSetup(int parent){
+ wifiEditor.reset();wifiNotice="";wifiParent=parent;
+ menuPage=WIFI_SETUP;menuDirty=true;
+}
+static void startWifiEdit(){
+ const String ssid=prefs.getString("ssid",""),pass=prefs.getString("pass","");
+ wifiEditor.begin(ssid.c_str(),pass.c_str());
+ wifiNotice="";menuPage=WIFI_EDITOR;menuDirty=true;
+}
+static void drawWifiSetup(){
+ auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ const String ssid=prefs.getString("ssid","");
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"WI-FI SETUP",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ g.rowText(8,38,304,24,"Saved home network (for updates)",strata::grey,0);
+ g.textBg(8,64,304,44,ssid.length()?ssid.c_str():"Set network name and password",strata::contrast(a),0,a);
+ g.rowText(8,118,304,26,"Diagnostic Wi-Fi log",strata::white,0);
+ g.textBg(8,146,304,40,dg::wifiOn?"Log access point: ON":"Log access point: OFF",strata::white,0,0x26303A);
+ g.text(8,192,304,40,wifiNotice[0]?wifiNotice:"Tap network above to edit login",wifiNotice[0]?a:strata::grey,0);
+ g.endFrame();
+}
+static void drawWifiEditor(){
+ auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ const bool network=wifiEditor.field==crowwifi::Field::Network;
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,320,24,wifiNotice[0]?wifiNotice:network?"NETWORK NAME (SSID)":"WI-FI PASSWORD",wifiNotice[0]?0xFF8A70:strata::white,0);
+ char field[40];
+ const size_t n=strlen(wifiEditor.value());
+ if(network){
+  if(n>25)snprintf(field,sizeof field,"...%s",wifiEditor.value()+n-22);
+  else snprintf(field,sizeof field,"%s",n?wifiEditor.value():"Enter network name");
+ }else if(n)snprintf(field,sizeof field,"Password hidden (%u chars)",(unsigned)n);
+ else snprintf(field,sizeof field,"Blank = open network");
+ g.textBg(2,26,315,28,field,a,0,0x26303A);
+ const char* keys=crowwifi::keys(wifiEditor.mode);
+ for(int i=0;keys[i];i++){
+  char key[]={keys[i],0};
+  g.textBg(crowwifi::keyLeft+(i%crowwifi::cols)*crowwifi::keyW,
+   crowwifi::keyTop+(i/crowwifi::cols)*crowwifi::keyH,crowwifi::keyW-2,crowwifi::keyH-2,
+   keys[i]==' '?"SPACE":key,strata::white,0,0x26303A);
+ }
+ const char* mode=wifiEditor.mode==crowwifi::Mode::Lower?"ABC":wifiEditor.mode==crowwifi::Mode::Upper?"SYM":"abc";
+ const char* actions[]={"CANCEL",mode,"CLEAR","DEL",network?"NEXT":"SAVE"};
+ for(int i=0;i<5;i++)g.textBg(i*crowwifi::footerW,crowwifi::footerTop,crowwifi::footerW-2,38,
+  actions[i],i==4?strata::contrast(a):strata::white,0,i==4?a:0x26303A);
+ g.endFrame();
+}
+static void wifiEditorTap(int x,int y){
+ using crowwifi::Action;
+ wifiNotice="";
+ switch(crowwifi::footerAt(x,y)){
+  case Action::Cancel:wifiEditor.reset();menuPage=WIFI_SETUP;break;
+  case Action::Mode:wifiEditor.cycle();break;
+  case Action::Clear:wifiEditor.clear();break;
+  case Action::Delete:wifiEditor.erase();break;
+  case Action::Confirm:
+   if(wifiEditor.field==crowwifi::Field::Network){
+    if(!wifiEditor.next())wifiNotice="Enter a network name";
+   }else if(wifiEditor.field==crowwifi::Field::Password){
+    const String oldSsid=prefs.getString("ssid",""),oldPass=prefs.getString("pass","");
+    if(oldSsid!=wifiEditor.ssid)prefs.putString("ssid",wifiEditor.ssid);
+    if(oldPass!=wifiEditor.pass)prefs.putString("pass",wifiEditor.pass);
+    // Reading back works for empty (open-network) passwords as well.
+    if(prefs.getString("ssid","")==wifiEditor.ssid&&prefs.getString("pass","")==wifiEditor.pass){
+     wifiEditor.reset();wifiNotice="Saved for the next connection";menuPage=WIFI_SETUP;
+    }else{
+     prefs.putString("ssid",oldSsid);prefs.putString("pass",oldPass);
+     wifiNotice="Save failed - try again";
+    }
+   }
+   break;
+  default:wifiEditor.key(crowwifi::keyAt(wifiEditor.mode,x,y));break;
+ }
+ menuDirty=true;
+}
+static void wifiSetupTap(int x,int y){
+ if(y<32&&x>=260){menuPage=wifiParent;wifiNotice="";}
+ else if(x>=8&&x<312&&y>=64&&y<108){startWifiEdit();return;}
+ else if(x>=8&&x<312&&y>=146&&y<186){
+  if(dg::wifiOn)dg::wifiStop();else dg::wifiStart(prefs);
+  wifiNotice="";
+ }
+ menuDirty=true;
+}
 // Enable only after a matching release manifest and OTA layout are validated.
 #ifndef CROWPANEL_LVGL_OTA_READY
 #define CROWPANEL_LVGL_OTA_READY 0
@@ -121,11 +212,12 @@ static void drawUpdateInfo(){
  g.text(0,0,250,32,"SOFTWARE UPDATE",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
  g.rowText(8,38,304,28,version,strata::white,0);
- g.rowText(8,70,304,28,ssid.length()?ssid.c_str():"Wi-Fi not configured",strata::white,0);
- g.rowText(8,102,304,28,last.length()?last.c_str():"No previous update recorded",strata::grey,0);
+ char wifiLabel[56];snprintf(wifiLabel,sizeof wifiLabel,"Wi-Fi setup: %s",ssid.length()?ssid.c_str():"not configured");
+ g.textBg(8,70,304,40,wifiLabel,strata::contrast(a),0,a);
+ g.rowText(8,112,304,26,last.length()?last.c_str():"No previous update recorded",strata::grey,0);
 #if CROWPANEL_LVGL_OTA_READY
  g.text(8,138,304,32,"Bluetooth pauses during update",a,0);
- g.textBg(8,176,304,42,"INSTALL UPDATE",strata::contrast(a),0,a);
+ g.textBg(8,176,304,42,ssid.length()?"INSTALL UPDATE":"SET UP WI-FI FIRST",ssid.length()?strata::contrast(a):strata::grey,0,ssid.length()?a:0x26303A);
 #else
  g.text(8,138,304,32,"Experimental firmware: USB updates only",a,0);
  g.text(8,176,304,42,"OTA disabled until matching release is validated",strata::white,0);
@@ -408,6 +500,8 @@ static void drawMenu(){
 #endif
  if(!menuDirty)return;
  menuDirty=false;
+ if(menuPage==WIFI_SETUP){drawWifiSetup();return;}
+ if(menuPage==WIFI_EDITOR){drawWifiEditor();return;}
  if(menuPage==15||menuPage==16){drawStylePicker();return;}
  if(menuPage==14){drawZonePicker();return;}
  if(menuPage==13){drawPanelPicker();return;}
@@ -432,8 +526,8 @@ static void drawMenu(){
  const char* labels4[]={"Vehicle make","Vehicle model","","",""};
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
  const char* values4[]={strata::brands[gStrataBrand],gStrataModel,"","",""};
- const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Select detector"};
- const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF",">"};
+ const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi setup","Alert buttons","Select detector"};
+ const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",">",gAlertBtns?"ON":"OFF",">"};
  const char* labels9[]={"Diagnostics","Paired phones","Software update","",""};
  const char* values9[]={">",gPhoneBonds>=0?bonds:">",">","",""};
  const char* const* labels=menuPage==9?labels9:menuPage==5?labels5:menuPage==4?labels4:menuPage==17?labels17:menuPage==1?labels1:labels0;
@@ -448,6 +542,8 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==WIFI_SETUP){wifiSetupTap(x,y);return;}
+ if(menuPage==WIFI_EDITOR){wifiEditorTap(x,y);return;}
  if(menuPage==15||menuPage==16){stylePickerTap(x,y);return;}
  if(menuPage==14){zonePickerTap(x,y);return;}
  if(menuPage==13){panelPickerTap(x,y);return;}
@@ -455,8 +551,11 @@ static void menuTap(int x,int y){
  if(menuPage==11){brandPickerTap(x,y);return;}
  if(menuPage==10){
   if(y<32&&x>=260){menuPage=9;menuDirty=true;}
+  else if(y>=70&&y<110&&x>=8&&x<312)openWifiSetup(10);
 #if CROWPANEL_LVGL_OTA_READY
-  else if(y>=176&&y<218&&x>=8&&x<312)startUpdate();
+  else if(y>=176&&y<218&&x>=8&&x<312){
+   if(prefs.getString("ssid","").length())startUpdate();else openWifiSetup(10);
+  }
 #endif
   return;
  }
@@ -489,7 +588,7 @@ static void menuTap(int x,int y){
   switch(row){
    case 0:setLinkEnabled(!gLinkEnabled);break;
    case 1:pairingOpen(PAIR_MENU_MS,"menu");menuOpen=false;live.invalidate();break;
-   case 2:if(dg::wifiOn)dg::wifiStop();else dg::wifiStart(prefs);break;
+   case 2:openWifiSetup(5);break;
    case 3:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
    case 4:
 #if !DEMO_MODE
@@ -633,7 +732,7 @@ static void loop(const View& v){
   if(presentation!=Presentation::Detector)mutePending=-1;
   previous=presentation;
  }
- if(alert&&menuOpen){menuOpen=false;live.invalidate();}
+ if(alert&&menuOpen){wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
  static crowtouch::Tap tap;
  static Presentation touchPresentation=Presentation::Idle;
  static bool touchMulti=false;
