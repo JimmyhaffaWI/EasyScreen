@@ -5,6 +5,8 @@
 #include "touch.h"
 #include "net_update.h"
 #include "wifi_editor.h"
+#include "wifi_scan.h"
+#include <esp_wifi.h>
 #include "strata_menu.h"
 
 namespace ui {
@@ -56,15 +58,86 @@ static int menuPage=0;
 static bool menuPiConnected=false;
 static int menuBonds=-2;
 // Separate the diagnostic AP from the saved home network used by OTA.
-static constexpr int WIFI_SETUP=18, WIFI_EDITOR=19;
+static constexpr int WIFI_SETUP=18, WIFI_EDITOR=19, WIFI_SCAN=20;
+static int wifiEditorParent=WIFI_SETUP;
 static int wifiParent=5;
 static crowwifi::Editor wifiEditor;
 static const char* wifiNotice="";
+static crowwifi::Networks wifiNetworks;
+static int wifiScanPage=0;
+static bool wifiScanning=false,wifiScanFailed=false,wifiScanOwnRadio=false;
+static uint32_t wifiScanStarted=0;
+static void releaseWifiScan(bool stop){
+ if(stop&&wifiScanning)esp_wifi_scan_stop();
+ WiFi.scanDelete();
+ if(wifiScanOwnRadio&&!dg::wifiOn)WiFi.mode(WIFI_OFF);
+ wifiScanOwnRadio=false;wifiScanning=false;
+}
+static void finishWifiScan(int n){
+ wifiNetworks.clear();wifiScanFailed=n<0;
+ for(int i=0;i<n&&i<256;i++){
+  const String ssid=WiFi.SSID(i);
+  wifiNetworks.add(ssid.c_str(),WiFi.RSSI(i),WiFi.encryptionType(i)==WIFI_AUTH_OPEN);
+ }
+ releaseWifiScan(false);wifiScanPage=0;menuDirty=true;
+}
+static void beginWifiScan(){
+ if(wifiScanning)return;
+ wifiNetworks.clear();wifiScanPage=0;wifiScanFailed=false;wifiNotice="";
+ menuPage=WIFI_SCAN;menuDirty=true;
+ wifiScanOwnRadio=!dg::wifiOn&&WiFi.getMode()==WIFI_OFF;
+ if(wifiScanOwnRadio&&!WiFi.mode(WIFI_STA)){wifiScanOwnRadio=false;wifiScanFailed=true;return;}
+ wifiScanStarted=millis();
+ const int result=WiFi.scanNetworks(true,false);
+ if(result==WIFI_SCAN_RUNNING)wifiScanning=true;
+ else finishWifiScan(result);
+}
+// Poll instead of blocking the display loop or interrupting the detector link.
+static bool pollWifiScan(){
+ if(!wifiScanning)return false;
+ const int n=WiFi.scanComplete();
+ if(n!=WIFI_SCAN_RUNNING){finishWifiScan(n);return true;}
+ if(millis()-wifiScanStarted>=15000){
+  releaseWifiScan(true);wifiScanFailed=true;menuDirty=true;return true;
+ }
+ return false;
+}
+static void drawWifiScan(){
+ auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"CHOOSE WI-FI NETWORK",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ char info[48];
+ if(wifiScanning)snprintf(info,sizeof info,"Scanning...");
+ else if(wifiScanFailed)snprintf(info,sizeof info,"Scan failed - try Rescan");
+ else if(!wifiNetworks.count)snprintf(info,sizeof info,"No networks found");
+ else snprintf(info,sizeof info,"%d networks | Page %d/%d",wifiNetworks.count,wifiScanPage+1,wifiNetworks.pages());
+ g.text(8,32,304,19,info,a,0);
+ const String saved=prefs.getString("ssid","");
+ for(int r=0;r<crowwifi::scanPageSize;r++){
+  const int i=wifiScanPage*crowwifi::scanPageSize+r;
+  if(i>=wifiNetworks.count)break;
+  const auto& n=wifiNetworks.data[i];
+  const int y=crowwifi::scanRowTop+r*crowwifi::scanRowStep;
+  const unsigned bg=saved==n.ssid?0x29404A:0x18232D;
+  char strength[32];snprintf(strength,sizeof strength,"%ld dBm %s",(long)n.rssi,n.open?"Open":"Locked");
+  g.textBg(8,y,195,crowwifi::scanRowHeight,n.ssid,strata::white,0,bg,true);
+  g.textBg(203,y,109,crowwifi::scanRowHeight,strength,a,0,bg);
+ }
+ const char* buttons[]={"RESCAN","OTHER","PREV","NEXT"};
+ for(int i=0;i<4;i++){
+  const bool enabled=(i<=1)?!wifiScanning:i==2?wifiScanPage>0:wifiScanPage+1<wifiNetworks.pages();
+  g.textBg(i*80+2,202,76,36,buttons[i],enabled?strata::white:strata::grey,0,0x26303A);
+ }
+ g.endFrame();
+}
+
 static void openWifiSetup(int parent){
  wifiEditor.reset();wifiNotice="";wifiParent=parent;
  menuPage=WIFI_SETUP;menuDirty=true;
 }
 static void startWifiEdit(){
+ wifiEditorParent=WIFI_SCAN;
  const String ssid=prefs.getString("ssid",""),pass=prefs.getString("pass","");
  wifiEditor.begin(ssid.c_str(),pass.c_str());
  wifiNotice="";menuPage=WIFI_EDITOR;menuDirty=true;
@@ -76,10 +149,10 @@ static void drawWifiSetup(){
  g.text(8,0,244,32,"WI-FI SETUP",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
  g.rowText(8,38,304,24,"Saved home network (for updates)",strata::grey,0);
- g.textBg(8,64,304,44,ssid.length()?ssid.c_str():"Set network name and password",strata::contrast(a),0,a);
+ g.textBg(8,64,304,44,ssid.length()?ssid.c_str():"Choose Wi-Fi network",strata::contrast(a),0,a);
  g.rowText(8,118,304,26,"Diagnostic Wi-Fi log",strata::white,0);
  g.textBg(8,146,304,40,dg::wifiOn?"Log access point: ON":"Log access point: OFF",strata::white,0,0x26303A);
- g.text(8,192,304,40,wifiNotice[0]?wifiNotice:"Tap network above to edit login",wifiNotice[0]?a:strata::grey,0);
+ g.text(8,192,304,40,wifiNotice[0]?wifiNotice:"Tap network above to scan",wifiNotice[0]?a:strata::grey,0);
  g.endFrame();
 }
 static void drawWifiEditor(){
@@ -112,7 +185,7 @@ static void wifiEditorTap(int x,int y){
  using crowwifi::Action;
  wifiNotice="";
  switch(crowwifi::footerAt(x,y)){
-  case Action::Cancel:wifiEditor.reset();menuPage=WIFI_SETUP;break;
+  case Action::Cancel:wifiEditor.reset();menuPage=wifiEditorParent;break;
   case Action::Mode:wifiEditor.cycle();break;
   case Action::Clear:wifiEditor.clear();break;
   case Action::Delete:wifiEditor.erase();break;
@@ -138,12 +211,33 @@ static void wifiEditorTap(int x,int y){
 }
 static void wifiSetupTap(int x,int y){
  if(y<32&&x>=260){menuPage=wifiParent;wifiNotice="";}
- else if(x>=8&&x<312&&y>=64&&y<108){startWifiEdit();return;}
+ else if(x>=8&&x<312&&y>=64&&y<108){beginWifiScan();return;}
  else if(x>=8&&x<312&&y>=146&&y<186){
   if(dg::wifiOn)dg::wifiStop();else dg::wifiStart(prefs);
   wifiNotice="";
  }
  menuDirty=true;
+}
+static void wifiScanTap(int x,int y){
+ if(y<32&&x>=260){
+  if(wifiScanning)releaseWifiScan(true);
+  menuPage=WIFI_SETUP;menuDirty=true;return;
+ }
+ if(wifiScanning)return;
+ if(y>=202&&y<238){
+  if(x>=2&&x<78)beginWifiScan();
+  else if(x>=82&&x<158)startWifiEdit();
+  else if(x>=162&&x<238&&wifiScanPage>0)--wifiScanPage;
+  else if(x>=242&&x<318&&wifiScanPage+1<wifiNetworks.pages())++wifiScanPage;
+  menuDirty=true;return;
+ }
+ const int i=wifiNetworks.hit(wifiScanPage,x,y);
+ if(i<0)return;
+ const auto& n=wifiNetworks.data[i];
+ const String ssid=prefs.getString("ssid",""),pass=prefs.getString("pass","");
+ wifiEditor.begin(n.ssid,!n.open&&ssid==n.ssid?pass.c_str():"");
+ wifiEditor.next(); // selected SSID is already known: go directly to password/save
+ wifiEditorParent=WIFI_SCAN;wifiNotice="";menuPage=WIFI_EDITOR;menuDirty=true;
 }
 // Enable only after a matching release manifest and OTA layout are validated.
 #ifndef CROWPANEL_LVGL_OTA_READY
@@ -504,6 +598,7 @@ static void drawMenu(){
  if(!menuDirty)return;
  menuDirty=false;
  if(menuPage==WIFI_SETUP){drawWifiSetup();return;}
+ if(menuPage==WIFI_SCAN){drawWifiScan();return;}
  if(menuPage==WIFI_EDITOR){drawWifiEditor();return;}
  if(menuPage==15||menuPage==16){drawStylePicker();return;}
  if(menuPage==14){drawZonePicker();return;}
@@ -554,6 +649,7 @@ static void drawMenu(){
 }
 static void menuTap(int x,int y){
  if(menuPage==WIFI_SETUP){wifiSetupTap(x,y);return;}
+ if(menuPage==WIFI_SCAN){wifiScanTap(x,y);return;}
  if(menuPage==WIFI_EDITOR){wifiEditorTap(x,y);return;}
  if(menuPage==15||menuPage==16){stylePickerTap(x,y);return;}
  if(menuPage==14){zonePickerTap(x,y);return;}
@@ -740,8 +836,9 @@ static void loop(const View& v){
   if(presentation!=Presentation::Detector)mutePending=-1;
   previous=presentation;
  }
- if(alert&&menuOpen){wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
+ if(alert&&menuOpen){if(wifiScanning)releaseWifiScan(true);wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
  static crowtouch::Tap tap;
+ if(pollWifiScan()&&tap.tracking)tap.canceled=true;
  const bool piConnected=pv.link==1;
  if(menuPiConnected!=piConnected){
   menuPiConnected=piConnected;
