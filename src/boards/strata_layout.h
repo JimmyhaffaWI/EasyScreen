@@ -160,7 +160,7 @@ struct Warning {
   unsigned color=lime; bool bar=true;
   const char* mute="MUTE"; const char* lock="";
 };
-template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,bool splitHeader=false){
+template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,bool splitHeader=false,bool incrementalMeter=false){
   header(g,d,acc,splitHeader);
   char k[96];
   snprintf(k,sizeof k,"%s|%u",w.title,w.color);
@@ -172,8 +172,17 @@ template<class D> void warning(D& g,const Data& d,const Warning& w,unsigned acc,
     style::alertArrows(g,f,r,s);
   }
   snprintf(k,sizeof k,"%d|%d|%u",w.strength,w.bar,w.color);
-  if(g.changed(6,k)){
-    style::alertMeter(g,w.bar,w.strength*2,w.color);
+  const bool meterFrame=incrementalMeter&&g.changed(31,"alert-meter");
+  static int previousLit=0;
+  static bool previousVisible=false;
+  static unsigned previousColor=0;
+  if(g.changed(6,k)||meterFrame){
+    const int lit=w.strength<0?0:w.strength>8?16:w.strength*2;
+    if(!incrementalMeter||meterFrame||previousVisible!=w.bar||previousColor!=w.color)
+      style::alertMeter(g,w.bar,lit,w.color);
+    else if(w.bar)for(int i=0;i<16;i++)
+      if((i<lit)!=(i<previousLit))g.rect(10+i*19,163,16,18,i<lit?w.color:grey);
+    if(incrementalMeter){previousLit=lit;previousVisible=w.bar;previousColor=w.color;}
   }
   snprintf(k,sizeof k,"%s|%s|%u",w.note,d.pi,d.piColor);
   if(g.changed(8,k)){
