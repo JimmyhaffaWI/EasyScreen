@@ -38,7 +38,14 @@ public:
   rect(x,y,w,h,back);
   lv_draw_label_dsc_t d;lv_draw_label_dsc_init(&d);
   d.color=lv_color_hex(c);d.font=LV_FONT_DEFAULT;
-  (void)size;
+  const lv_font_t* fonts[]={&lv_font_montserrat_48,&lv_font_montserrat_40,&lv_font_montserrat_32,&lv_font_montserrat_24,&lv_font_montserrat_18,LV_FONT_DEFAULT};
+  const int width=X(x+w)-X(x),height=Y(y+h)-Y(y);
+  for(int i=size>=2?0:size==1?2:4;i<6;i++){
+   lv_point_t measured;
+   lv_txt_get_size(&measured,s,fonts[i],0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+   d.font=fonts[i];
+   if(measured.x<=width&&measured.y<=height)break;
+  }
   d.align=left?LV_TEXT_ALIGN_LEFT:LV_TEXT_ALIGN_CENTER;
   int yy=Y(y)+(Y(y+h)-Y(y)-lv_font_get_line_height(d.font))/2;
   lv_canvas_draw_text(canvas_,X(x),yy,X(x+w)-X(x),&d,s);
