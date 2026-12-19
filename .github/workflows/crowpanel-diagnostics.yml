@@ -1,6 +1,9 @@
 name: CrowPanel diagnostics
 on:
   workflow_dispatch:
+  push:
+    branches: [crowpanel-native-usb]
+    paths: ['.github/workflows/crowpanel-diagnostics.yml']
 permissions:
   contents: read
 jobs:
@@ -13,7 +16,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install platformio
-      - run: pio run -e crowpanel_strata
+      - run: pio run -e crowpanel_strata -e crowpanel_strata_demo
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: crowpanel-native-usb-test
