@@ -14,9 +14,11 @@
 #pragma once
 #include <lvgl.h>
 #include "cyd_lvgl.h"
+#include "../cyd/cyd_panel_colors.h"
 #include "uniden_settings.h"
 
 namespace ui {
+static cydpanel::Colors panelColors;
 
 // ------------------------------------------------------------------ settings (Preferences namespace "r8cyd")
 static int gOrient = 0;                    // reported by "!get" only (T4-S3 name): 0 landscape, 1 flipped
@@ -24,8 +26,8 @@ static bool gHud = false;                  // layout is HUD or HUD flip (mirror 
 static int gColSrc = 0;                    // "colsrc": 0 = match the detector, 1 = manual (per band, "acol" + "frame")
 static int gFrameCol = 5;                  // "frame": manual frame/accent colour, index into r8::BG_PALETTE
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET };
-enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_PI };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_PANEL };
+enum Kind : uint8_t { K_NONE, K_IDLE, K_ALERT, K_MENU, K_COLORS, K_DIAG, K_FORGET, K_FINDDET, K_PI, K_PANEL };
 static Page page = PG_MAIN;
 static Kind cur = K_NONE;
 static PiView gPv;
@@ -946,7 +948,7 @@ static void backTile(lv_obj_t* scr, Cell c, const char* t, uint32_t acc, Page to
 
 static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
   const uint32_t acc = accentRGB(d);
-  auto at = [&](int i) { return cell(i % 3, i / 3, 3, 3, 6); };
+  auto at = [&](int i) { return cell(i % 3, i / 3, 3, 4, 6); };
   Cell c;
   c = at(0); mBright = tile(scr, c.x, c.y, c.w, c.h, "Brightness", acc); onTap(mBright.btn, "Brightness", cycleBright);
   c = at(1); mLayout = tile(scr, c.x, c.y, c.w, c.h, "Layout", acc); onTap(mLayout.btn, "Layout", cycleLayout);
@@ -958,7 +960,38 @@ static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
   c = at(7); mDiag = tile(scr, c.x, c.y, c.w, c.h, "Diagnostics", acc); onTap(mDiag.btn, "Diagnostics", goPage, PG_DIAG);
   Tile* const ts[] = {&mBright, &mLayout, &mColors, &mLink, &mPair, &mForget, &mDet, &mDiag};
   uniformTitles(ts, 8);
-  backTile(scr, at(8), "EXIT", acc, PG_MAIN);
+  backTile(scr, at(8), "Display setup", acc, PG_PANEL);
+  backTile(scr, at(9), "EXIT", acc, PG_MAIN);
+}
+static void panelPick(intptr_t i) {
+  if(i==0) panelColors.invert=!panelColors.invert;
+  else if(i==1) panelColors.rgb=!panelColors.rgb;
+  else if(i==2) panelColors.defaults();
+  else return;
+  panelColors.save(prefs);
+  cy::setPanelColors(panelColors.invert,panelColors.rgb);
+  rebuild=true;
+}
+static void buildPanel(lv_obj_t* scr, const r8::DetSettings& d) {
+  const uint32_t acc=accentRGB(d);
+  Tile inv=tile(scr, 4, 8, 154, 64, "Inversion", acc);
+  tileValue(inv,panelColors.invert?"ON":"OFF"); onTap(inv.btn,"Inversion",panelPick,0);
+  Tile order=tile(scr, 162, 8, 154, 64, "Color order", acc);
+  tileValue(order,panelColors.rgb?"RGB":"BGR"); onTap(order.btn,"Color order",panelPick,1);
+  const uint32_t colors[]={0xFF0000,0x00FF00,0x0000FF,0xFFFFFF,0x000000};
+  const char* names[]={"RED","GREEN","BLUE","WHITE","BLACK"};
+  for(int i=0;i<5;i++) {
+    lv_obj_t* sw=lv_obj_create(scr);
+    lv_obj_set_pos(sw,5+i*62,84); lv_obj_set_size(sw,60,50);
+    lv_obj_set_style_bg_color(sw,C(colors[i]),0); lv_obj_set_style_bg_opa(sw,LV_OPA_COVER,0);
+    lv_obj_set_style_border_color(sw,C(0xFFFFFF),0);
+    lv_obj_clear_flag(sw,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t* n=label(scr,&lv_font_montserrat_14,0xFFFFFF,names[i]);
+    lv_obj_align_to(n,sw,LV_ALIGN_OUT_BOTTOM_MID,0,5);
+  }
+  Tile reset=tile(scr,4,178,154,56,"Restore defaults",acc);
+  onTap(reset.btn,"Restore defaults",panelPick,2);
+  backTile(scr,{162,178,154,56},"BACK",acc,PG_MENU);
 }
 static void updateMenu(const View& v) {
   char b[32];
@@ -1515,6 +1548,7 @@ static void build(Kind k, const Snap& s) {
     case K_ALERT:  buildAlert(scr, s.det); break;
     case K_PI:     buildPi(scr, s.det); break;
     case K_MENU:   buildMenu(scr, s.det); break;
+    case K_PANEL: buildPanel(scr,s.det); break;
     case K_COLORS: buildColors(scr, s.det); break;
     case K_DIAG:   buildDiag(scr, s.det); break;
     case K_FORGET: buildForget(scr, s.det); break;
@@ -1528,7 +1562,7 @@ static void build(Kind k, const Snap& s) {
   builtDetSeq = s.detSeq;
   switchedMs = millis();
   rebuild = false;
-  static const char* const nm[] = {"none", "idle", "alert", "menu", "colors", "diagnostics", "forget", "detector", "pi alert"};
+  static const char* const nm[] = {"none", "idle", "alert", "menu", "colors", "diagnostics", "forget", "detector", "pi alert", "display compatibility"};
   if (cy::touchLog) Serial.printf("[ui] screen: %s (%dx%d)\n", nm[k], W, H);
 }
 
@@ -1546,7 +1580,8 @@ static void begin() {
   gFrameCol = prefs.getUChar("frame", 5) & 7;
   gHud = gLayout >= LY_HUD;
   gOrient = (gLayout == LY_FLIP || gLayout == LY_HUDFLIP) ? 1 : 0;
-  if (!cy::begin(layoutRotation())) {
+  panelColors.load(prefs);
+  if (!cy::begin(layoutRotation(),panelColors.invert,panelColors.rgb)) {
     for (;;) { Serial.println("[cyd] LVGL display did not start"); delay(1000); }
   }
   for (lv_indev_t* i = lv_indev_get_next(nullptr); i; i = lv_indev_get_next(i))
@@ -1594,6 +1629,7 @@ static void loop(const View& vIn) {
   Kind want;
   switch (page) {
     case PG_MENU:   want = K_MENU; break;
+    case PG_PANEL: want = K_PANEL; break;
     case PG_COLORS: want = K_COLORS; break;
     case PG_DIAG:   want = K_DIAG; break;
     case PG_FORGET: want = K_FORGET; break;
@@ -1622,6 +1658,7 @@ static void calibrate() { runCalibration(); }   // from core/commands.h (!calib)
 
 // ------------------------------------------------------------------ USB commands
 static bool command(const char* c) {
+  if (!strcmp(c,"paneldefault")) { panelPick(2); Serial.println("@OK"); return true; }
   int a = 0;
   if (!strcmp(c, "calib")) {                       // touch calibration, started from the PC tool
     Serial.println("@OK calibrating: follow the display (tap the 4 crosses, then Done)");
