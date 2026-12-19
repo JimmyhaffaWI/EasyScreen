@@ -46,26 +46,62 @@ static void begin(){
  }
  ledcSetup(0,5000,8);ledcAttachPin(38,0);
 }
+static bool menuOpen=false, menuDirty=true;
+static void drawMenu(){
+ if(!menuDirty)return;
+ menuDirty=false;
+ auto& g=*renderer;
+ const unsigned accent=strata::palette[gStAccent];
+ g.beginFrame();
+ g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,240,32,"DISPLAY SETTINGS",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(accent),0,accent);
+ const char* labels[]={"Information panel","Accent color","Vehicle make","Logo style","Clock format"};
+ const char* values[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],gStrata12h?"12 hour":"24 hour"};
+ for(int i=0;i<5;i++){
+  const int y=36+i*40;
+  g.rowText(8,y,130,38,labels[i],strata::white,0);
+  g.text(140,y,172,38,values[i],accent,0);
+  g.rect(8,y+38,304,1,strata::grey);
+ }
+ g.endFrame();
+}
+static void menuTap(int x,int y){
+ if(y<32&&x>=260){menuOpen=false;live.invalidate();return;}
+ if(y<36||y>=236)return;
+ switch((y-36)/40){
+ case 0:gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);break;
+ case 1:gStAccent=(gStAccent+1)%strata::COLOR_COUNT;prefs.putUChar("staccent",gStAccent);break;
+ case 2:gStrataBrand=(gStrataBrand+1)%strata::MAKE_COUNT;prefs.putUChar("stbrand",gStrataBrand);break;
+ case 3:gStrataLogo=(gStrataLogo+1)%strata::LOGO_STYLE_COUNT;prefs.putUChar("stlogo",gStrataLogo);break;
+ case 4:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
+ }
+ menuDirty=true;
+}
 static void loop(const View& v){
  if(!renderer)return;
  runtime.tick(millis());
  const auto pv=piView();
  const bool alert=v.mode==M_ALERT||v.mode==M_CAM||pv.on;
+ if(alert&&menuOpen){menuOpen=false;live.invalidate();}
  static crowtouch::Tap tap;
  static uint32_t lastTouch=0;
  if(millis()-lastTouch>=10){
   lastTouch=millis();
   int x=0,y=0;
   const bool sample=xt::read(x,y);
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?1:0,1)&&!alert){
-   // Same home information-panel hit region as the existing Strata UI.
-   if(tap.y>=32*320/240 && tap.y<206*320/240){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?2:menuOpen?1:0,1)&&!alert){
+   const int ux=tap.x*320/480,uy=tap.y*240/320;
+   if(menuOpen)menuTap(ux,uy);
+   else if(ux>=272&&uy<32){menuOpen=true;menuDirty=true;}
+   else if(uy>=32&&uy<206){
     gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;
     prefs.putUChar("stpanel",gStrataPanel);
     Serial.printf("[lvgl touch] panel=%d x=%d y=%d\n",gStrataPanel,tap.x,tap.y);
    }
   }
  }
+ if(menuOpen){drawMenu();runtime.service();return;}
  const auto data=strataData(v,snap(),pv);
  // Do not present an idle screen during an unsupported alert.
  if(alert){
