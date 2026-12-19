@@ -6,7 +6,7 @@ enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=1
 enum class Item {
  None, OpenDisplay, OpenClock, OpenConnections, OpenSystem, AlertButtons,
  Brightness, InfoPanel, Accent, OpenVehicle, PiIndicator,
- VehicleMake, VehicleModel, LogoStyle, ClockFormat, TimeZone, SetClock,
+ VehicleMake, VehicleModel, LogoStyle, ClockFormat, TimeZone, SetClock, RtcStatus,
  RadarLink, SelectDetector, PairPhone, PairedPhones, WifiSetup,
  SoftwareUpdate, Diagnostics
 };
@@ -47,7 +47,7 @@ inline Rows rows(int page,bool piConnected,bool demo){
   case Vehicle:
    r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;
   case Clock:
-   r.add(I::ClockFormat);r.add(I::TimeZone);r.add(I::SetClock);break;
+   r.add(I::ClockFormat);r.add(I::TimeZone);r.add(I::SetClock);r.add(I::RtcStatus);break;
   case Connections:
    r.add(I::RadarLink);
    if(!demo)r.add(I::SelectDetector);
@@ -76,6 +76,7 @@ inline const char* label(Item i){
   case I::ClockFormat:return "Clock format";
   case I::TimeZone:return "Time zone";
   case I::SetClock:return "Set local clock";
+  case I::RtcStatus:return "RTC clock";
   case I::RadarLink:return "Radar link";
   case I::SelectDetector:return "Select detector";
   case I::PairPhone:return "Pair phone";

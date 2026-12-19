@@ -8,6 +8,7 @@
 #include "wifi_scan.h"
 #include <esp_wifi.h>
 #include "strata_menu.h"
+#include "rtc_bm8563.h"
 
 namespace ui {
 static CrowDisplay lcd;
@@ -17,6 +18,7 @@ static crowrender::LiveStrata live;
 static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
 static int gStAccent=0,gStPiMode=0;
 static bool gStrata12h=true;
+static crowrtc::Status rtcStatus=crowrtc::Status::Unavailable;
 static bool gAlertBtns=true;
 static char gStrataModel[24]="";
 #include "../strata_data.h"
@@ -48,6 +50,8 @@ static void begin(){
   static StrataLvgl instance(canvas);
   renderer=&instance;
   xt::begin();
+  rtcStatus=crowrtc::restore(prefs);
+  Serial.printf("[clock] RTC: %s\n",crowrtc::label(rtcStatus));
  }else{
   lcd.setCursor(12,12);lcd.print("LVGL allocation failed");
  }
@@ -281,8 +285,13 @@ static void updateTask(void*){
 #endif
   if(!err.length()){
    if(!net::join(ssid.c_str(),pass.c_str(),updateStatus))err="Wi-Fi connection failed";
-   else if(!net::syncClock(updateStatus))err="Clock sync failed";
-   else if(net::fetchManifest(m,DEMO_MODE,updateStatus,err)){
+   else {
+    // Persist only a confirmed fresh network synchronization, not stale system time.
+    const bool synced=net::syncClock(updateStatus,true);
+    if(synced)rtcStatus=crowrtc::save(prefs,int64_t(time(nullptr)));
+    else if(net::cancelled()||time(nullptr)<=crowrtc::firstEpoch)err="Clock sync failed";
+   }
+   if(!err.length()&&net::fetchManifest(m,DEMO_MODE,updateStatus,err)){
     if(m.build==FW_BUILD)updateStatus("Already up to date");
     else ok=net::install(m,updateStatus,updateProgress,err);
    }
@@ -423,7 +432,10 @@ static void editorTap(int x,int y){
   if(x<106){menuPage=menuPage==2?4:1;}
   else if(x<213){if(n)edit[n-1]=0;}
   else if(menuPage==2){strlcpy(gStrataModel,edit,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);menuPage=4;}
-  else if(strata::setLocalClock(edit,gStrataZone)){menuPage=1;}
+  else if(strata::setLocalClock(edit,gStrataZone)){
+   rtcStatus=crowrtc::save(prefs,int64_t(time(nullptr)));
+   menuPage=crowmenu::Clock;live.invalidate();
+  }
   else {editError=true;menuDirty=true;return;}
  }else if(y>=64&&y<192){
   const char* keys=menuPage==2?keyboard:"0123456789";
@@ -632,6 +644,7 @@ static void drawMenu(){
    case I::LogoStyle:value=strata::logoStyles[gStrataLogo];break;
    case I::ClockFormat:value=gStrata12h?"12 hour":"24 hour";break;
    case I::TimeZone:value=strata::zones[gStrataZone].name;break;
+    case I::RtcStatus:value=crowrtc::label(rtcStatus);break;
    case I::RadarLink:value=gLinkEnabled?"ON":"OFF";break;
    case I::PairPhone:value="Open 2 min";break;
    case I::PairedPhones:value=gPhoneBonds>=0?bonds:">";break;
@@ -719,7 +732,7 @@ static void menuTap(int x,int y){
   case I::Diagnostics:
    menuPage=8;diagLast=millis();diagPixels=runtime.pixels;
    diagUs=runtime.transferUs;diagFlush=runtime.flushes;break;
-  case I::None:return;
+  case I::RtcStatus:case I::None:return;
  }
  menuDirty=true;
 }
