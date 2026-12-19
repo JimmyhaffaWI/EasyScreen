@@ -27,6 +27,7 @@ button.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
 .cr{display:flex;align-items:center;gap:8px;justify-content:space-between}.sw{width:18px;height:18px;border-radius:5px;border:1px solid #0003;display:inline-block;vertical-align:middle}
 textarea{width:100%;height:260px;background:var(--ink);color:#d7dde8;border:1px solid var(--ink);border-radius:10px;padding:10px;font:12px/1.45 Consolas,monospace;resize:vertical}
 .off{opacity:.4;pointer-events:none}
+#setCard [hidden]{display:none!important} #setBody{border:0;margin:0;padding:0;min-width:0} #setBody .row>b{min-width:120px} #setDeviceTips{margin-top:12px;padding:10px 0;border-top:1px solid var(--line)}
 label.radio{display:flex;gap:7px;align-items:center;margin:4px 0}
 .foot{text-align:center;color:var(--mu);font-size:12px;margin:22px 0}
 .sr{position:absolute;left:-9999px}
@@ -166,24 +167,28 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  </div>
 </div>
 
-<div class="card" id="setCard"><h2><i>4</i> Settings</h2>
- <div class="mu" id="setMsg">Connect to the display (with the firmware from step 3 on it) to read and change settings. Changes apply immediately and are saved on the display.</div>
- <div id="setBody" class="off">
-  <div class="row"><b style="width:120px">Brightness</b><span id="gBright"></span></div>
-  <div class="row" data-bd="cyd"><b style="width:120px">Screen Layout</b><span id="gLayout"></span></div>
-  <div class="row" data-bd="t4s3"><b style="width:120px">Orientation</b><span id="gOrient"></span></div>
-  <div class="row" data-bd="t4s3"><b style="width:120px">HUD mirror</b><span id="gHud"></span><span class="mu">Mirrors the picture for a windshield reflection</span></div>
-  <div class="row" data-bd="cyd"><b style="width:120px">Info Box</b><select id="sInfo" class="grow"></select></div>
-  <div class="row" data-bd="cyd"><b style="width:120px">Left box from</b><span id="gIbm"></span><span class="mu">Detector = follows the detector's own display setting</span></div>
-  <div class="row"><b style="width:120px">Colors from</b><span id="gColsrc"></span></div>
-  <div class="row"><b style="width:120px">Display color</b><select id="sFrame"></select><span class="mu">Frame and accent color (used when colors come from the display)</span></div>
-   <div class="row" data-bd="cyd"><b style="width:120px">Alert buttons</b><span id="gBtns"></span><span class="mu">MUTE and LOCK OUT on the alert screen</span></div>
-  <div class="row"><b style="width:120px">Radar Link</b><span id="gLink"></span><span class="mu">Off frees the detector for another app</span></div>
-  <div class="row" style="margin-top:12px"><b>Color Settings</b></div><div class="cols" id="gCols"></div>
+<div class="card" id="setCard"><h2><i>4</i> Settings Adjustments</h2>
+ <div class="row"><b id="setProfile">Choose a board and look in step 3</b></div>
+ <div class="mu" id="setMsg" role="status">Connect to your display to read and change its saved settings.</div>
+ <div class="row" id="confirmLookRow" hidden><button id="bConfirmLook" type="button">Confirm installed look</button><span class="mu">LilyGO firmware reports its board, but not its look. Check the display before confirming.</span></div>
+ <fieldset id="setBody" disabled hidden>
+  <div class="row" data-cap="bright"><b>Brightness</b><span id="gBright"></span></div>
+  <div class="row" data-cap="bpct"><label for="sBright"><b>Brightness</b></label><input id="sBright" type="range" min="5" max="100" step="1"><output id="brightPct"></output><span class="mu">5–100%</span></div>
+  <div class="row" data-cap="layout"><b>Screen Layout</b><span id="gLayout"></span></div>
+  <div class="row" data-cap="orient"><b>Orientation</b><span id="gOrient"></span></div>
+  <div class="row" data-cap="hud"><b>HUD mirror</b><span id="gHud"></span><span class="mu">Mirrors the picture for a windshield reflection</span></div>
+  <div class="row" data-cap="ibmatch"><b>Info box source</b><span id="gIbm"></span><span class="mu">Detector = follows the detector's own display setting</span></div>
+  <div class="row" data-cap="info"><label for="sInfo"><b>Info Box</b></label><select id="sInfo" class="grow"></select></div>
+  <div class="row" data-cap="colsrc"><b>Colors from</b><span id="gColsrc"></span></div>
+  <div class="row" data-cap="frame"><label for="sFrame"><b>Display color</b></label><select id="sFrame"></select><span class="mu">Frame and accent color (Display only)</span></div>
+  <div data-cap="acol"><div class="row"><b>Band colors</b></div><div class="cols" id="gCols"></div></div>
+  <div class="row" data-cap="btns"><b>Alert buttons</b><span id="gBtns"></span><span class="mu">MUTE and LOCK OUT on the alert screen</span></div>
+  <div class="row" data-cap="link"><b>Radar Link</b><span id="gLink"></span><span class="mu">Off frees the detector for another app</span></div>
   <div class="row" style="margin-top:12px"><b>Phones and detector</b></div>
   <div class="row"><button id="bPair">Pair phone (2 min)</button><button id="bForget">Forget all phones</button><button id="bFind">Find a new detector</button><span class="mu" id="pairMsg">Pairing mode lets your phone connect through the display. Forgetting phones keeps the detector paired.</span></div>
-  <div class="row" style="margin-top:12px"><button id="bReload">Read settings from display</button><button id="bCal" class="pri">Calibrate touch on the display</button><span class="mu" id="calMsg">Sends the display into calibration mode: tap the 4 crosses, then tap Done.</span></div>
- </div>
+  <div class="row" style="margin-top:12px"><button id="bReload">Read settings from display</button><button data-cap="calib" id="bCal" class="pri">Calibrate touch on the display</button><span data-cap="calib" class="mu" id="calMsg">Sends the display into calibration mode: tap the 4 crosses, then tap Done.</span></div>
+ </fieldset>
+ <div id="setDeviceTips" hidden><b>Adjust on the display</b><div class="mu" id="setTips"></div></div>
 </div>
 
 <div class="card"><h2><i>5</i> Diagnostics</h2>
@@ -285,15 +290,16 @@ function showTimes() {
   document.querySelectorAll(".thb").forEach(x => x.classList.toggle("sel", x.dataset.bd === board && +x.dataset.th === themeIdx));
   document.querySelectorAll(".thmset").forEach(x => { x.hidden = x.dataset.bd !== board || +x.dataset.th !== themeIdx; });
 }
-document.querySelectorAll(".thb").forEach(x => { x.onclick = () => { themeIdx = +x.dataset.th; showTimes(); }; });
+document.querySelectorAll(".thb").forEach(x => { x.onclick = () => { if (themeIdx !== +x.dataset.th) confirmedLook = null; themeIdx = +x.dataset.th; showTimes(); showCfg(); }; });
 function selectBoard(b) {
-  if (!BOARDS[b]) return; board = b; themeIdx = 0;
+  if (!BOARDS[b] || b === "spotter") return; if (board !== b) { themeIdx = 0; confirmedLook = null; } board = b;
   document.querySelectorAll(".bdb").forEach(x => x.classList.toggle("sel", x.dataset.bd === b));
   document.querySelectorAll(".bdinfo, .throw").forEach(x => { x.hidden = x.dataset.bd !== b; });
   $("bdOpts").hidden = false; $("bdHint").textContent = "";
   showTimes();
   if (typeof showModels === "function") showModels();
-  document.querySelectorAll("#setBody [data-bd], #bdOpts [data-bd]").forEach(x => { x.hidden = x.dataset.bd !== b; });
+  document.querySelectorAll("#bdOpts [data-bd]").forEach(x => { x.hidden = x.dataset.bd !== b; });
+  showCfg();
 }
 document.querySelectorAll(".bdb").forEach(x => { x.onclick = () => selectBoard(x.dataset.bd); });
 const $ = id => document.getElementById(id);
@@ -312,7 +318,7 @@ function setConn(on, msg) {
   $("pConn").textContent = on ? "connected" : "not connected"; $("pConn").className = "pill " + (on ? "ok" : "bad");
   for (const id of ["bDisc","bLog","bStat","bClear","bReboot","bSend"]) $(id).disabled = !on;
   $("bConn").disabled = on; if (msg) $("connMsg").textContent = msg;
-  if (!on) { $("setBody").classList.add("off"); $("pVer").style.display = "none"; }
+  if (!on) { resetSettingsConnection(); $("pVer").style.display = "none"; }
 }
 async function send(text) { if (!writer) throw new Error("not connected"); await writer.write(new TextEncoder().encode(text)); }
 const cmd = c => send("!" + c + "\n");
@@ -331,16 +337,18 @@ function onReply(l) {
   switch (p[0]) {
     case "@VER": { const m = {}; l.slice(5).split(" ").forEach(kv => { const i = kv.indexOf("="); if (i > 0) m[kv.slice(0, i)] = kv.slice(i + 1); });
       const el = $("pVer"); el.style.display = ""; el.textContent = ((m.board||"").startsWith("crowpanel") ? "CroPanel " : (m.board||"").startsWith("t4s3") ? "T4-S3 " : "CYD ") + (m.mode || "?") + " firmware";
-      selectBoard((m.board || "").split("_")[0]); el.className = "pill ok"; el.title = l; verOk = true; setCalAvail((m.board||"").startsWith("cyd")); break; }
+      identifyDisplay(m); el.className = "pill ok"; el.title = l; verOk = true; break; }
     case "@B": lists.B[+p[1]] = p[2]; break;
     case "@L": lists.L[+p[1]] = p.slice(2).join(" "); break;
     case "@C": lists.C[+p[1]] = p.slice(2).join(" "); break;
     case "@A": lists.A[+p[1]] = p.slice(2).join(" "); break;
     case "@I": lists.I.push({v: +p[1], n: p.slice(2).join(" ")}); break;
-    case "@END": buildSettings(); break;
+    case "@END": if (p[1] === "list") { listReady = true; buildSettings(); } break;
     case "@CFG": { const m = {}; p.slice(1).forEach(kv => { const i = kv.indexOf("="); m[kv.slice(0, i)] = kv.slice(i + 1); });
-      cfg = {bright: +m.bright, info: +m.info, layout: +m.layout, link: +m.link, acol: m.acol.split(",").map(Number),
-        orient: +(m.orient || 0), hud: +(m.hud || 0), colsrc: +(m.colsrc || 0), frame: +(m.frame || 0), ibmatch: +(m.ibmatch || 0), btns: +(m.btns || 0)}; showCfg(); break; }
+      cfg = Object.fromEntries(Object.entries(m).filter(([k,v]) => /^-?\d+$/.test(v)).map(([k,v]) => [k, Number(v)]));
+      cfg.acol = /^\d+(,\d+)*$/.test(m.acol || "") ? m.acol.split(",").map(Number) : null;
+      if (m.ui) cfg.ui = m.ui;
+      showCfg(); break; }
     case "@OK": if (l.indexOf("finished") > 0) { $("calMsg").textContent = "Calibration finished and saved."; cmd("get"); } break;
     case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 3 and try again."; break;
     default: logLine(l);
@@ -376,7 +384,7 @@ async function connect() {
   try {
     if (!port) port = await navigator.serial.requestPort();
     await openConsole(); setConn(true, "Connected. Waiting for the display to answer…");
-    verOk = false; lists = {B:[],L:[],C:[],A:[],I:[]};
+    resetSettingsConnection(); verOk = false;
     for (let t = 0; t < 12 && !verOk && writer; t++) { await cmd("ver").catch(() => {}); await new Promise(r => setTimeout(r, 700)); }
     if (!verOk) { $("connMsg").textContent = "Serial port open, but no firmware response. The display may use a different serial interface. If it is running normally, no reflash is needed. Click Disconnect when finished."; return; }
     $("connMsg").textContent = "Display found.";
@@ -387,58 +395,194 @@ async function disconnect() { await closeConsole(); setConn(false, "Disconnected
 navigator.serial && navigator.serial.addEventListener("disconnect", () => { if (!flashing) { reading = false; writer = null; if (spMode) spSetConn(false, "unplugged"); else setConn(false, "The USB cable was unplugged."); port = null; } });
 
 // ---------- settings UI
+// Serial capabilities are deliberately narrower than the on-device menus.
+// Sources: core/commands.h; cyd/cyd_ui.h, t4s3/t4s3_ui.h and
+// crowpanel/board_ui_lvgl.h cfgExtra(), command(), and menu handlers.
+// Unknown looks fail closed. Never assume a preference is editable just because
+// the core accepts a generic !set command or includes a legacy value in @CFG.
+const SETTINGS_CAPS = {
+  cyd: {
+    Uniden: ["info","ibmatch","colsrc","frame","acol","btns"],
+    Classic: ["info","ibmatch","colsrc","frame","acol","btns"],
+    Nexus: ["info","ibmatch","colsrc","frame","acol","btns"],
+    Redline: ["info","ibmatch","btns"],
+    "Valentine One": ["btns"],
+    Scope: ["btns"],
+    Horizon: ["btns"],
+    Strata: ["btns"]
+  },
+  t4s3: {
+    Uniden: ["colsrc","frame","acol"],
+    Classic: ["colsrc","frame","acol"],
+    Nexus: ["colsrc","frame","acol"],
+    Redline: [], "Valentine One": [], Scope: [], Horizon: [], Strata: []
+  },
+  // The published CrowPanel installer offers native LVGL Strata only.
+  crowpanel: {Strata: []}
+};
+const DEVICE_TIPS = {
+  Strata: "Use the display menu for information panel, vehicle make/model, logo style, accent color, clock format and time zone.",
+  Horizon: "Use Horizon Settings on the display to change the scene.",
+  Scope: "Use Scope Settings on the display to change phosphor color, speed and compass.",
+  Redline: "Use Colors on the display to adjust the Redline palette.",
+  "Valentine One": "Use Colors on the display to adjust the Valentine palette."
+};
+const CYD_IDS = {cyd:"Uniden", cyd_classic:"Classic", cyd_redline:"Redline", cyd_scope:"Scope",
+  cyd_valentine:"Valentine One", cyd_horizon:"Horizon", cyd_nexus:"Nexus", cyd_strata:"Strata"};
+let connectedDisplay = null, confirmedLook = null, listReady = false;
+function selectedLook() {
+  return BOARDS[board]?.themes?.[themeIdx]?.name || (board === "crowpanel" ? "Strata" : null);
+}
+function profileFor(b, look) {
+  const extra = SETTINGS_CAPS[b]?.[look];
+  if (!extra) return null;
+  const common = b === "t4s3" ? ["bpct","orient","hud","link"] :
+    b === "cyd" ? ["bright","layout","link","calib"] : ["bright","link"];
+  return new Set([...common, ...extra]);
+}
+function resetSettingsConnection() {
+  connectedDisplay = null; confirmedLook = null; cfg = null; listReady = false;
+  lists = {B:[],L:[],C:[],A:[],I:[]};
+  buildSettings();
+}
+function identifyDisplay(m) {
+  const id = m.board || "";
+  const b = id.split("_")[0];
+  const look = CYD_IDS[id] || (id === "crowpanel_strata" ? "Strata" : null);
+  if (connectedDisplay && (connectedDisplay.id !== id || connectedDisplay.mode !== m.mode)) {
+    cfg = null; listReady = false; lists = {B:[],L:[],C:[],A:[],I:[]}; buildSettings();
+  }
+  connectedDisplay = {id, board:b, look, mode:m.mode};
+  confirmedLook = null;
+  if (SETTINGS_CAPS[b] && (look || id === "t4s3")) {
+    selectBoard(b);
+    if (look && BOARDS[b].themes) {
+      const index = BOARDS[b].themes.findIndex(t => t.name === look);
+      if (index >= 0) { themeIdx = index; showTimes(); }
+    }
+  }
+  refreshSettings();
+}
+function matchedDisplay() {
+  if (!connectedDisplay || connectedDisplay.board !== board) return false;
+  if (connectedDisplay.id === "t4s3") return confirmedLook === selectedLook();
+  // Older CrowPanel Strata builds shared a board ID but had a different UI.
+  if (board === "crowpanel" && cfg?.ui !== "lvgl-experimental") return false;
+  return connectedDisplay.look === selectedLook();
+}
+function settingPresent(key) {
+  if (key === "calib") return true;
+  if (key === "bright" && !lists.B.length || key === "layout" && !lists.L.length || key === "info" && !lists.I.length || key === "acol" && (!lists.A.length || !lists.C.length)) return false;
+  return key === "acol" ? Array.isArray(cfg?.acol) : Number.isInteger(cfg?.[key]);
+}
+function canEdit() {
+  return !!(writer && listReady && cfg && profileFor(board, selectedLook()) && matchedDisplay() && !flashing && !spMode);
+}
+function canSet(key) {
+  const caps = profileFor(board, selectedLook());
+  return canEdit() && caps.has(key) && settingPresent(key) &&
+    (!(key === "frame" || key === "acol") || cfg.colsrc === 1) &&
+    (key !== "info" || cfg.ibmatch === 0);
+}
+function setValue(key, value, second) {
+  if (!canSet(key) || !Number.isInteger(value)) return;
+  const valid = key === "bright" ? !!lists.B[value] :
+    key === "layout" ? !!lists.L[value] :
+    key === "bpct" ? value >= 5 && value <= 100 :
+    key === "orient" ? value >= 0 && value <= 3 :
+    key === "info" ? lists.I.some(o => o.v === value) :
+    key === "frame" ? value >= 0 && value < 8 :
+    key === "acol" ? !!lists.A[value] && Number.isInteger(second) && second >= 0 &&
+      (lists.A[value] === "Clear text" ? board === "cyd" && selectedLook() !== "Nexus" && second <= lists.C.length : second < lists.C.length) :
+    ["link","hud","ibmatch","colsrc","btns"].includes(key) && (value === 0 || value === 1);
+  if (!valid) return;
+  return cmd(`set ${key} ${value}${second === undefined ? "" : " " + second}`);
+}
+function refreshSettings() {
+  const look = selectedLook(), caps = profileFor(board, look);
+  const ready = canEdit(), device = connectedDisplay;
+  $("setProfile").textContent = caps ? `${board === "cyd" ? "CYD 2.8″" : board === "t4s3" ? "LilyGO T4-S3" : "CroPanel Advance 3.5"} · ${look}` : "Choose a board and look in step 3";
+  $("setBody").hidden = !caps; $("setBody").disabled = !ready;
+  $("confirmLookRow").hidden = !(device?.id === "t4s3" && board === "t4s3" && caps && confirmedLook !== look);
+  $("bConfirmLook").textContent = `Confirm installed look: ${look || ""}`;
+  $("setMsg").textContent = !caps ? "Select a supported board and look in step 3." :
+    !device ? "Preview only. Connect to the display to read its saved values before changing settings." :
+    !matchedDisplay() ? "Settings are locked until the connected display and installed look match this selection." :
+    !ready ? "Waiting for settings from the display…" :
+    "Settings read from the display. Changes apply immediately and are saved on it.";
+  document.querySelectorAll("#setBody [data-cap]").forEach(el => {
+    const k = el.dataset.cap;
+    el.hidden = !caps?.has(k) || (ready && !settingPresent(k));
+  });
+  $("sInfo").disabled = ready && !canSet("info");
+  $("sFrame").disabled = ready && !canSet("frame");
+  $("gCols").querySelectorAll("select").forEach(el => el.disabled = ready && !canSet("acol"));
+  $("bFind").hidden = device?.mode === "demo";
+  let tip = caps ? DEVICE_TIPS[look] || "" : "";
+  if (look === "Strata" && board === "crowpanel") tip += " Alert buttons are under Connectivity.";
+  $("setDeviceTips").hidden = !tip;
+  $("setTips").textContent = tip;
+}
+$("bConfirmLook").onclick = () => {
+  if (connectedDisplay?.id !== "t4s3" || board !== "t4s3") return;
+  confirmedLook = selectedLook(); showCfg();
+};
 function seg(el, labels, getCur, onPick) {
   el.innerHTML = "";
-  labels.forEach((t, i) => { const b = document.createElement("button"); b.textContent = t; b.dataset.i = i; if (getCur() === i) b.className = "sel";
+  labels.forEach((t, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.dataset.i = i; if (getCur() === i) b.className = "sel";
     b.onclick = () => onPick(i); el.appendChild(b); });
 }
 function buildSettings() {
-  seg($("gBright"), lists.B, () => cfg ? cfg.bright : -1, i => cmd(`set bright ${i}`));
-  seg($("gLayout"), lists.L, () => cfg ? cfg.layout : -1, i => cmd(`set layout ${i}`));
-  seg($("gLink"), ["On","Off"], () => cfg ? (cfg.link ? 0 : 1) : -1, i => cmd(`set link ${i === 0 ? 1 : 0}`));
-  seg($("gOrient"), ["Landscape","Landscape flip","Portrait","Portrait flip"], () => cfg ? cfg.orient : -1, i => cmd(`set orient ${i}`));
-  seg($("gHud"), ["Off","On"], () => cfg ? cfg.hud : -1, i => cmd(`set hud ${i}`));
-  seg($("gIbm"), ["Detector","Own choice"], () => cfg ? (cfg.ibmatch ? 0 : 1) : -1, i => cmd(`set ibmatch ${i === 0 ? 1 : 0}`));
-  seg($("gColsrc"), ["Match detector","Display only"], () => cfg ? cfg.colsrc : -1, i => cmd(`set colsrc ${i}`));
-  seg($("gBtns"), ["On","Off"], () => cfg ? (cfg.btns ? 0 : 1) : -1, i => cmd(`set btns ${i === 0 ? 1 : 0}`));
+  seg($("gBright"), lists.B.length ? lists.B : ["5%","15%","30%","50%","75%","100%"], () => cfg?.bright, i => setValue("bright", i));
+  seg($("gLayout"), lists.L.length ? lists.L : ["Normal","Flip","HUD","HUD flip"], () => cfg?.layout, i => setValue("layout", i));
+  seg($("gLink"), ["On","Off"], () => cfg?.link === undefined ? -1 : cfg.link ? 0 : 1, i => setValue("link", i === 0 ? 1 : 0));
+  seg($("gOrient"), ["Landscape","Landscape flip","Portrait","Portrait flip"], () => cfg?.orient, i => setValue("orient", i));
+  seg($("gHud"), ["Off","On"], () => cfg?.hud, i => setValue("hud", i));
+  seg($("gIbm"), ["Detector","Own choice"], () => cfg?.ibmatch === undefined ? -1 : cfg.ibmatch ? 0 : 1, i => setValue("ibmatch", i === 0 ? 1 : 0));
+  seg($("gColsrc"), ["Match detector","Display only"], () => cfg?.colsrc, i => setValue("colsrc", i));
+  seg($("gBtns"), ["On","Off"], () => cfg?.btns === undefined ? -1 : cfg.btns ? 0 : 1, i => setValue("btns", i === 0 ? 1 : 0));
   const fr = $("sFrame"); fr.innerHTML = "";
   ["Blue","Amber","Green","Pink","Gray","Red","White","Violet"].forEach((n, i) => { const op = document.createElement("option"); op.value = i; op.textContent = n; fr.appendChild(op); });
-  fr.onchange = () => cmd(`set frame ${fr.value}`);
+  fr.onchange = () => setValue("frame", Number(fr.value));
+  $("sBright").oninput = () => $("brightPct").textContent = $("sBright").value + "%";
+  $("sBright").onchange = () => setValue("bpct", Number($("sBright").value));
   const s = $("sInfo"); s.innerHTML = "";
-  lists.I.forEach(o => { const op = document.createElement("option"); op.value = o.v; op.textContent = o.n; s.appendChild(op); });
-  s.onchange = () => cmd(`set info ${s.value}`);
+  (lists.I.length ? lists.I : [{v:0,n:"Speed"},{v:1,n:"Voltage"},{v:2,n:"Compass"}]).forEach(o => { const op = document.createElement("option"); op.value = o.v; op.textContent = o.n; s.appendChild(op); });
+  s.onchange = () => setValue("info", Number(s.value));
   const g = $("gCols"); g.innerHTML = "";
-  lists.A.forEach((name, i) => { const d = document.createElement("div"); d.className = "cr";
+  const bands = lists.A.length ? lists.A : ["X band","K band","Ka band","MRCD / MRCT","Gatso / camera","Laser","Clear text"];
+  const colors = lists.C.length ? lists.C : ["Red","Blue","Green","Orange","Yellow","White","Violet"];
+  bands.forEach((name, i) => {
+    const d = document.createElement("div"); d.className = "cr"; d.dataset.clearColor = name === "Clear text" ? "yes" : "no";
     const sw = document.createElement("span"); sw.className = "sw"; sw.id = "sw" + i;
-    const sel = document.createElement("select"); sel.id = "ac" + i;
-    const n = lists.C.length + (name === "Clear text" ? 1 : 0);
-    for (let k = 0; k < n; k++) { const op = document.createElement("option"); op.value = k; op.textContent = k < lists.C.length ? lists.C[k] : "Off (hidden)"; sel.appendChild(op); }
-    sel.onchange = () => cmd(`set acol ${i} ${sel.value}`);
+    const sel = document.createElement("select"); sel.id = "ac" + i; sel.setAttribute("aria-label", name);
+    const n = colors.length + (name === "Clear text" ? 1 : 0);
+    for (let k = 0; k < n; k++) { const op = document.createElement("option"); op.value = k; op.textContent = k < colors.length ? colors[k] : "Off (hidden)"; sel.appendChild(op); }
+    sel.onchange = () => { if (!d.hidden) setValue("acol", i, Number(sel.value)); };
     const l = document.createElement("span"); l.textContent = name;
     const r = document.createElement("span"); r.append(sw, " ", sel);
-    d.append(l, r); g.appendChild(d); });
+    d.append(l, r); g.appendChild(d);
+  });
   showCfg();
 }
 function showCfg() {
-  if (!cfg || !lists.L.length) return;
-  $("setBody").classList.remove("off"); $("setMsg").textContent = "Settings read from the display. Changes apply immediately.";
-  for (const [id, cur] of [["gBright", cfg.bright], ["gLayout", cfg.layout], ["gLink", cfg.link ? 0 : 1], ["gOrient", cfg.orient], ["gHud", cfg.hud],
-                           ["gIbm", cfg.ibmatch ? 0 : 1], ["gColsrc", cfg.colsrc], ["gBtns", cfg.btns ? 0 : 1]])
+  refreshSettings();
+  const active = canEdit();
+  const c = active ? cfg : {};
+  for (const [id, cur] of [["gBright", c.bright], ["gLayout", c.layout], ["gLink", c.link === undefined ? -1 : c.link ? 0 : 1], ["gOrient", c.orient], ["gHud", c.hud],
+                           ["gIbm", c.ibmatch === undefined ? -1 : c.ibmatch ? 0 : 1], ["gColsrc", c.colsrc], ["gBtns", c.btns === undefined ? -1 : c.btns ? 0 : 1]])
     [...$(id).children].forEach(b => b.className = (+b.dataset.i === cur) ? "sel" : "");
-  $("sInfo").value = cfg.info; $("sFrame").value = cfg.frame;
-  document.querySelectorAll("#setBody [data-bd]").forEach(x => { x.hidden = !!board && x.dataset.bd !== board; });
-  cfg.acol.forEach((v, i) => { const s = $("ac" + i); if (s) s.value = v; const w = $("sw" + i); if (w) w.style.background = COLORS[v] || "transparent"; });
+  $("sInfo").value = c.info ?? ""; $("sFrame").value = c.frame ?? "";
+  $("sBright").value = c.bpct ?? 50; $("brightPct").textContent = c.bpct === undefined ? "—" : c.bpct + "%";
+  $("gCols").querySelectorAll("[data-clear-color]").forEach(el => { el.hidden = el.dataset.clearColor === "yes" && (board === "t4s3" || selectedLook() === "Nexus"); });
+  $("gCols").querySelectorAll("select").forEach(el => { const v = c.acol?.[Number(el.id.slice(2))]; el.value = v ?? ""; const w = $("sw" + el.id.slice(2)); if (w) w.style.background = COLORS[v] || "transparent"; });
 }
-$("bReload").onclick = () => cmd("get");
-$("bPair").onclick = async () => { await cmd("pair"); $("pairMsg").textContent = "Pairing mode is on for 2 minutes: connect your phone to the display now."; };
-$("bForget").onclick = async () => { if (!confirm("Forget every paired phone? The detector stays paired.")) return; await cmd("forgetphones"); $("pairMsg").textContent = "Phones forgotten. Use Pair phone to connect one again."; };
-$("bFind").onclick = async () => { if (!confirm("Forget the saved detector and restart the display to search for a new one?")) return; await cmd("finddet"); $("pairMsg").textContent = "The display is restarting to look for a detector. Reconnect in a few seconds."; };
-function setCalAvail(yes) {                      // the T4-S3's touch screen is factory calibrated
-  $("bCal").disabled = !yes; $("bCal").style.opacity = yes ? "" : ".35";
-  $("calMsg").textContent = yes ? "Sends the display into calibration mode: tap the 4 crosses, then tap Done."
-                                : "Not needed on this capacitive touch display.";
-}
-$("bCal").onclick = async () => { $("calMsg").textContent = "Look at the display: tap the 4 crosses with a fingertip, then tap Done in the middle."; await cmd("calib"); };
+$("bReload").onclick = () => { if (canEdit()) cmd("get"); };
+$("bPair").onclick = async () => { if (!canEdit()) return; await cmd("pair"); $("pairMsg").textContent = "Pairing mode is on for 2 minutes: connect your phone to the display now."; };
+$("bForget").onclick = async () => { if (!canEdit() || !confirm("Forget every paired phone? The detector stays paired.")) return; await cmd("forgetphones"); $("pairMsg").textContent = "Phones forgotten. Use Pair phone to connect one again."; };
+$("bFind").onclick = async () => { if (!canEdit() || connectedDisplay.mode === "demo" || !confirm("Forget the saved detector and restart the display to search for a new one?")) return; await cmd("finddet"); $("pairMsg").textContent = "The display is restarting to look for a detector. Reconnect in a few seconds."; };
+$("bCal").onclick = async () => { if (!canSet("calib")) return; $("calMsg").textContent = "Look at the display: tap the 4 crosses with a fingertip, then tap Done in the middle."; await cmd("calib"); };
+buildSettings();
 $("fFile").onchange = () => { document.querySelector("input[name=fw][value=file]").checked = true; };
 
 // ---------- diagnostics buttons
@@ -545,7 +689,7 @@ $("bFlash").onclick = async () => {
 };
 // Flash data to the board on `port`. bd: "t4s3" / "cyd" (a display, reconnected afterwards) or "spotter" (wiped first).
 async function doFlash(bd, which, data, ui) {
-  flashing = true; ui.btn.disabled = true; $("bConn").disabled = true; $("spConn").disabled = true;
+  flashing = true; showCfg(); ui.btn.disabled = true; $("bConn").disabled = true; $("spConn").disabled = true;
   const say = t => { ui.txt.textContent = t; };
   let transport = null;
   for (let attempt = 0; attempt < 2; attempt++) {          // a dropped byte at the fast speed is the usual cause of "Failed": retry once, slower
@@ -628,7 +772,7 @@ async function doFlash(bd, which, data, ui) {
     break;
   }
   }
-  flashing = false; ui.btn.disabled = false; if (!writer) { $("bConn").disabled = false; $("spConn").disabled = false; }
+  flashing = false; showCfg(); ui.btn.disabled = false; if (!writer) { $("bConn").disabled = false; $("spConn").disabled = false; }
 }
 
 // ---------- tabs (#spotter in the address opens the Spotter tab)

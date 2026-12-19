@@ -1,6 +1,7 @@
 """Conservative CI selection. Unknown paths deliberately trigger full builds."""
 import json
 import os
+import re
 import subprocess
 
 ALL = ["t4s3_strata","t4s3_strata_demo","cyd_strata","cyd_strata_demo","t4s3","t4s3_demo","t4s3_classic","t4s3_classic_demo","t4s3_scope","t4s3_scope_demo","t4s3_redline","t4s3_redline_demo","t4s3_valentine","t4s3_valentine_demo","t4s3_horizon","t4s3_horizon_demo","t4s3_nexus","t4s3_nexus_demo","cyd","cyd_demo","cyd_test","cyd_classic","cyd_classic_demo","cyd_valentine","cyd_valentine_demo","cyd_vortex","cyd_vortex_demo","cyd_scope","cyd_scope_demo","cyd_horizon","cyd_horizon_demo","cyd_nexus","cyd_nexus_demo","spotter_esp32","crowpanel","crowpanel_demo","crowpanel_horizon","crowpanel_horizon_demo","crowpanel_strata","crowpanel_strata_demo","cyd_redline","cyd_redline_demo"]
@@ -9,6 +10,11 @@ def select(paths):
     selected = set()
     for path in paths:
         if path.startswith(("pi/", "test/pi/", "docs/")) or path in ("README.md", "LICENSE", "tools/test_select_ci.py", "tools/firmware_fingerprint.py"):
+            continue
+        # Installer-only source, checks and generated HTML do not change firmware inputs.
+        if path in ("tools/tool_template.html", "tools/test_installer_settings.py",
+                    "tools/select_ci.py", ".github/workflows/installer-settings.yml",
+                    ".github/workflows/installer-refresh.yml", "index.html") or re.fullmatch(r"dist/EasyScreen-\d+\.\d+(?:\.\d+)?\.html", path):
             continue
         # Exact allowlist: cosmetic header included only under Strata theme guards.
         if path == "src/boards/strata_style.h":
