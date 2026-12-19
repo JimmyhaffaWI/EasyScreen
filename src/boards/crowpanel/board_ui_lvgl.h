@@ -393,6 +393,29 @@ static void loop(const View& v){
  if(menuOpen){if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;}
  const auto snapshot=snap();
  const auto data=strataData(v,snapshot,pv);
+ // Camera layout has its own dirty keys and resets on mode transitions.
+ static bool cameraActive=false;
+ if(v.mode==M_CAM){
+  auto& g=*renderer;
+  g.beginFrame();
+  if(!cameraActive){
+   g.reset();g.rect(0,0,320,240,strata::bg);
+   cameraActive=true;live.invalidate();
+  }
+  strata::header(g,data,strata::palette[gStAccent],true);
+  const char* kind=v.camKind=="SPEEDCAM"?"SPEED CAM":v.camKind=="REDLIGHT"?"RED LIGHT":"CAMERA";
+  const unsigned color=0xFFB000;
+  if(g.changed(24,kind))g.textBg(0,34,320,42,kind,strata::contrast(color),1,color);
+  char distance[32],limit[32];
+  if(v.camDist>=0)snprintf(distance,sizeof distance,"%d ft",v.camDist);
+  else snprintf(distance,sizeof distance,"Distance unavailable");
+  if(v.camLimit>0)snprintf(limit,sizeof limit,"LIMIT %d",v.camLimit);
+  else snprintf(limit,sizeof limit,"Speed limit unavailable");
+  if(g.changed(25,distance))g.text(8,80,304,88,distance,strata::white,v.camDist>=0?2:0);
+  if(g.changed(26,limit))g.text(8,172,304,42,limit,color,1);
+  g.endFrame();runtime.service();return;
+ }
+ if(cameraActive){cameraActive=false;live.invalidate();}
  // Do not present an idle screen during an unsupported alert.
  if(alert){
   strata::Warning warning;
