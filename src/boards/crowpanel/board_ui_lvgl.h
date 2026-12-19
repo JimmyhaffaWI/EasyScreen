@@ -98,17 +98,19 @@ static void drawMenu(){
  const unsigned accent=strata::palette[gStAccent];
  g.beginFrame();
  g.rect(0,0,320,240,strata::bg);
- g.text(8,0,240,32,menuPage?"MORE SETTINGS":"DISPLAY SETTINGS",strata::white,1);
+ g.text(8,0,240,32,menuPage==5?"CONNECTIVITY":menuPage==4?"EDIT SETTINGS":menuPage?"MORE SETTINGS":"DISPLAY SETTINGS",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(accent),0,accent);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  const char* labels0[]={"Information panel","Accent color","Vehicle make","Logo style","More settings"};
  const char* values0[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],">"};
  const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","More / editors"};
  const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],"<"};
- const char* labels4[]={"Vehicle model","Set local clock","Display settings","",""};
- const char* values4[]={gStrataModel,">","<","",""};
- const char* const* labels=menuPage==4?labels4:menuPage?labels1:labels0;
- const char* const* values=menuPage==4?values4:menuPage?values1:values0;
+ const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity",""};
+ const char* values4[]={gStrataModel,">","<",">",""};
+ const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Back to settings"};
+ const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF","<"};
+ const char* const* labels=menuPage==5?labels5:menuPage==4?labels4:menuPage?labels1:labels0;
+ const char* const* values=menuPage==5?values5:menuPage==4?values4:menuPage?values1:values0;
  for(int i=0;i<5;i++){
   const int y=36+i*40;
   g.rowText(8,y,130,38,labels[i],strata::white,0);
@@ -122,7 +124,17 @@ static void menuTap(int x,int y){
  if(y<32&&x>=260){menuOpen=false;live.invalidate();return;}
  if(y<36||y>=236)return;
  const int row=(y-36)/40;
- if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}return;}
+ if(menuPage==5){
+  switch(row){
+   case 0:setLinkEnabled(!gLinkEnabled);break;
+   case 1:pairingOpen(PAIR_MENU_MS,"menu");menuOpen=false;live.invalidate();break;
+   case 2:if(dg::wifiOn)dg::wifiStop();else dg::wifiStart(prefs);break;
+   case 3:gAlertBtns=!gAlertBtns;savePrefs();break;
+   case 4:menuPage=4;break;
+  }
+  menuDirty=true;return;
+ }
+ if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}else if(row==3){menuPage=5;menuDirty=true;}return;}
  if(menuPage){
   switch(row){
    case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
