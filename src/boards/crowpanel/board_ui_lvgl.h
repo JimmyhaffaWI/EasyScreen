@@ -13,6 +13,7 @@ static crowrender::LiveStrata live;
 static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
 static int gStAccent=0,gStPiMode=0;
 static bool gStrata12h=true;
+static bool gAlertBtns=true;
 static char gStrataModel[24]="";
 #include "../strata_data.h"
 // Copy telemetry under the core lock; render only after releasing it.
@@ -32,6 +33,7 @@ static void begin(){
  gStrataLogo=strata::logoStyle(prefs.getUChar("stlogo",0));
  gStrataZone=strata::zone(prefs.getUChar("stzone",0));
  gStrata12h=prefs.getUChar("st12h",1)!=0;
+ gAlertBtns=prefs.getBool("btns",true);
  gStAccent=strata::colorIndex(prefs.getUChar("staccent",0));
  gStPiMode=strata::piMode(prefs.getUChar("stpimode",0));
  strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
@@ -317,7 +319,7 @@ static void menuTap(int x,int y){
    case 0:setLinkEnabled(!gLinkEnabled);break;
    case 1:pairingOpen(PAIR_MENU_MS,"menu");menuOpen=false;live.invalidate();break;
    case 2:if(dg::wifiOn)dg::wifiStop();else dg::wifiStart(prefs);break;
-   case 3:gAlertBtns=!gAlertBtns;savePrefs();break;
+   case 3:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
    case 4:
 #if !DEMO_MODE
     menuPage=6;gScanReq=true;
