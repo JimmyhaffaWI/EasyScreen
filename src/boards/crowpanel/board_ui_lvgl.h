@@ -48,6 +48,26 @@ static void begin(){
 }
 static bool menuOpen=false, menuDirty=true;
 static int menuPage=0;
+static uint32_t diagLast=0,diagPixels=0,diagUs=0,diagFlush=0;
+static void drawDiagnostics(const View& v){
+ const uint32_t now=millis();
+ if(!menuDirty&&now-diagLast<1000)return;
+ const uint32_t elapsed=now-diagLast;
+ const uint32_t pixels=runtime.pixels-diagPixels,us=runtime.transferUs-diagUs,flushes=runtime.flushes-diagFlush;
+ diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;diagLast=now;menuDirty=false;
+ auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ char rows[5][64];
+ snprintf(rows[0],64,"Detector: %s | BT: %s",v.connected?"connected":"offline",v.linkOn?"on":"off");
+ snprintf(rows[1],64,"Internal heap: %lu / min %lu KB",(unsigned long)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)/1024),(unsigned long)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)/1024));
+ snprintf(rows[2],64,"Free PSRAM: %lu KB",(unsigned long)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)/1024));
+ snprintf(rows[3],64,"Pixels: %lu | Flushes: %lu",(unsigned long)pixels,(unsigned long)flushes);
+ snprintf(rows[4],64,"Transfer: %lu ms / %lu ms",(unsigned long)(us/1000),(unsigned long)elapsed);
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,250,32,"DIAGNOSTICS",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int i=0;i<5;i++)g.rowText(8,36+i*40,304,38,rows[i],strata::white,0);
+ g.endFrame();
+}
 static void drawPhoneConfirm(){
  auto& g=*renderer;
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
@@ -156,20 +176,22 @@ static void drawMenu(){
  const unsigned accent=strata::palette[gStAccent];
  g.beginFrame();
  g.rect(0,0,320,240,strata::bg);
- g.text(8,0,240,32,menuPage==5?"CONNECTIVITY":menuPage==4?"EDIT SETTINGS":menuPage?"MORE SETTINGS":"DISPLAY SETTINGS",strata::white,1);
+ g.text(8,0,240,32,menuPage==9?"SYSTEM / DEVICES":menuPage==5?"CONNECTIVITY":menuPage==4?"EDIT SETTINGS":menuPage?"MORE SETTINGS":"DISPLAY SETTINGS",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(accent),0,accent);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  const char* labels0[]={"Information panel","Accent color","Vehicle make","Logo style","More settings"};
  const char* values0[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],">"};
  const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","More / editors"};
  const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],"<"};
- const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity","Paired phones"};
+ const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity","System / devices"};
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
- const char* values4[]={gStrataModel,">","<",">",gPhoneBonds>=0?bonds:">"};
+ const char* values4[]={gStrataModel,">","<",">",">"};
  const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Select detector"};
  const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF",">"};
- const char* const* labels=menuPage==5?labels5:menuPage==4?labels4:menuPage?labels1:labels0;
- const char* const* values=menuPage==5?values5:menuPage==4?values4:menuPage?values1:values0;
+ const char* labels9[]={"Diagnostics","Paired phones","","",""};
+ const char* values9[]={">",gPhoneBonds>=0?bonds:">","","",""};
+ const char* const* labels=menuPage==9?labels9:menuPage==5?labels5:menuPage==4?labels4:menuPage?labels1:labels0;
+ const char* const* values=menuPage==9?values9:menuPage==5?values5:menuPage==4?values4:menuPage?values1:values0;
  for(int i=0;i<5;i++){
   const int y=36+i*40;
   g.rowText(8,y,130,38,labels[i],strata::white,0);
@@ -179,6 +201,8 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==8){if(y<32&&x>=260){menuPage=9;menuDirty=true;}return;}
+ if(menuPage==9){if(y<32&&x>=260){menuPage=4;menuDirty=true;}else if(y>=36&&y<76){menuPage=8;diagLast=millis();diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;menuDirty=true;}else if(y>=76&&y<116){menuPage=7;menuDirty=true;}return;}
  if(menuPage==7){
   if(y>=180&&y<228){
    if(x>=164&&x<312){
@@ -212,7 +236,7 @@ static void menuTap(int x,int y){
   }
   menuDirty=true;return;
  }
- if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}else if(row==3){menuPage=5;menuDirty=true;}else if(row==4){menuPage=7;menuDirty=true;}return;}
+ if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}else if(row==3){menuPage=5;menuDirty=true;}else if(row==4){menuPage=9;menuDirty=true;}return;}
  if(menuPage){
   switch(row){
    case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
@@ -255,7 +279,7 @@ static void loop(const View& v){
    }
   }
  }
- if(menuOpen){drawMenu();runtime.service();return;}
+ if(menuOpen){if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;}
  const auto data=strataData(v,snap(),pv);
  // Do not present an idle screen during an unsupported alert.
  if(alert){
