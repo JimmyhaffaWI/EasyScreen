@@ -48,6 +48,16 @@ static void begin(){
 }
 static bool menuOpen=false, menuDirty=true;
 static int menuPage=0;
+static void drawPhoneConfirm(){
+ auto& g=*renderer;
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,320,40,"FORGET PAIRED PHONES?",strata::white,1);
+ g.text(8,52,304,32,"All phone pairings will be removed.",strata::white,0);
+ g.text(8,88,304,32,"Detector pairing stays saved.",strata::white,0);
+ g.textBg(8,180,148,48,"CANCEL",strata::white,0,0x26303A);
+ g.textBg(164,180,148,48,"FORGET",strata::white,0,0xB3261E);
+ g.endFrame();
+}
 #if !DEMO_MODE
 static PickDet shownDet[4]={};
 static int shownCount=0;
@@ -140,6 +150,7 @@ static void drawMenu(){
 #endif
  if(!menuDirty)return;
  menuDirty=false;
+ if(menuPage==7){drawPhoneConfirm();return;}
  if(menuPage==2||menuPage==3){drawEditor();return;}
  auto& g=*renderer;
  const unsigned accent=strata::palette[gStAccent];
@@ -152,8 +163,9 @@ static void drawMenu(){
  const char* values0[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],">"};
  const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","More / editors"};
  const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],"<"};
- const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity",""};
- const char* values4[]={gStrataModel,">","<",">",""};
+ const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity","Paired phones"};
+ char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
+ const char* values4[]={gStrataModel,">","<",">",gPhoneBonds>=0?bonds:">"};
  const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Select detector"};
  const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF",">"};
  const char* const* labels=menuPage==5?labels5:menuPage==4?labels4:menuPage?labels1:labels0;
@@ -167,6 +179,18 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==7){
+  if(y>=180&&y<228){
+   if(x>=164&&x<312){
+    gForgetReq=true;
+#if DEMO_MODE
+    gForgetReq=false;gPhoneBonds=0;
+#endif
+    menuPage=4;menuDirty=true;
+   }else if(x>=8&&x<156){menuPage=4;menuDirty=true;}
+  }
+  return;
+ }
 #if !DEMO_MODE
  if(menuPage==6){detectorTap(x,y);return;}
 #endif
@@ -188,7 +212,7 @@ static void menuTap(int x,int y){
   }
   menuDirty=true;return;
  }
- if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}else if(row==3){menuPage=5;menuDirty=true;}return;}
+ if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}else if(row==3){menuPage=5;menuDirty=true;}else if(row==4){menuPage=7;menuDirty=true;}return;}
  if(menuPage){
   switch(row){
    case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
