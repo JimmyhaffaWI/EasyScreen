@@ -1,7 +1,7 @@
 #pragma once
 #include <lvgl.h>
 #include <string>
-#include "../strata_layout.h"
+#include "../strata_logo.h"
 
 // Persistent canvas; LVGL owns display invalidation and partial flushing.
 class StrataLvgl {
@@ -52,6 +52,18 @@ public:
  }
  void text(int x,int y,int w,int h,const char* s,unsigned c,int size){textBg(x,y,w,h,s,c,size,strata::bg);}
  void rowText(int x,int y,int w,int h,const char* s,unsigned c,int size){textBg(x,y,w,h,s,c,size,strata::bg,true);}
- // Text fallback until native logo assets are integrated.
- bool logo(int,int,int,int,int,int){return false;}
+ bool logo(int x,int y,int w,int h,int make,int style){
+  const auto l=strata::image(make,style);
+  if(!l.px)return false;
+  int dw=X(x+w)-X(x),dh=Y(y+h)-Y(y);
+  const int bw=dw,bh=dh;
+  strata::fit(l,dw,dh);
+  const int ox=X(x)+(bw-dw)/2,oy=Y(y)+(bh-dh)/2;
+  for(int iy=0;iy<dh;iy++)for(int ix=0;ix<dw;ix++){
+   const uint16_t p=strata::pixel(l,ix,iy,dw,dh);
+   lv_color_t color;color.full=p;
+   lv_canvas_set_px_color(canvas_,ox+ix,oy+iy,color);
+  }
+  return true;
+ }
 };
