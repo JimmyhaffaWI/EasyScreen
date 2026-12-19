@@ -22,6 +22,27 @@ public:
 static CrowDisplay lcd;
 #include <lvgl.h>
 #include <esp_heap_caps.h>
+#define BOARD_PANEL_W 480
+#define BOARD_PANEL_H 320
+#define BOARD_SCREEN_W 480
+#define BOARD_SCREEN_H 320
+#include "../boards/crowpanel/touch.h"
+static lv_indev_drv_t touchDriver;
+static lv_obj_t* touchLabel;
+static void readTouch(lv_indev_drv_t*,lv_indev_data_t* d){
+ static int x=0,y=0;
+ static bool blocked=false;
+ int nx,ny;
+ if(xt::read(nx,ny)){x=nx;y=ny;}
+ if(xt::invalid())blocked=true;
+ if(!xt::pressed()&&!xt::invalid())blocked=false;
+ d->point.x=x;d->point.y=y;
+ d->state=xt::pressed()&&!blocked?LV_INDEV_STATE_PR:LV_INDEV_STATE_REL;
+}
+static void clicked(lv_event_t*){
+ static unsigned count=0;
+ lv_label_set_text_fmt(touchLabel,"Touch count: %u",++count);
+}
 static lv_disp_draw_buf_t buffers;
 static lv_disp_drv_t driver;
 static lv_obj_t* label;
@@ -52,6 +73,13 @@ void setup(){
  driver.draw_buf=&buffers;driver.flush_cb=flush;lv_disp_drv_register(&driver);
  label=lv_label_create(lv_scr_act());lv_obj_align(label,LV_ALIGN_TOP_MID,0,20);
  lv_label_set_text(label,"CrowPanel LVGL + LovyanGFX");
+ xt::begin();
+ lv_indev_drv_init(&touchDriver);touchDriver.type=LV_INDEV_TYPE_POINTER;
+ touchDriver.read_cb=readTouch;lv_indev_drv_register(&touchDriver);
+ auto* button=lv_btn_create(lv_scr_act());lv_obj_set_size(button,200,55);
+ lv_obj_align(button,LV_ALIGN_BOTTOM_MID,0,-20);
+ touchLabel=lv_label_create(button);lv_label_set_text(touchLabel,"Touch count: 0");
+ lv_obj_center(touchLabel);lv_obj_add_event_cb(button,clicked,LV_EVENT_CLICKED,nullptr);
  bar=lv_bar_create(lv_scr_act());lv_obj_set_size(bar,400,30);lv_obj_center(bar);
 }
 void loop(){
