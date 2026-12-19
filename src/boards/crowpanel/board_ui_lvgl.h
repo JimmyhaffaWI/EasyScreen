@@ -400,19 +400,23 @@ static void loop(const View& v){
   warning.mute="";warning.lock="";
   if(v.mode==M_ALERT&&!snapshot.alerts.alerts.empty()){
    const auto& a=snapshot.alerts.alerts[0];
-   if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",v.band.c_str(),a.freqGhz);
+   const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
+   if(laser)snprintf(warning.title,sizeof warning.title,"LASER");
+   else if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",v.band.c_str(),a.freqGhz);
    else snprintf(warning.title,sizeof warning.title,"%s",v.band.c_str());
    warning.dir=a.dir;warning.strength=a.strength;
+   warning.bar=!laser;
    const bool locked=a.muteVal==3||a.muteVal==4;
    bool muted=muteObserve(a,false);
    if(mutePending>=0){if((mutePending==1)==muted||millis()-mutePendingMs>8000)mutePending=-1;else muted=mutePending==1;}
-   if(gAlertBtns&&snapshot.alerts.alerts.size()==1&&r8::bandGroup(a.band)!=r8::BG_LASER){
+   if(gAlertBtns&&snapshot.alerts.alerts.size()==1&&!laser){
     warning.mute=muted?"UNMUTE":"MUTE";
     if(!gV1Active&&(locked||r8::canLockOut(snapshot.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())warning.lock=locked?"UNLOCK":"LOCK OUT";
    }
-   warning.color=locked?strata::grey:strata::palette[gStAccent];
+   warning.color=laser?0xFF3B30:locked?strata::grey:strata::palette[gStAccent];
    if(locked||muted)snprintf(warning.note,sizeof warning.note,"%s",locked?"LOCKED OUT":"MUTED");
    else if(snapshot.alerts.alerts.size()>1)snprintf(warning.note,sizeof warning.note,"%u ALERTS",(unsigned)snapshot.alerts.alerts.size());
+   else if(laser)snprintf(warning.note,sizeof warning.note,"LASER DETECTED");
   }else{
    snprintf(warning.title,sizeof warning.title,"ALERT");
    snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
