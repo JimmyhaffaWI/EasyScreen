@@ -12,8 +12,15 @@
 #ifndef CROWPANEL_CLASSIC
 #define CROWPANEL_CLASSIC 0
 #endif
-#if CROWPANEL_CLASSIC
+#ifndef CROWPANEL_UNIDEN
+#define CROWPANEL_UNIDEN 0
+#endif
+#define CROWPANEL_NATIVE_RADAR (CROWPANEL_CLASSIC || CROWPANEL_UNIDEN)
+#if CROWPANEL_NATIVE_RADAR
 #include "classic_native.h"
+#endif
+#if CROWPANEL_UNIDEN
+#include "uniden_native.h"
 #endif
 
 namespace ui {
@@ -21,8 +28,12 @@ static CrowDisplay lcd;
 static CrowLvglRuntime runtime(lcd);
 static StrataLvgl* renderer=nullptr;
 static crowrender::LiveStrata live;
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
+#if CROWPANEL_UNIDEN
+static crowuniden::Live classicLive;
+#else
 static crowclassic::Live classicLive;
+#endif
 static void classicLoad();
 #endif
 static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
@@ -42,13 +53,13 @@ static void cfgExtra(){Serial.print(" ui=lvgl-experimental");}
 static bool command(const char*){return false;}
 static void setBrightness(uint8_t duty){ledcWrite(0,duty);}
 static void requestRebuild(){live.invalidate();
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  classicLive.invalidate();
 #endif
 }
 static void setLayout(int){requestRebuild();}
 static void begin(){
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  classicLoad();
 #endif
  gStrataPanel=strata::panel(prefs.getUChar("stpanel",0));
@@ -56,7 +67,7 @@ static void begin(){
  gStrataLogo=strata::logoStyle(prefs.getUChar("stlogo",0));
  gStrataZone=strata::zone(prefs.getUChar("stzone",0));
  gStrata12h=prefs.getUChar("st12h",1)!=0;
- gAlertBtns=prefs.getBool("btns",true);
+ gAlertBtns=CROWPANEL_UNIDEN||prefs.getBool("btns",true);
  gStAccent=strata::colorIndex(prefs.getUChar("staccent",0));
  gStPiMode=strata::piMode(prefs.getUChar("stpimode",0));
  strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
@@ -79,7 +90,7 @@ static int menuPage=0;
 static bool menuPiConnected=false;
 static int menuBonds=-2;
 // Classic uses the same core telemetry and preferences as the established builds.
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
 static bool classicInfoMatch=true,classicClockPanel=false,classicOwnColors=false;
 static int classicFrameColor=5;
 static int classicPickerPage=0,classicColorsPage=0;
@@ -111,8 +122,8 @@ static unsigned classicBand(const r8::DetSettings& d,r8::BandGrp b,char dir,int 
 }
 static unsigned classicAccent(const r8::DetSettings& d){return r8::BG_PALETTE[(classicOwnColors?classicFrameColor:d.bgColor)&7];}
 static void classicLoad(){
- classicInfoMatch=prefs.getBool("ibmatch",true);
- classicClockPanel=prefs.getBool("clclock",false);
+ classicInfoMatch=CROWPANEL_UNIDEN||prefs.getBool("ibmatch",true);
+ classicClockPanel=!CROWPANEL_UNIDEN&&prefs.getBool("clclock",false);
  classicOwnColors=prefs.getUChar("colsrc",0)!=0;
  classicFrameColor=prefs.getUChar("frame",5)&7;
 }
@@ -136,10 +147,10 @@ static void drawClassicPicker(){
  auto& g=*renderer;const unsigned a=classicAccent(snap().det);
  const bool info=menuPage==CLASSIC_INFO;
  g.beginFrame();g.rect(0,0,320,240,0);
- g.text(8,0,244,32,info?"INFORMATION BOX":"CLASSIC COLORS",strata::white,1);
+ g.text(8,0,244,32,info?"INFORMATION BOX":CROWPANEL_UNIDEN?"UNIDEN COLORS":"CLASSIC COLORS",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
  const int page=info?classicPickerPage:classicColorsPage;
- const int total=info?classicChoiceCount:2+AB_N;
+ const int total=info?classicChoiceCount:2+AB_N-CROWPANEL_UNIDEN;
  for(int row=0;row<4;row++){
   const int i=page*4+row;if(i>=total)break;
   const int y=36+row*40;
@@ -161,7 +172,7 @@ static void classicPickerTap(int x,int y){
  if(y<32&&x>=260){menuPage=crowmenu::Display;menuDirty=true;return;}
  const bool info=menuPage==CLASSIC_INFO;
  int& page=info?classicPickerPage:classicColorsPage;
- const int total=info?classicChoiceCount:2+AB_N;
+ const int total=info?classicChoiceCount:2+AB_N-CROWPANEL_UNIDEN;
  if(y>=202&&y<238){if(x>=8&&x<152&&page>0)--page;else if(x>=168&&x<312&&(page+1)*4<total)++page;menuDirty=true;return;}
  if(x<8||x>=312||y<36||y>=196||(y-36)%40>=36)return;
  const int i=page*4+(y-36)/40;if(i>=total)return;
@@ -177,7 +188,7 @@ static void classicPickerTap(int x,int y){
 #endif
 
 static unsigned menuAccent(){
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  return classicAccent(snap().det);
 #else
  return strata::palette[gStAccent];
@@ -732,7 +743,7 @@ static void drawMenu(){
 #endif
  if(!menuDirty)return;
  menuDirty=false;
- #if CROWPANEL_CLASSIC
+ #if CROWPANEL_NATIVE_RADAR
  if(menuPage==CLASSIC_INFO||menuPage==CLASSIC_COLORS){drawClassicPicker();return;}
 #endif
  if(menuPage==WIFI_SETUP){drawWifiSetup();return;}
@@ -752,7 +763,7 @@ static void drawMenu(){
  g.rect(0,0,320,240,strata::bg);
  g.text(8,0,240,32,crowmenu::title(menuPage),strata::white,1);
  g.textBg(260,0,60,32,menuPage==crowmenu::Root?"CLOSE":"BACK",strata::contrast(accent),0,accent);
- const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC);
+ const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
  const bool wifiConfigured=menuPage==crowmenu::Connections&&prefs.getString("ssid","").length()>0;
@@ -764,14 +775,14 @@ static void drawMenu(){
    case I::Brightness:value=brightness;break;
    case I::Layout:value=LY_NAME[gLayout>=0&&gLayout<LY_N?gLayout:LY_NORMAL];break;
    case I::InfoPanel:
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  value=classicInfoName();
 #else
  value=strata::panels[gStrataPanel];
 #endif
  break;
    case I::Accent:
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  value=classicOwnColors?"Display only":"Match detector";
 #else
  value=strata::colorNames[gStAccent];
@@ -794,13 +805,13 @@ static void drawMenu(){
   const int y=crowmenu::rowY(i);
   constexpr unsigned panel=0x18232D;
   g.rect(crowmenu::rowLeft,y,crowmenu::rowWidth,crowmenu::rowHeight,panel);
-  g.textBg(16,y,148,crowmenu::rowHeight,CROWPANEL_CLASSIC&&item==I::InfoPanel?"Information box":CROWPANEL_CLASSIC&&item==I::Accent?"Colors":crowmenu::label(item),strata::white,0,panel,true);
+  g.textBg(16,y,148,crowmenu::rowHeight,CROWPANEL_CLASSIC&&item==I::InfoPanel?"Information box":CROWPANEL_NATIVE_RADAR&&item==I::Accent?"Colors":crowmenu::label(item),strata::white,0,panel,true);
   g.textBg(166,y,138,crowmenu::rowHeight,value,accent,0,panel);
  }
  g.endFrame();
 }
 static void menuTap(int x,int y){
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  if(menuPage==CLASSIC_INFO||menuPage==CLASSIC_COLORS){classicPickerTap(x,y);return;}
 #endif
  if(menuPage==WIFI_SETUP){wifiSetupTap(x,y);return;}
@@ -843,7 +854,7 @@ static void menuTap(int x,int y){
   menuPage=crowmenu::parent(menuPage);menuDirty=true;return;
  }
  using I=crowmenu::Item;
- const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC).hit(x,y);
+ const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN).hit(x,y);
  switch(item){
   case I::OpenDisplay:menuPage=crowmenu::Display;break;
   case I::OpenClock:menuPage=crowmenu::Clock;break;
@@ -854,14 +865,14 @@ static void menuTap(int x,int y){
   case I::Brightness:menuPage=15;break;
   case I::Layout:gLayout=(gLayout>=0&&gLayout<LY_N?(gLayout+1)%LY_N:LY_NORMAL);prefs.putUChar("layout",(uint8_t)gLayout);requestRebuild();break;
   case I::InfoPanel:
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  classicPickerPage=0;menuPage=CLASSIC_INFO;
 #else
  menuPage=13;
 #endif
  break;
   case I::Accent:
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  classicColorsPage=0;menuPage=CLASSIC_COLORS;
 #else
  menuPage=12;
@@ -893,7 +904,7 @@ static void menuTap(int x,int y){
 }
 static int mutePending=-1;
 static uint32_t mutePendingMs=0;
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
 static uint32_t classicDisarmMs=0;
 static bool classicDisarmPending(){return classicDisarmMs&&millis()-classicDisarmMs<3000;}
 #endif
@@ -904,7 +915,7 @@ static void alertTap(const View& v,int x,int y){
  const auto& a=s.alerts.alerts[0];
  const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
  bool jam=false;
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  jam=laser&&a.hasRcv;
  if(laser){
   if(x>=160||y<32)return;
@@ -915,15 +926,22 @@ static void alertTap(const View& v,int x,int y){
 #else
  if(laser)return;
 #endif
- const bool locked=a.muteVal==3||a.muteVal==4;
- const std::string code=(!laser&&!gV1Active&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
+ const bool locked=a.muteVal==3||a.muteVal==4||(CROWPANEL_UNIDEN&&escAlertLocked(a));
+#if CROWPANEL_UNIDEN
+ if(y>=203&&x>=160&&gEscActive){
+  if(!laser&&escLockButton(a)){char cmd[32];snprintf(cmd,sizeof cmd,"ESCreqLOCK:%d",locked?0:1);queueDetectorCommand(cmd);}
+  return;
+ }
+#endif
+ const std::string code=(!laser&&!gV1Active&&!(CROWPANEL_UNIDEN&&gEscActive)&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
  if(y>=203&&x>=160&&!code.empty()){
   char cmd[80];snprintf(cmd,sizeof cmd,"BTreqMMEM:%d,%s",locked?0:1,code.c_str());
   queueDetectorCommand(cmd);return;
  }
- if(y<32)return;
+ if(y<32||(CROWPANEL_UNIDEN&&x>=160))return;
  bool muted=muteObserve(a,jam);
  if(mutePending>=0&&millis()-mutePendingMs<8000)muted=mutePending==1;
+ if(CROWPANEL_UNIDEN&&gEscActive&&!gEscToggle&&muted)return;
  queueDetectorCommand(muted?"BTreqMUTE:0":"BTreqMUTE:1");
  mutePending=muted?0:1;mutePendingMs=millis();muteUser(!muted);
 }
@@ -932,13 +950,13 @@ static std::string alertBandLabel(const r8::Alert& a){
  if(r8::bandGroup(a.band)==r8::BG_GATSO)return "GATSO "+a.band;
  return r8::prettyBand(a.band);
 }
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
 static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,const PiView& pv,int primary,bool multi){
  using namespace crowclassic;
  Data d;d.accent=classicAccent(s.det);d.bandColor=d.accent;
  const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  const auto& t=s.tel;const bool kmh=s.det.kmh;
- const int left=classicInfoMatch?s.det.leftDisplay:gInfo==IB_VOLT?r8::LD_VOLTAGE:gInfo==IB_COMPASS?r8::LD_COMPASS:r8::LD_SPEED;
+ const int left=CROWPANEL_UNIDEN&&gV1Active?r8::LD_VOLTAGE:classicInfoMatch?s.det.leftDisplay:gInfo==IB_VOLT?r8::LD_VOLTAGE:gInfo==IB_COMPASS?r8::LD_COMPASS:r8::LD_SPEED;
  if(classicClockPanel){
   strata::Data clock;strata::clockText(clock,time(nullptr),gStrataZone,gStrata12h);
   snprintf(d.info,sizeof d.info,"%s",clock.clock);snprintf(d.infoTop,sizeof d.infoTop,"CLOCK");
@@ -977,7 +995,7 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   const bool laser=bg==r8::BG_LASER;
   const bool jam=laser&&a.hasRcv;
   d.jamming=activeJamming(jam,a.alertId,classicDisarmPending());
-  d.locked=a.muteVal==3||a.muteVal==4;d.muted=a.muteVal>=2&&a.muteVal<=6;
+  d.locked=a.muteVal==3||a.muteVal==4||(CROWPANEL_UNIDEN&&escAlertLocked(a));d.muted=a.muteVal>=2&&a.muteVal<=6;
   d.bandColor=d.locked?grey:d.muted?dim(classicBand(s.det,bg,a.dir,a.strength),55):classicBand(s.det,bg,a.dir,a.strength);
   d.arrowColor=d.locked?grey:d.muted?dim(classicArrow(s.det,bg,a.dir),45):classicArrow(s.det,bg,a.dir);
   d.frequencyColor=d.locked?grey:d.muted?dim(amber,55):amber;
@@ -1017,7 +1035,7 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
    bool muted=muteObserve(a,jam);
    if(mutePending>=0){if((mutePending==1)==muted||millis()-mutePendingMs>8000)mutePending=-1;else muted=mutePending==1;}
    d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",d.jamming?"DISARM":muted?"UNMUTE":"MUTE");
-   if(!laser&&!gV1Active&&(d.locked||r8::canLockOut(s.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())snprintf(d.lock,sizeof d.lock,"%s",d.locked?"UNLOCK":"LOCK OUT");
+   if(!laser&&((CROWPANEL_UNIDEN&&escLockButton(a))||(!gV1Active&&!(CROWPANEL_UNIDEN&&gEscActive)&&(d.locked||r8::canLockOut(s.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())))snprintf(d.lock,sizeof d.lock,"%s",d.locked?"UNLOCK":"LOCK OUT");
   }
  }else if(v.mode==M_CAM){
   d.mode=crowclassic::Mode::Camera;d.bandColor=classicArrow(s.det,r8::BG_GATSO,'F');
@@ -1035,7 +1053,54 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   snprintf(d.band,sizeof d.band,"%s",!v.linkOn?"LINK OFF":!v.connected?"SEARCHING":!fresh?"NO DATA":"CLEAR");
   if(fresh&&classicOwnColors){if(gArrowCol[AB_CLEAR]>=AC_N)d.band[0]=0;else d.bandColor=r8::ARROW_PALETTE[gArrowCol[AB_CLEAR]];}
   d.scanning=fresh&&v.linkOn;
+#if CROWPANEL_UNIDEN
+  d.scanning=d.scanning&&s.det.displayMode==r8::DM_SCAN&&!gV1Active&&!gEscActive;
+  d.bandColor=d.accent;
+  if(fresh){
+   if(!d.scanning){const char* sens=gEscActive?esc::sensNameFor(gEscSens,gEscCobra):gV1Active?"LINKED":r8::CITY_NAMES[s.det.cityMode&3];snprintf(d.band,sizeof d.band,"%s",sens?sens:"LINKED");}
+   snprintf(d.state,sizeof d.state,"%s",d.scanning?"SCANNING":"");
+  }
+#else
   if(d.scanning)snprintf(d.state,sizeof d.state,"%s",s.det.displayMode==r8::DM_MODE?r8::CITY_NAMES[s.det.cityMode&3]:"SCANNING");
+#endif
+ }
+ return d;
+}
+#endif
+
+#if CROWPANEL_UNIDEN
+static crowuniden::Data makeUnidenData(const View& v,const LiveSnapshot& s,const PiView& pv,int primary,bool multi){
+ crowuniden::Data d;
+ static_cast<crowclassic::Data&>(d)=makeClassicData(v,s,pv,primary,multi);
+ d.demoMenu=DEMO_MODE;
+ d.hideInfo=gEscActive&&!s.tel.hasSpeed;
+ if(v.mode==M_ALERT&&gEscActive&&!gEscToggle&&strcmp(d.mute,"UNMUTE")==0){
+  snprintf(d.mute,sizeof d.mute,"MUTED");d.muteEnabled=false;
+ }
+ // Optional RTC clock stays in the status bar; detector info is not replaced.
+ strata::Data clock;strata::clockText(clock,time(nullptr),gStrataZone,gStrata12h);
+ if(clock.clock[0]&&strcmp(clock.clock,"--:--")!=0)snprintf(d.clock,sizeof d.clock,"%s",clock.clock);
+ if(v.mode==M_ALERT&&primary>=0&&multi){
+  d.detail[0]=0;
+  if(v.hasVolt)snprintf(d.detail,sizeof d.detail,"%.1f V",v.volt);
+  if(gPhone>0||::gShot){size_t used=strlen(d.detail);snprintf(d.detail+used,sizeof d.detail-used,"%s+PHONE",used?"  ":"");}
+  for(size_t i=0;i<s.alerts.alerts.size();i++){
+   if((int)i==primary)continue;
+   if(d.rows>=2){d.more++;continue;}
+   const auto& a=s.alerts.alerts[i];auto& r=d.secondary[d.rows++];
+   r.direction=a.dir;r.strength=a.strength;r.locked=a.muteVal==3||a.muteVal==4;r.muted=a.muteVal>=2&&a.muteVal<=6;
+   r.meter=r8::bandGroup(a.band)!=r8::BG_LASER;
+   snprintf(r.band,sizeof r.band,"%s",r8::alertLabel(a,true).c_str());
+   if(a.hasFreq)snprintf(r.frequency,sizeof r.frequency,"%.3f",a.freqGhz);
+  }
+  if(pv.link==1&&pv.on){
+   if(d.rows>=2)d.more++;
+   else {
+    auto& r=d.secondary[d.rows++];r.strength=pv.str;r.meter=true;
+    snprintf(r.band,sizeof r.band,"PI %s",piKindWord(pv.kind));
+   }
+  }
+  d.actions=false;
  }
  return d;
 }
@@ -1129,7 +1194,7 @@ static void loop(const View& v){
   if(presentation!=Presentation::Detector)mutePending=-1;
   previous=presentation;
  }
- if(alert&&menuOpen){if(wifiScanning)releaseWifiScan(true);wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
+ if(alert&&menuOpen&&!(CROWPANEL_UNIDEN&&DEMO_MODE)){if(wifiScanning)releaseWifiScan(true);wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
  static crowtouch::Tap tap;
  if(pollWifiScan()&&tap.tracking)tap.canceled=true;
  const bool piConnected=pv.link==1;
@@ -1153,7 +1218,7 @@ static void loop(const View& v){
   touchPiProto=presentation==Presentation::Pi?pv.proto:0;
   touchPiKind=presentation==Presentation::Pi?pv.kind:0;
  }
- #if CROWPANEL_CLASSIC
+ #if CROWPANEL_NATIVE_RADAR
  static char previousAlert[96]="";
  char currentAlert[96]="";
  if(presentation==Presentation::Detector&&primary>=0){
@@ -1161,7 +1226,11 @@ static void loop(const View& v){
   snprintf(currentAlert,sizeof currentAlert,"%s|%s|%c",a.band.c_str(),a.freqStr.c_str(),a.dir);
  }
  if(strcmp(previousAlert,currentAlert)){if(tap.tracking)tap.canceled=true;classicDisarmMs=0;strlcpy(previousAlert,currentAlert,sizeof previousAlert);}
+ #if CROWPANEL_UNIDEN
+ const auto classicData=makeUnidenData(v,snapshot,pv,primary,multi);
+#else
  const auto classicData=makeClassicData(v,snapshot,pv,primary,multi);
+#endif
  static bool previousJamming=false;
  if(previousJamming!=classicData.jamming){if(tap.tracking)tap.canceled=true;previousJamming=classicData.jamming;}
 #endif
@@ -1171,17 +1240,21 @@ static void loop(const View& v){
   int x=0,y=0;
   const bool sample=xt::read(x,y);
   int touchRotation=1;
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
   const auto orientation=croworientation::forLayout(gLayout,menuOpen);
   if(sample)orientation.point(x,y);
   touchRotation=1+int(orientation.x)+2*int(orientation.y);
 #endif
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?(multi?110:100+static_cast<int>(presentation)):menuOpen?1+menuPage:0,touchRotation)){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,menuOpen?1+menuPage:alert?(multi?110:100+static_cast<int>(presentation)):0,touchRotation)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
    if(menuOpen)menuTap(ux,uy);
    else{
+#if CROWPANEL_UNIDEN
+    const auto action=crowuniden::hit(classicData,tap.x,tap.y);
+#else
     const auto action=crowclassic::hit(classicData,tap.x,tap.y);
+#endif
     if(action==crowclassic::Action::Menu){menuOpen=true;menuPage=crowmenu::Root;menuDirty=true;}
     else if(presentation==Presentation::Detector&&!multi){
      if(action==crowclassic::Action::Mute)alertTap(v,80,220);
@@ -1216,16 +1289,16 @@ static void loop(const View& v){
 #endif
   }
  }
- #if CROWPANEL_CLASSIC
+ #if CROWPANEL_NATIVE_RADAR
  runtime.orient(croworientation::forLayout(gLayout,menuOpen));
 #endif
  if(menuOpen){
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
   classicLive.invalidate();
 #endif
   if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;
  }
-#if CROWPANEL_CLASSIC
+#if CROWPANEL_NATIVE_RADAR
  classicLive.render(*renderer,classicData,millis());runtime.service();return;
 #endif
  const auto data=strataData(v,snapshot,pv);

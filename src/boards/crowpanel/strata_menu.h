@@ -33,16 +33,17 @@ struct Rows {
   return i<count&&(y-rowTop)%rowStep<rowHeight?items[i]:Item::None;
  }
 };
-inline Rows rows(int page,bool piConnected,bool demo,bool classic=false){
+inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uniden=false){
  Rows r{};
  using I=Item;
  switch(page){
   case Root:
    r.add(I::OpenDisplay);r.add(I::OpenClock);r.add(I::OpenConnections);
-   r.add(I::AlertButtons);r.add(I::OpenSystem);break;
+   if(!uniden)r.add(I::AlertButtons);
+   r.add(I::OpenSystem);break;
   case Display:
-   r.add(I::Brightness);r.add(I::InfoPanel);r.add(I::Accent);
-   if(classic)r.add(I::Layout);
+   r.add(I::Brightness);if(!uniden)r.add(I::InfoPanel);r.add(I::Accent);
+   if(classic||uniden)r.add(I::Layout);
    else {r.add(I::OpenVehicle);if(piConnected)r.add(I::PiIndicator);}
    break;
   case Vehicle:
@@ -90,3 +91,4 @@ inline const char* label(Item i){
  }
 }
 } // namespace crowmenu
+
