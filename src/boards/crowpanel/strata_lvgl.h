@@ -45,9 +45,9 @@ public:
   lv_draw_rect_dsc_t desc;lv_draw_rect_dsc_init(&desc);
   desc.bg_color=lv_color_hex(color);desc.bg_opa=LV_OPA_COVER;
   lv_canvas_draw_polygon(canvas_,p,3,&desc);
-  int l=p[0].x,t=p[0].y,r=l,b=t;
-  for(int i=1;i<3;i++){if(p[i].x<l)l=p[i].x;if(p[i].x>r)r=p[i].x;if(p[i].y<t)t=p[i].y;if(p[i].y>b)b=p[i].y;}
-  mark(l-1,t-1,r-l+3,b-t+3);
+  int l=p[0].x,t=p[0].y,r=l,bottom=t;
+  for(int i=1;i<3;i++){if(p[i].x<l)l=p[i].x;if(p[i].x>r)r=p[i].x;if(p[i].y<t)t=p[i].y;if(p[i].y>bottom)bottom=p[i].y;}
+  mark(l-1,t-1,r-l+3,bottom-t+3);
  }
  void dot(int x,int y,int r,unsigned c){
   lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
