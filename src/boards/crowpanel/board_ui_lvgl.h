@@ -231,10 +231,10 @@ static void drawEditor(){
 static void editorTap(int x,int y){
  const size_t n=strlen(edit);
  if(y>=210){
-  if(x<106){menuPage=4;}
+  if(x<106){menuPage=menuPage==2?4:1;}
   else if(x<213){if(n)edit[n-1]=0;}
   else if(menuPage==2){strlcpy(gStrataModel,edit,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);menuPage=4;}
-  else if(strata::setLocalClock(edit,gStrataZone)){menuPage=4;}
+  else if(strata::setLocalClock(edit,gStrataZone)){menuPage=1;}
   else {editError=true;menuDirty=true;return;}
  }else if(y>=64&&y<192){
   const char* keys=menuPage==2?keyboard:"0123456789";
@@ -267,7 +267,7 @@ static void drawBrandPicker(){
 }
 static void brandPickerTap(int x,int y){
  if(x<0||x>=320||y<0||y>=240)return;
- if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y<32&&x>=260){menuPage=4;menuDirty=true;return;}
  if(y>=205&&y<236){
   if(x>=4&&x<104&&brandPage>0){--brandPage;menuDirty=true;}
   else if(x>=216&&x<316&&brandPage+1<BRAND_PAGE_COUNT){++brandPage;menuDirty=true;}
@@ -279,7 +279,7 @@ static void brandPickerTap(int x,int y){
  const int i=brandPage*BRAND_PAGE_SIZE+row*2+col;
  if(i>=strata::MAKE_COUNT)return;
  if(i!=gStrataBrand){gStrataBrand=i;prefs.putUChar("stbrand",gStrataBrand);}
- menuPage=0;menuDirty=true;live.invalidate();
+ menuPage=4;menuDirty=true;live.invalidate();
 }
 static void drawAccentPicker(){
  auto& g=*renderer;
@@ -297,12 +297,12 @@ static void drawAccentPicker(){
 }
 static void accentPickerTap(int x,int y){
  if(x<0||x>=320||y<0||y>=240)return;
- if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y<32&&x>=260){menuPage=17;menuDirty=true;return;}
  if(y<36||y>=236||x%160<4||x%160>=156||(y-36)%40>=36)return;
  const int i=((y-36)/40)*2+x/160;
  if(i>=strata::COLOR_COUNT)return;
  if(i!=gStAccent){gStAccent=i;prefs.putUChar("staccent",gStAccent);}
- menuPage=0;menuDirty=true;live.invalidate();
+ menuPage=17;menuDirty=true;live.invalidate();
 }
 static void drawPanelPicker(){
  auto& g=*renderer;
@@ -319,12 +319,12 @@ static void drawPanelPicker(){
 }
 static void panelPickerTap(int x,int y){
  if(x<0||x>=320||y<0||y>=240)return;
- if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y<32&&x>=260){menuPage=17;menuDirty=true;return;}
  if(y<36||y>=228||x%160<4||x%160>=156||(y-36)%48>=44)return;
  const int i=((y-36)/48)*2+x/160;
  if(i>=strata::PANEL_COUNT)return;
  if(i!=gStrataPanel){gStrataPanel=i;prefs.putUChar("stpanel",gStrataPanel);}
- menuPage=0;menuDirty=true;live.invalidate();
+ menuPage=17;menuDirty=true;live.invalidate();
 }
 static constexpr int ZONE_PAGE_SIZE=10;
 static constexpr int ZONE_PAGE_COUNT=(strata::ZONE_COUNT+ZONE_PAGE_SIZE-1)/ZONE_PAGE_SIZE;
@@ -384,7 +384,7 @@ static void drawStylePicker(){
 }
 static void stylePickerTap(int x,int y){
  const bool brightness=menuPage==15;
- const int parent=brightness?1:0;
+ const int parent=brightness?1:17;
  if(x<0||x>=320||y<0||y>=240)return;
  if(y<32&&x>=260){menuPage=parent;menuDirty=true;return;}
  const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
@@ -420,23 +420,26 @@ static void drawMenu(){
  const unsigned accent=strata::palette[gStAccent];
  g.beginFrame();
  g.rect(0,0,320,240,strata::bg);
- g.text(8,0,240,32,menuPage==9?"SYSTEM / DEVICES":menuPage==5?"CONNECTIVITY":menuPage==4?"EDIT SETTINGS":menuPage?"MORE SETTINGS":"DISPLAY SETTINGS",strata::white,1);
+ g.text(8,0,240,32,menuPage==9?"SYSTEM / DEVICES":menuPage==5?"CONNECTIVITY":menuPage==4?"VEHICLE":menuPage==1?"CLOCK / BRIGHTNESS":menuPage==17?"APPEARANCE":"SETTINGS",strata::white,1);
  g.textBg(260,0,60,32,menuPage==0?"CLOSE":"BACK",strata::contrast(accent),0,accent);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
- const char* labels0[]={"Information panel","Accent color","Vehicle make","Logo style","More settings"};
- const char* values0[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],">"};
- const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","More / editors"};
+ const char* labels0[]={"Appearance","Vehicle","Clock / brightness","Connectivity","System / devices"};
+ const char* values0[]={">",">",">",">",">"};
+ const char* labels17[]={"Information panel","Accent color","Logo style","",""};
+ const char* values17[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::logoStyles[gStrataLogo],"",""};
+ const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","Set local clock"};
  const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],">"};
- const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity","System / devices"};
+ const char* labels4[]={"Vehicle make","Vehicle model","","",""};
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
- const char* values4[]={gStrataModel,">","<",">",">"};
+ const char* values4[]={strata::brands[gStrataBrand],gStrataModel,"","",""};
  const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi log / setup","Alert buttons","Select detector"};
  const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",dg::wifiOn?"ON":"OFF",gAlertBtns?"ON":"OFF",">"};
  const char* labels9[]={"Diagnostics","Paired phones","Software update","",""};
  const char* values9[]={">",gPhoneBonds>=0?bonds:">",">","",""};
- const char* const* labels=menuPage==9?labels9:menuPage==5?labels5:menuPage==4?labels4:menuPage?labels1:labels0;
- const char* const* values=menuPage==9?values9:menuPage==5?values5:menuPage==4?values4:menuPage?values1:values0;
+ const char* const* labels=menuPage==9?labels9:menuPage==5?labels5:menuPage==4?labels4:menuPage==17?labels17:menuPage==1?labels1:labels0;
+ const char* const* values=menuPage==9?values9:menuPage==5?values5:menuPage==4?values4:menuPage==17?values17:menuPage==1?values1:values0;
  for(int i=0;i<5;i++){
+  if(!labels[i][0])continue;
   const int y=36+i*40;
   g.rowText(8,y,130,38,labels[i],strata::white,0);
   g.text(140,y,172,38,values[i],accent,0);
@@ -458,7 +461,7 @@ static void menuTap(int x,int y){
   return;
  }
  if(menuPage==8){if(y<32&&x>=260){menuPage=9;menuDirty=true;}return;}
- if(menuPage==9){if(y<32&&x>=260){menuPage=4;menuDirty=true;}else if(y>=36&&y<76){menuPage=8;diagLast=millis();diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;menuDirty=true;}else if(y>=76&&y<116){menuPage=7;menuDirty=true;}else if(y>=116&&y<156){menuPage=10;menuDirty=true;}return;}
+ if(menuPage==9){if(y<32&&x>=260){menuPage=0;menuDirty=true;}else if(y>=36&&y<76){menuPage=8;diagLast=millis();diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;menuDirty=true;}else if(y>=76&&y<116){menuPage=7;menuDirty=true;}else if(y>=116&&y<156){menuPage=10;menuDirty=true;}return;}
  if(menuPage==7){
   if(y>=180&&y<228){
    if(x>=164&&x<312){
@@ -476,9 +479,7 @@ static void menuTap(int x,int y){
 #endif
  if(menuPage==2||menuPage==3){editorTap(x,y);return;}
  if(y<32&&x>=260){
-  if(menuPage==5)menuPage=4;
-  else if(menuPage==4)menuPage=1;
-  else if(menuPage==1)menuPage=0;
+  if(menuPage==5||menuPage==4||menuPage==1||menuPage==17)menuPage=0;
   else {menuOpen=false;live.invalidate();return;}
   menuDirty=true;return;
  }
@@ -498,23 +499,24 @@ static void menuTap(int x,int y){
   }
   menuDirty=true;return;
  }
- if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}else if(row==3){menuPage=5;menuDirty=true;}else if(row==4){menuPage=9;menuDirty=true;}return;}
+ if(menuPage==4){if(row==0){brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;menuDirty=true;}else if(row==1)startEdit(2);return;}
+ if(menuPage==17){if(row==0)menuPage=13;else if(row==1)menuPage=12;else if(row==2)menuPage=16;menuDirty=true;return;}
  if(menuPage){
   switch(row){
    case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
    case 1:zonePage=gStrataZone/ZONE_PAGE_SIZE;menuPage=14;break;
    case 2:menuPage=15;break;
    case 3:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);break;
-   case 4:menuPage=4;break;
+   case 4:startEdit(3);break;
   }
   menuDirty=true;return;
  }
  switch(row){
- case 0:menuPage=13;break;
- case 1:menuPage=12;break;
- case 2:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
- case 3:menuPage=16;break;
- case 4:menuPage=1;break;
+ case 0:menuPage=17;break;
+ case 1:menuPage=4;break;
+ case 2:menuPage=1;break;
+ case 3:menuPage=5;break;
+ case 4:menuPage=9;break;
  }
  menuDirty=true;
 }
