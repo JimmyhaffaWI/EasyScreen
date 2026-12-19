@@ -38,8 +38,10 @@ struct StrataTft {
 };
 static void strataIdle(const View& v,const Snap& s){
   auto d=strataData(v,s,gPv);
-  StrataTft g;strata::draw(g,d,accentRGB(s.det)
+  StrataTft g;strata::draw(g,d,accentRGB(s.det),true
+#if CROWPANEL_STRATA
     ,true
+#endif
   );
   if(!nHits){hitAdd(272,0,48,32,A_MENU);hitAdd(0,32,320,174,A_STRATA);hitAdd(121,206,123,34,A_PIMARK);}
 }
