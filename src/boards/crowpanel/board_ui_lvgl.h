@@ -346,6 +346,26 @@ static void menuTap(int x,int y){
  }
  menuDirty=true;
 }
+static int mutePending=-1;
+static uint32_t mutePendingMs=0;
+static void alertTap(const View& v,int x,int y){
+ if(!gAlertBtns||v.mode!=M_ALERT)return;
+ const auto s=snap();
+ if(s.alerts.alerts.size()!=1)return;
+ const auto& a=s.alerts.alerts[0];
+ if(r8::bandGroup(a.band)==r8::BG_LASER)return;
+ const bool locked=a.muteVal==3||a.muteVal==4;
+ const std::string code=(!gV1Active&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
+ if(y>=203&&x>=160&&!code.empty()){
+  char cmd[80];snprintf(cmd,sizeof cmd,"BTreqMMEM:%d,%s",locked?0:1,code.c_str());
+  queueDetectorCommand(cmd);return;
+ }
+ if(y<32)return;
+ bool muted=muteObserve(a,false);
+ if(mutePending>=0&&millis()-mutePendingMs<8000)muted=mutePending==1;
+ queueDetectorCommand(muted?"BTreqMUTE:0":"BTreqMUTE:1");
+ mutePending=muted?0:1;mutePendingMs=millis();muteUser(!muted);
+}
 static void loop(const View& v){
  if(!renderer)return;
  runtime.tick(millis());
@@ -358,9 +378,10 @@ static void loop(const View& v){
   lastTouch=millis();
   int x=0,y=0;
   const bool sample=xt::read(x,y);
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100:menuOpen?1+menuPage:0,1)&&!alert){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100:menuOpen?1+menuPage:0,1)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
-   if(menuOpen)menuTap(ux,uy);
+   if(alert)alertTap(v,ux,uy);
+   else if(menuOpen)menuTap(ux,uy);
    else if(ux>=272&&uy<32){menuOpen=true;menuPage=0;menuDirty=true;}
    else if(uy>=32&&uy<206){
     gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;
@@ -376,13 +397,19 @@ static void loop(const View& v){
  if(alert){
   strata::Warning warning;
   warning.color=0xFF3B30;
+  warning.mute="";warning.lock="";
   if(v.mode==M_ALERT&&!snapshot.alerts.alerts.empty()){
    const auto& a=snapshot.alerts.alerts[0];
    if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",v.band.c_str(),a.freqGhz);
    else snprintf(warning.title,sizeof warning.title,"%s",v.band.c_str());
    warning.dir=a.dir;warning.strength=a.strength;
    const bool locked=a.muteVal==3||a.muteVal==4;
-   const bool muted=muteObserve(a,false);
+   bool muted=muteObserve(a,false);
+   if(mutePending>=0){if((mutePending==1)==muted||millis()-mutePendingMs>8000)mutePending=-1;else muted=mutePending==1;}
+   if(gAlertBtns&&snapshot.alerts.alerts.size()==1&&r8::bandGroup(a.band)!=r8::BG_LASER){
+    warning.mute=muted?"UNMUTE":"MUTE";
+    if(!gV1Active&&(locked||r8::canLockOut(snapshot.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())warning.lock=locked?"UNLOCK":"LOCK OUT";
+   }
    warning.color=locked?strata::grey:strata::palette[gStAccent];
    if(locked||muted)snprintf(warning.note,sizeof warning.note,"%s",locked?"LOCKED OUT":"MUTED");
    else if(snapshot.alerts.alerts.size()>1)snprintf(warning.note,sizeof warning.note,"%u ALERTS",(unsigned)snapshot.alerts.alerts.size());
@@ -390,9 +417,9 @@ static void loop(const View& v){
    snprintf(warning.title,sizeof warning.title,"ALERT");
    snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
   }
-  warning.mute="";warning.lock="";
   live.render(*renderer,data,strata::palette[gStAccent],&warning);
  }else{
+  mutePending=-1;
   live.render(*renderer,data,strata::palette[gStAccent]);
  }
  runtime.service();
