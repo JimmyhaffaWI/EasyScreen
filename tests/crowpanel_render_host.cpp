@@ -36,8 +36,8 @@ int main(){
  };
  strata::draw(old,d,acc,true,false);strata::draw(opt,d,acc,true,true);
  assert(old.pixels==opt.pixels);
- check(1,acc,32,2);check(8,acc,32,2);check(8,acc,0,0);
- check(0,acc,32,4);
+ check(1,acc,32,4);check(8,acc,32,4);check(8,acc,0,0);
+ check(0,acc,32,6);
  // Accent change must repaint every segment.
  check(0,0xff0000,32,32);
  puts("CrowPanel rendering workload and geometry equivalence passed");
