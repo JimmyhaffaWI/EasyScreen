@@ -47,6 +47,7 @@ static void begin(){
  ledcSetup(0,5000,8);ledcAttachPin(38,0);
 }
 static bool menuOpen=false, menuDirty=true;
+static int menuPage=0;
 static void drawMenu(){
  if(!menuDirty)return;
  menuDirty=false;
@@ -54,10 +55,15 @@ static void drawMenu(){
  const unsigned accent=strata::palette[gStAccent];
  g.beginFrame();
  g.rect(0,0,320,240,strata::bg);
- g.text(8,0,240,32,"DISPLAY SETTINGS",strata::white,1);
+ g.text(8,0,240,32,menuPage?"MORE SETTINGS":"DISPLAY SETTINGS",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(accent),0,accent);
- const char* labels[]={"Information panel","Accent color","Vehicle make","Logo style","Clock format"};
- const char* values[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],gStrata12h?"12 hour":"24 hour"};
+ char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
+ const char* labels0[]={"Information panel","Accent color","Vehicle make","Logo style","More settings"};
+ const char* values0[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],">"};
+ const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","Display settings"};
+ const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],"<"};
+ const char* const* labels=menuPage?labels1:labels0;
+ const char* const* values=menuPage?values1:values0;
  for(int i=0;i<5;i++){
   const int y=36+i*40;
   g.rowText(8,y,130,38,labels[i],strata::white,0);
@@ -69,12 +75,23 @@ static void drawMenu(){
 static void menuTap(int x,int y){
  if(y<32&&x>=260){menuOpen=false;live.invalidate();return;}
  if(y<36||y>=236)return;
- switch((y-36)/40){
+ const int row=(y-36)/40;
+ if(menuPage){
+  switch(row){
+   case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
+   case 1:gStrataZone=(gStrataZone+1)%strata::ZONE_COUNT;prefs.putUChar("stzone",gStrataZone);break;
+   case 2:gBright=(gBright+1)%BR_N;prefs.putUChar("bright",gBright);applyBrightness();break;
+   case 3:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);break;
+   case 4:menuPage=0;break;
+  }
+  menuDirty=true;return;
+ }
+ switch(row){
  case 0:gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);break;
  case 1:gStAccent=(gStAccent+1)%strata::COLOR_COUNT;prefs.putUChar("staccent",gStAccent);break;
  case 2:gStrataBrand=(gStrataBrand+1)%strata::MAKE_COUNT;prefs.putUChar("stbrand",gStrataBrand);break;
  case 3:gStrataLogo=(gStrataLogo+1)%strata::LOGO_STYLE_COUNT;prefs.putUChar("stlogo",gStrataLogo);break;
- case 4:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
+ case 4:menuPage=1;break;
  }
  menuDirty=true;
 }
@@ -90,10 +107,10 @@ static void loop(const View& v){
   lastTouch=millis();
   int x=0,y=0;
   const bool sample=xt::read(x,y);
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?2:menuOpen?1:0,1)&&!alert){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?3:menuOpen?1+menuPage:0,1)&&!alert){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
    if(menuOpen)menuTap(ux,uy);
-   else if(ux>=272&&uy<32){menuOpen=true;menuDirty=true;}
+   else if(ux>=272&&uy<32){menuOpen=true;menuPage=0;menuDirty=true;}
    else if(uy>=32&&uy<206){
     gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;
     prefs.putUChar("stpanel",gStrataPanel);
