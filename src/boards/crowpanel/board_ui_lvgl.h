@@ -380,7 +380,13 @@ static void loop(const View& v){
   const bool sample=xt::read(x,y);
   if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100:menuOpen?1+menuPage:0,1)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
-   if(alert)alertTap(v,ux,uy);
+   if(alert){
+    if(v.mode==M_ALERT)alertTap(v,ux,uy);
+    else if(v.mode!=M_CAM&&pv.link==1&&pv.on&&gAlertBtns&&uy>=203&&uy<240&&ux>=0&&ux<320){
+     if(ux>=160)piLockOut(pv);
+     else if(ux<159)piMute(pv);
+    }
+   }
    else if(menuOpen)menuTap(ux,uy);
    else if(ux>=272&&uy<32){menuOpen=true;menuPage=0;menuDirty=true;}
    else if(uy>=32&&uy<206){
@@ -446,6 +452,7 @@ static void loop(const View& v){
    warning.dir='N';warning.bar=true;
    warning.strength=pv.str;
    snprintf(warning.note,sizeof warning.note,"%s%s",pv.tag,pv.appr?" - APPROACHING":"");
+   if(gAlertBtns&&pv.link==1){warning.mute="MUTE";warning.lock="NOT POLICE";}
   }else{
    snprintf(warning.title,sizeof warning.title,"ALERT");
    snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
