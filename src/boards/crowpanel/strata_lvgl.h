@@ -1,29 +1,14 @@
 #pragma once
 #include <lvgl.h>
 #include <string>
+#include "dirty_regions.h"
 #include "../strata_logo.h"
 
 // Persistent canvas; LVGL owns display invalidation and partial flushing.
 class StrataLvgl {
  lv_obj_t* canvas_;
- lv_area_t dirty_[16]{};
- unsigned count_=0;
- void mark(int x,int y,int w,int h){
-  int x1=x<0?0:x,y1=y<0?0:y,x2=x+w-1,y2=y+h-1;
-  if(x2>479)x2=479;if(y2>319)y2=319;
-  if(x1>x2||y1>y2)return;
-  lv_area_t area={(lv_coord_t)x1,(lv_coord_t)y1,(lv_coord_t)x2,(lv_coord_t)y2};
-  // Merge intersecting regions, keeping distant updates independent.
-  for(unsigned i=0;i<count_;){
-   const auto q=dirty_[i];
-   if(area.x1>q.x2+1||area.x2+1<q.x1||area.y1>q.y2+1||area.y2+1<q.y1){++i;continue;}
-   if(q.x1<area.x1)area.x1=q.x1;if(q.y1<area.y1)area.y1=q.y1;
-   if(q.x2>area.x2)area.x2=q.x2;if(q.y2>area.y2)area.y2=q.y2;
-   dirty_[i]=dirty_[--count_];i=0;
-  }
-  if(count_==16){dirty_[0]={0,0,479,319};count_=1;return;}
-  dirty_[count_++]=area;
- }
+ crowrender::DirtyRegions dirty_;
+ void mark(int x,int y,int w,int h){dirty_.mark(x,y,w,h);}
  std::string keys_[32];
  bool valid_[32]={};
  static int X(int x){return x*480/320;}
@@ -32,10 +17,10 @@ public:
  explicit StrataLvgl(lv_obj_t* canvas):canvas_(canvas){}
  // Suppress canvas-wide invalidations during synchronous drawing; restore
  // display invalidation before submitting the accumulated screen region.
- void beginFrame(){count_=0;lv_disp_enable_invalidation(lv_obj_get_disp(canvas_),false);}
+ void beginFrame(){dirty_.clear();lv_disp_enable_invalidation(lv_obj_get_disp(canvas_),false);}
  void endFrame(){
   lv_disp_enable_invalidation(lv_obj_get_disp(canvas_),true);
-  for(unsigned i=0;i<count_;++i)lv_obj_invalidate_area(canvas_,&dirty_[i]);
+  for(unsigned i=0;i<dirty_.size();++i){const auto& q=dirty_.at(i);lv_area_t a={(lv_coord_t)q.x1,(lv_coord_t)q.y1,(lv_coord_t)q.x2,(lv_coord_t)q.y2};lv_obj_invalidate_area(canvas_,&a);}
  }
  void reset(){for(auto& v:valid_)v=false;}
  bool changed(int i,const char* k){
