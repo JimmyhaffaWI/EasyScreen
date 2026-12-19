@@ -445,6 +445,9 @@ static void loop(const View& v){
   v.mode==M_CAM?Presentation::Camera:
   pv.link==1&&pv.on?Presentation::Pi:Presentation::Idle;
  const bool alert=presentation!=Presentation::Idle;
+ const auto snapshot=snap();
+ const int primary=r8::primaryAlert(snapshot.alerts);
+ const bool multi=presentation==Presentation::Detector&&primary>=0&&(snapshot.alerts.alerts.size()>1||(pv.link==1&&pv.on));
  static Presentation previous=Presentation::Idle;
  if(presentation!=previous){
   live.invalidate();
@@ -454,14 +457,16 @@ static void loop(const View& v){
  if(alert&&menuOpen){menuOpen=false;live.invalidate();}
  static crowtouch::Tap tap;
  static Presentation touchPresentation=Presentation::Idle;
+ static bool touchMulti=false;
  static char touchPiId[18]="";
  static char touchPiProto=0;
  static char touchPiKind=0;
  const bool piIdentityChanged=presentation==Presentation::Pi&&
   (strcmp(touchPiId,pv.id)!=0||touchPiProto!=pv.proto||touchPiKind!=pv.kind);
- if(presentation!=touchPresentation||piIdentityChanged){
+ if(presentation!=touchPresentation||piIdentityChanged||multi!=touchMulti){
   if(tap.tracking)tap.canceled=true;
   touchPresentation=presentation;
+  touchMulti=multi;
   strlcpy(touchPiId,presentation==Presentation::Pi?pv.id:"",sizeof touchPiId);
   touchPiProto=presentation==Presentation::Pi?pv.proto:0;
   touchPiKind=presentation==Presentation::Pi?pv.kind:0;
@@ -471,10 +476,10 @@ static void loop(const View& v){
   lastTouch=millis();
   int x=0,y=0;
   const bool sample=xt::read(x,y);
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100+static_cast<int>(presentation):menuOpen?1+menuPage:0,1)){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?(multi?110:100+static_cast<int>(presentation)):menuOpen?1+menuPage:0,1)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
    if(alert){
-    if(presentation==Presentation::Detector){if(!(pv.link==1&&pv.on))alertTap(v,ux,uy);}
+    if(presentation==Presentation::Detector){if(!multi)alertTap(v,ux,uy);}
     else if(presentation==Presentation::Pi&&gAlertBtns&&uy>=203&&uy<240&&ux>=0&&ux<320){
      const auto currentPi=piView();
      if(currentPi.link==1&&currentPi.on&&currentPi.proto==pv.proto&&
@@ -494,13 +499,10 @@ static void loop(const View& v){
   }
  }
  if(menuOpen){if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;}
- const auto snapshot=snap();
  const auto data=strataData(v,snapshot,pv);
  // Camera layout has its own dirty keys and resets on mode transitions.
  static bool cameraActive=false;
  static bool multiActive=false;
- const int primary=r8::primaryAlert(snapshot.alerts);
- const bool multi=presentation==Presentation::Detector&&primary>=0&&(snapshot.alerts.alerts.size()>1||(pv.link==1&&pv.on));
  if(multiActive&&!multi){multiActive=false;live.invalidate();}
  if(presentation==Presentation::Camera){
   auto& g=*renderer;
