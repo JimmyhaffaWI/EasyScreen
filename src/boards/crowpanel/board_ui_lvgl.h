@@ -421,12 +421,12 @@ static void drawMenu(){
  g.beginFrame();
  g.rect(0,0,320,240,strata::bg);
  g.text(8,0,240,32,menuPage==9?"SYSTEM / DEVICES":menuPage==5?"CONNECTIVITY":menuPage==4?"EDIT SETTINGS":menuPage?"MORE SETTINGS":"DISPLAY SETTINGS",strata::white,1);
- g.textBg(260,0,60,32,"BACK",strata::contrast(accent),0,accent);
+ g.textBg(260,0,60,32,menuPage==0?"CLOSE":"BACK",strata::contrast(accent),0,accent);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  const char* labels0[]={"Information panel","Accent color","Vehicle make","Logo style","More settings"};
  const char* values0[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],">"};
  const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","More / editors"};
- const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],"<"};
+ const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],">"};
  const char* labels4[]={"Vehicle model","Set local clock","Display settings","Connectivity","System / devices"};
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
  const char* values4[]={gStrataModel,">","<",">",">"};
@@ -466,8 +466,8 @@ static void menuTap(int x,int y){
 #if DEMO_MODE
     gForgetReq=false;gPhoneBonds=0;
 #endif
-    menuPage=4;menuDirty=true;
-   }else if(x>=8&&x<156){menuPage=4;menuDirty=true;}
+    menuPage=9;menuDirty=true;
+   }else if(x>=8&&x<156){menuPage=9;menuDirty=true;}
   }
   return;
  }
@@ -475,7 +475,13 @@ static void menuTap(int x,int y){
  if(menuPage==6){detectorTap(x,y);return;}
 #endif
  if(menuPage==2||menuPage==3){editorTap(x,y);return;}
- if(y<32&&x>=260){if(menuPage==5){menuPage=4;menuDirty=true;}else{menuOpen=false;live.invalidate();}return;}
+ if(y<32&&x>=260){
+  if(menuPage==5)menuPage=4;
+  else if(menuPage==4)menuPage=1;
+  else if(menuPage==1)menuPage=0;
+  else {menuOpen=false;live.invalidate();return;}
+  menuDirty=true;return;
+ }
  if(y<36||y>=236)return;
  const int row=(y-36)/40;
  if(menuPage==5){
