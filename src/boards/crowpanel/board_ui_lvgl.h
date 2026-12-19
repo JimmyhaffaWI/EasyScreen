@@ -383,18 +383,35 @@ static void loop(const View& v){
  }
  if(alert&&menuOpen){menuOpen=false;live.invalidate();}
  static crowtouch::Tap tap;
+ static Presentation touchPresentation=Presentation::Idle;
+ static char touchPiId[18]="";
+ static char touchPiProto=0;
+ static char touchPiKind=0;
+ const bool piIdentityChanged=presentation==Presentation::Pi&&
+  (strcmp(touchPiId,pv.id)!=0||touchPiProto!=pv.proto||touchPiKind!=pv.kind);
+ if(presentation!=touchPresentation||piIdentityChanged){
+  if(tap.tracking)tap.canceled=true;
+  touchPresentation=presentation;
+  strlcpy(touchPiId,presentation==Presentation::Pi?pv.id:"",sizeof touchPiId);
+  touchPiProto=presentation==Presentation::Pi?pv.proto:0;
+  touchPiKind=presentation==Presentation::Pi?pv.kind:0;
+ }
  static uint32_t lastTouch=0;
  if(millis()-lastTouch>=10){
   lastTouch=millis();
   int x=0,y=0;
   const bool sample=xt::read(x,y);
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100:menuOpen?1+menuPage:0,1)){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?100+static_cast<int>(presentation):menuOpen?1+menuPage:0,1)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
    if(alert){
     if(presentation==Presentation::Detector)alertTap(v,ux,uy);
     else if(presentation==Presentation::Pi&&gAlertBtns&&uy>=203&&uy<240&&ux>=0&&ux<320){
-     if(ux>=160)piLockOut(pv);
-     else if(ux<159)piMute(pv);
+     const auto currentPi=piView();
+     if(currentPi.link==1&&currentPi.on&&currentPi.proto==pv.proto&&
+        currentPi.kind==pv.kind&&strcmp(currentPi.id,pv.id)==0){
+      if(ux>=160)piLockOut(currentPi);
+      else if(ux<159)piMute(currentPi);
+     }
     }
    }
    else if(menuOpen)menuTap(ux,uy);
