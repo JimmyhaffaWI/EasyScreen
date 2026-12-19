@@ -28,6 +28,16 @@ jobs:
       - name: CrowPanel rendering benchmark
         run: g++ -std=c++17 -O2 -include algorithm tests/crowpanel_render_host.cpp -o /tmp/crowpanel-render && /tmp/crowpanel-render
       - run: pip install platformio
+      - run: pio run -e crowpanel_lgfx_diagnostics
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: crowpanel-lgfx-diagnostics
+          path: |
+            .pio/build/crowpanel_lgfx_diagnostics/firmware.bin
+            .pio/build/crowpanel_lgfx_diagnostics/bootloader.bin
+            .pio/build/crowpanel_lgfx_diagnostics/partitions.bin
+          include-hidden-files: true
+          if-no-files-found: error
       - run: pio run -e crowpanel_strata
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
