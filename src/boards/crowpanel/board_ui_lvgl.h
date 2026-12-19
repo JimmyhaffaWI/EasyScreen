@@ -16,8 +16,8 @@ static bool gStrata12h=true;
 static char gStrataModel[24]="";
 #include "../strata_data.h"
 // Copy telemetry under the core lock; render only after releasing it.
-struct LiveSnapshot { r8::Telemetry tel; r8::DetSettings det; };
-static LiveSnapshot snap(){Guard gd; return {g.tel,g.det};}
+struct LiveSnapshot { r8::Telemetry tel; r8::DetSettings det; r8::AlertSnapshot alerts; };
+static LiveSnapshot snap(){Guard gd; return {g.tel,g.det,g.alerts};}
 static int NPICK=0;
 static uint8_t pickList[1]={};
 static const char* infoName(int){return "";}
@@ -370,13 +370,26 @@ static void loop(const View& v){
   }
  }
  if(menuOpen){if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;}
- const auto data=strataData(v,snap(),pv);
+ const auto snapshot=snap();
+ const auto data=strataData(v,snapshot,pv);
  // Do not present an idle screen during an unsupported alert.
  if(alert){
   strata::Warning warning;
-  snprintf(warning.title,sizeof warning.title,"ALERT - EXPERIMENTAL");
-  snprintf(warning.note,sizeof warning.note,"Full alert UI not enabled");
   warning.color=0xFF3B30;
+  if(v.mode==M_ALERT&&!snapshot.alerts.alerts.empty()){
+   const auto& a=snapshot.alerts.alerts[0];
+   if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",v.band.c_str(),a.freqGhz);
+   else snprintf(warning.title,sizeof warning.title,"%s",v.band.c_str());
+   warning.dir=a.dir;warning.strength=a.strength;
+   const bool locked=a.muteVal==3||a.muteVal==4;
+   const bool muted=muteObserve(a,false);
+   warning.color=locked?strata::grey:strata::palette[gStAccent];
+   if(locked||muted)snprintf(warning.note,sizeof warning.note,"%s",locked?"LOCKED OUT":"MUTED");
+   else if(snapshot.alerts.alerts.size()>1)snprintf(warning.note,sizeof warning.note,"%u ALERTS",(unsigned)snapshot.alerts.alerts.size());
+  }else{
+   snprintf(warning.title,sizeof warning.title,"ALERT");
+   snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
+  }
   warning.mute="";warning.lock="";
   live.render(*renderer,data,strata::palette[gStAccent],&warning);
  }else{
