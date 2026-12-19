@@ -6,11 +6,12 @@
 #include <cstdio>
 template<int Tag> struct Renderer {
  std::array<std::string,32> keys{};
- unsigned triangles=0;
+ unsigned triangles=0, meterRects=0;
+ void reset(){keys.fill("");pixels.fill(strata::bg);}
  std::array<unsigned,320*240> pixels{};
  bool changed(int i,const char* k){if(keys.at(i)==k)return false;keys.at(i)=k;return true;}
  void pixel(int x,int y,unsigned c){if(x>=0&&x<320&&y>=0&&y<240)pixels[y*320+x]=c;}
- void rect(int x,int y,int w,int h,unsigned c){for(int j=y;j<y+h;++j)for(int i=x;i<x+w;++i)pixel(i,j,c);}
+ void rect(int x,int y,int w,int h,unsigned c){if(y==163&&w==16&&h==18)++meterRects;for(int j=y;j<y+h;++j)for(int i=x;i<x+w;++i)pixel(i,j,c);}
  static int edge(int ax,int ay,int bx,int by,int x,int y){return (bx-ax)*(y-ay)-(by-ay)*(x-ax);}
  void triangle(int a,int b,int c,int d,int e,int f,unsigned col){
  ++triangles;
@@ -21,6 +22,7 @@ template<int Tag> struct Renderer {
  }}
  void dot(int,int,int,unsigned){}
  void text(int,int,int,int,const char*,unsigned,int){}
+ void textBg(int x,int y,int w,int h,const char*,unsigned,int,unsigned bg){rect(x,y,w,h,bg);}
  void rowText(int,int,int,int,const char*,unsigned,int){}
  bool logo(int,int,int,int,int,int){return false;}
 };
@@ -40,5 +42,29 @@ int main(){
  check(0,acc,32,6);
  // Accent change must repaint every segment.
  check(0,0xff0000,32,32);
+ old.reset();opt.reset();
+ strata::Warning w;
+ auto alert=[&](int strength,bool visible,unsigned color,unsigned expected){
+ w.strength=strength;w.bar=visible;w.color=color;
+ old.meterRects=opt.meterRects=0;
+ strata::warning(old,d,w,acc,true,false);
+ strata::warning(opt,d,w,acc,true,true);
+ assert(old.pixels==opt.pixels);
+ assert(opt.meterRects==expected);
+ };
+ alert(0,true,acc,16);
+ for(int i=1;i<=8;i++)alert(i,true,acc,2);
+ for(int i=7;i>=0;i--)alert(i,true,acc,2);
+ alert(0,true,acc,0);
+ alert(4,true,0xff0000,16);
+ alert(4,false,0xff0000,0);
+ alert(4,true,0xff0000,16);
+ for(int i=0;i<20;i++){
+ old.reset();opt.reset();
+ strata::draw(old,d,acc,true,false);strata::draw(opt,d,acc,true,true);
+ assert(old.pixels==opt.pixels);
+ old.reset();opt.reset();
+ alert(i%9,true,acc,16);
+ }
  puts("CrowPanel rendering workload and geometry equivalence passed");
 }
