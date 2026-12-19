@@ -176,6 +176,14 @@ static void classicPickerTap(int x,int y){
 }
 #endif
 
+static unsigned menuAccent(){
+#if CROWPANEL_CLASSIC
+ return classicAccent(snap().det);
+#else
+ return strata::palette[gStAccent];
+#endif
+}
+
 // Separate the diagnostic AP from the saved home network used by OTA.
 static constexpr int WIFI_SETUP=18, WIFI_EDITOR=19, WIFI_SCAN=20;
 static int wifiEditorParent=WIFI_SETUP;
@@ -222,7 +230,7 @@ static bool pollWifiScan(){
  return false;
 }
 static void drawWifiScan(){
- auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ auto& g=*renderer;const unsigned a=menuAccent();
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(8,0,244,32,"CHOOSE WI-FI NETWORK",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
@@ -262,7 +270,7 @@ static void startWifiEdit(){
  wifiNotice="";menuPage=WIFI_EDITOR;menuDirty=true;
 }
 static void drawWifiSetup(){
- auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ auto& g=*renderer;const unsigned a=menuAccent();
  const String ssid=prefs.getString("ssid","");
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(8,0,244,32,"WI-FI SETUP",strata::white,1);
@@ -275,7 +283,7 @@ static void drawWifiSetup(){
  g.endFrame();
 }
 static void drawWifiEditor(){
- auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ auto& g=*renderer;const unsigned a=menuAccent();
  const bool network=wifiEditor.field==crowwifi::Field::Network;
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(0,0,320,24,wifiNotice[0]?wifiNotice:network?"NETWORK NAME (SSID)":"WI-FI PASSWORD",wifiNotice[0]?0xFF8A70:strata::white,0);
@@ -377,7 +385,7 @@ static void updateStatus(const char* msg){
 static void updateProgress(int pct){
  renderer->beginFrame();
  renderer->rect(8,150,304,20,strata::grey);
- if(pct>0)renderer->rect(8,150,304*pct/100,20,strata::palette[gStAccent]);
+ if(pct>0)renderer->rect(8,150,304*pct/100,20,menuAccent());
  renderer->endFrame();runtime.tick(millis());runtime.service();
 }
 static void updateTask(void*){
@@ -425,7 +433,7 @@ static void startUpdate(){
 }
 #endif
 static void drawUpdateInfo(){
- auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ auto& g=*renderer;const unsigned a=menuAccent();
  const String ssid=prefs.getString("ssid","");
  const String last=prefs.getString("updstep","");
  char version[80];snprintf(version,sizeof version,"Installed: %s",FW_BUILD);
@@ -452,7 +460,7 @@ static void drawDiagnostics(const View& v){
  const uint32_t elapsed=now-diagLast;
  const uint32_t pixels=runtime.pixels-diagPixels,us=runtime.transferUs-diagUs,flushes=runtime.flushes-diagFlush;
  diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;diagLast=now;menuDirty=false;
- auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
+ auto& g=*renderer;const unsigned a=menuAccent();
  char rows[5][64];
  snprintf(rows[0],64,"Detector: %s | BT: %s",v.connected?"connected":"offline",v.linkOn?"on":"off");
  snprintf(rows[1],64,"Internal heap: %lu / min %lu KB",(unsigned long)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)/1024),(unsigned long)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)/1024));
@@ -481,7 +489,7 @@ static int shownCount=0;
 static uint32_t lastDetRefresh=0;
 static void drawDetectors(){
  auto& g=*renderer;
- const unsigned a=strata::palette[gStAccent];
+ const unsigned a=menuAccent();
  PickDet found[7];int n;
  {Guard gd;n=gPickN;memcpy(found,gPick,sizeof gPick);}
  shownCount=0;
@@ -525,7 +533,7 @@ static void startEdit(int page){
 }
 static void drawEditor(){
  auto& g=*renderer;
- const unsigned a=strata::palette[gStAccent];
+ const unsigned a=menuAccent();
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(0,0,320,28,menuPage==2?"VEHICLE MODEL":"LOCAL TIME YYYYMMDDHHMM",strata::white,0);
  g.text(0,28,320,32,edit[0]?edit:"_",a,0);
@@ -564,7 +572,7 @@ static constexpr int BRAND_PAGE_COUNT=(strata::MAKE_COUNT+BRAND_PAGE_SIZE-1)/BRA
 static int brandPage=0;
 static void drawBrandPicker(){
  auto& g=*renderer;
- const unsigned a=strata::palette[gStAccent];
+ const unsigned a=menuAccent();
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(8,0,244,32,"SELECT VEHICLE MAKE",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
@@ -599,7 +607,7 @@ static void brandPickerTap(int x,int y){
 }
 static void drawAccentPicker(){
  auto& g=*renderer;
- const unsigned a=strata::palette[gStAccent];
+ const unsigned a=menuAccent();
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(8,0,244,32,"SELECT ACCENT COLOR",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
@@ -622,7 +630,7 @@ static void accentPickerTap(int x,int y){
 }
 static void drawPanelPicker(){
  auto& g=*renderer;
- const unsigned a=strata::palette[gStAccent];
+ const unsigned a=menuAccent();
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(8,0,244,32,"SELECT INFO PANEL",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
@@ -647,7 +655,7 @@ static constexpr int ZONE_PAGE_COUNT=(strata::ZONE_COUNT+ZONE_PAGE_SIZE-1)/ZONE_
 static int zonePage=0;
 static void drawZonePicker(){
  auto& g=*renderer;
- const unsigned a=strata::palette[gStAccent];
+ const unsigned a=menuAccent();
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(8,0,244,32,"SELECT TIME ZONE",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
@@ -683,7 +691,7 @@ static void drawStylePicker(){
  const bool brightness=menuPage==15;
  const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
  const int selected=brightness?gBright:gStrataLogo;
- const unsigned a=strata::palette[gStAccent];
+ const unsigned a=menuAccent();
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(8,0,244,32,brightness?"SELECT BRIGHTNESS":"SELECT LOGO STYLE",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
@@ -739,12 +747,7 @@ static void drawMenu(){
  if(menuPage==7){drawPhoneConfirm();return;}
  if(menuPage==2||menuPage==3){drawEditor();return;}
  auto& g=*renderer;
- const unsigned accent=
-#if CROWPANEL_CLASSIC
- classicAccent(snap().det);
-#else
- strata::palette[gStAccent];
-#endif
+ const unsigned accent=menuAccent();
  g.beginFrame();
  g.rect(0,0,320,240,strata::bg);
  g.text(8,0,240,32,crowmenu::title(menuPage),strata::white,1);
@@ -979,17 +982,37 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   d.arrowColor=d.locked?grey:d.muted?dim(classicArrow(s.det,bg,a.dir),45):classicArrow(s.det,bg,a.dir);
   d.frequencyColor=d.locked?grey:d.muted?dim(amber,55):amber;
   d.direction=a.dir;d.strength=a.strength;d.meter=!laser;
-  snprintf(d.band,sizeof d.band,"%s",alertBandLabel(a).c_str());
+  snprintf(d.band,sizeof d.band,"%s",r8::alertLabel(a).c_str());
   if(a.hasFreq){snprintf(d.frequency,sizeof d.frequency,"%.3f",a.freqGhz);snprintf(d.units,sizeof d.units,"GHz");}
   if(laser&&s.det.laserGunId){
    const char* name=laserName(a.laserId);
    if(name){snprintf(d.frequency,sizeof d.frequency,"%s",name);d.units[0]=0;}
   }
+  if(laser&&!d.frequency[0])snprintf(d.frequency,sizeof d.frequency,"%s",r8::laserRateText(a).c_str());
   if(jam)laserState(d.state,sizeof d.state,true,d.jamming,a.rcv,d.muted);
   else if(d.locked)snprintf(d.state,sizeof d.state,"LOCKED OUT");
   else if(laser)laserState(d.state,sizeof d.state,false,false,0,d.muted);
   else if(d.muted)snprintf(d.state,sizeof d.state,"MUTED");
   else if(multi)snprintf(d.state,sizeof d.state,"%u RADAR%s",(unsigned)s.alerts.alerts.size(),pv.link==1&&pv.on?" + PI":"");
+  if(multi){
+   // Secondary alerts are read-only; keep the primary prominent and
+   // preserve the established CrowPanel rule against ambiguous commands.
+   d.detail[0]=0;
+   int shown=0,remaining=0;
+   for(size_t i=0;i<s.alerts.alerts.size();i++){
+    if((int)i==primary)continue;
+    if(shown>=2){remaining++;continue;}
+    const auto& other=s.alerts.alerts[i];
+    char item[28];
+    if(other.hasFreq)snprintf(item,sizeof item,"%s %.3f",r8::alertLabel(other,true).c_str(),other.freqGhz);
+    else snprintf(item,sizeof item,"%s",r8::alertLabel(other,true).c_str());
+    const size_t used=strlen(d.detail);
+    snprintf(d.detail+used,sizeof d.detail-used,"%s%s",shown?"  |  ":"",item);
+    shown++;
+   }
+   if(remaining){const size_t used=strlen(d.detail);snprintf(d.detail+used,sizeof d.detail-used," +%d",remaining);}
+   if(pv.link==1&&pv.on){const size_t used=strlen(d.detail);snprintf(d.detail+used,sizeof d.detail-used,"%s+PI",used?"  ":"");}
+  }
   if(gAlertBtns&&!multi){
    bool muted=muteObserve(a,jam);
    if(mutePending>=0){if((mutePending==1)==muted||millis()-mutePendingMs>8000)mutePending=-1;else muted=mutePending==1;}
@@ -998,7 +1021,7 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   }
  }else if(v.mode==M_CAM){
   d.mode=crowclassic::Mode::Camera;d.bandColor=classicArrow(s.det,r8::BG_GATSO,'F');
-  snprintf(d.band,sizeof d.band,"%s",v.camKind=="SPEEDCAM"?"SPEED CAM":v.camKind=="REDLIGHT"?"RED LIGHT":"CAMERA");
+  snprintf(d.band,sizeof d.band,"%s",r8::camLabel(v.camKind).c_str());
   if(v.camDist>=0){snprintf(d.frequency,sizeof d.frequency,"%d",v.camDist);snprintf(d.units,sizeof d.units,"FT");}
   if(v.camLimit>0)snprintf(d.state,sizeof d.state,"LIMIT %d",v.camLimit);
   if(gAlertBtns){d.actions=true;snprintf(d.mute,sizeof d.mute,"MUTE");}
@@ -1275,3 +1298,4 @@ static void loop(const View& v){
  runtime.service();
 }
 }
+
