@@ -27,6 +27,10 @@ static CrowDisplay lcd;
 #define BOARD_SCREEN_W 480
 #define BOARD_SCREEN_H 320
 #include "../boards/crowpanel/touch.h"
+#include "../boards/crowpanel/strata_lvgl.h"
+static StrataLvgl* strataRenderer=nullptr;
+static strata::Data demo;
+static void switchPanel(lv_event_t*){demo.panel=(demo.panel+1)%strata::PANEL_COUNT;}
 static lv_indev_drv_t touchDriver;
 static lv_obj_t* touchLabel;
 static void readTouch(lv_indev_drv_t*,lv_indev_data_t* d){
@@ -71,26 +75,37 @@ void setup(){
  lv_disp_draw_buf_init(&buffers,a,b,count);
  lv_disp_drv_init(&driver);driver.hor_res=480;driver.ver_res=320;
  driver.draw_buf=&buffers;driver.flush_cb=flush;lv_disp_drv_register(&driver);
- label=lv_label_create(lv_scr_act());lv_obj_align(label,LV_ALIGN_TOP_MID,0,20);
- lv_label_set_text(label,"CrowPanel LVGL + LovyanGFX");
+ auto* frame=heap_caps_malloc(480*320*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ if(!frame){lcd.setCursor(12,12);lcd.print("Canvas allocation failed");while(true)delay(1000);}
+ auto* canvas=lv_canvas_create(lv_scr_act());
+ lv_canvas_set_buffer(canvas,frame,480,320,LV_IMG_CF_TRUE_COLOR);
+ lv_obj_set_pos(canvas,0,0);
+ lv_canvas_fill_bg(canvas,lv_color_hex(strata::bg),LV_OPA_COVER);
+ static StrataLvgl renderer(canvas);strataRenderer=&renderer;
+ lv_obj_add_flag(canvas,LV_OBJ_FLAG_CLICKABLE);
+ lv_obj_add_event_cb(canvas,switchPanel,LV_EVENT_CLICKED,nullptr);
  xt::begin();
  lv_indev_drv_init(&touchDriver);touchDriver.type=LV_INDEV_TYPE_POINTER;
  touchDriver.read_cb=readTouch;lv_indev_drv_register(&touchDriver);
- auto* button=lv_btn_create(lv_scr_act());lv_obj_set_size(button,200,55);
- lv_obj_align(button,LV_ALIGN_BOTTOM_MID,0,-20);
- touchLabel=lv_label_create(button);lv_label_set_text(touchLabel,"Touch count: 0");
- lv_obj_center(touchLabel);lv_obj_add_event_cb(button,clicked,LV_EVENT_CLICKED,nullptr);
- bar=lv_bar_create(lv_scr_act());lv_obj_set_size(bar,400,30);lv_obj_center(bar);
+ demo.speedValid=true;demo.radar=true;demo.fresh=true;demo.phone=true;demo.bt=true;
+ demo.gps=true;demo.voltageValid=true;demo.voltage=13.8;demo.brand=8;
+ snprintf(demo.model,sizeof demo.model,"Durango R/T");
+
 }
 void loop(){
  static uint32_t last=millis(),report=last;
  uint32_t now=millis();lv_tick_inc(now-last);last=now;
- lv_bar_set_value(bar,(now/50)%101,LV_ANIM_OFF);
+ static uint32_t lastDraw=0;
+ if(now-lastDraw>=100){
+ lastDraw=now;demo.speed=(now/500)%121;demo.heading=(now/3000)%8;
+ snprintf(demo.clock,sizeof demo.clock,"12:%02u",(unsigned)(now/60000)%60);
+ strata::draw(*strataRenderer,demo,strata::lime,true,true);
+ }
  lv_timer_handler();
  if(now-report>=1000){
  report=now;
  char msg[100];snprintf(msg,sizeof(msg),"LVGL + LovyanGFX\\n%lu px / %lu us / %lu flushes",(unsigned long)pixels,(unsigned long)transferUs,(unsigned long)flushes);
- lv_label_set_text(label,msg);Serial.println(msg);pixels=transferUs=flushes=0;
+ Serial.println(msg);pixels=transferUs=flushes=0;
  }
  delay(5);
 }
