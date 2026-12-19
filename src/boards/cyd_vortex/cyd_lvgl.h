@@ -8,7 +8,8 @@
 
 namespace cy {
 
-bool begin(int rotation);                    // TFT_eSPI + backlight PWM + LVGL display and touch drivers
+bool begin(int rotation, bool invert, bool rgb);                    // TFT_eSPI + backlight PWM + LVGL display and touch drivers
+void setPanelColors(bool invert, bool rgb);
 void setRotation(int rot);                   // TFT_eSPI rotation 1 / 3 (landscape, flipped) or 7 / 5 (mirrored for a HUD)
 int rotation();
 void setBrightness(uint8_t level);           // 0..255, PWM on the backlight pin
