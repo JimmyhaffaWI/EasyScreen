@@ -304,6 +304,28 @@ static void accentPickerTap(int x,int y){
  if(i!=gStAccent){gStAccent=i;prefs.putUChar("staccent",gStAccent);}
  menuPage=0;menuDirty=true;live.invalidate();
 }
+static void drawPanelPicker(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(8,0,244,32,"SELECT INFO PANEL",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
+ for(int i=0;i<strata::PANEL_COUNT;i++){
+  const bool selected=i==gStrataPanel;
+  g.textBg(4+(i%2)*160,36+(i/2)*48,152,44,
+   strata::panels[i],selected?strata::contrast(a):strata::white,0,selected?a:0x26303A);
+ }
+ g.endFrame();
+}
+static void panelPickerTap(int x,int y){
+ if(x<0||x>=320||y<0||y>=240)return;
+ if(y<32&&x>=260){menuPage=0;menuDirty=true;return;}
+ if(y<36||y>=228||x%160<4||x%160>=156||(y-36)%48>=44)return;
+ const int i=((y-36)/48)*2+x/160;
+ if(i>=strata::PANEL_COUNT)return;
+ if(i!=gStrataPanel){gStrataPanel=i;prefs.putUChar("stpanel",gStrataPanel);}
+ menuPage=0;menuDirty=true;live.invalidate();
+}
 static void drawMenu(){
 #if !DEMO_MODE
  if(menuPage==6){
@@ -315,6 +337,7 @@ static void drawMenu(){
 #endif
  if(!menuDirty)return;
  menuDirty=false;
+ if(menuPage==13){drawPanelPicker();return;}
  if(menuPage==12){drawAccentPicker();return;}
  if(menuPage==11){drawBrandPicker();return;}
  if(menuPage==10){drawUpdateInfo();return;}
@@ -349,6 +372,7 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==13){panelPickerTap(x,y);return;}
  if(menuPage==12){accentPickerTap(x,y);return;}
  if(menuPage==11){brandPickerTap(x,y);return;}
  if(menuPage==10){
@@ -405,7 +429,7 @@ static void menuTap(int x,int y){
   menuDirty=true;return;
  }
  switch(row){
- case 0:gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;prefs.putUChar("stpanel",gStrataPanel);break;
+ case 0:menuPage=13;break;
  case 1:menuPage=12;break;
  case 2:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
  case 3:gStrataLogo=(gStrataLogo+1)%strata::LOGO_STYLE_COUNT;prefs.putUChar("stlogo",gStrataLogo);break;
