@@ -26,5 +26,20 @@ int main(){
  assert(!t.update(false,true,true,0,0,0,1));
  assert(!t.update(true,true,false,10,20,0,1));
  assert(!t.update(false,false,false,0,0,0,1));
+ // Consecutive menu navigation taps must fire exactly once per release.
+ for(int page=0;page<12;++page){
+   assert(!t.update(true,true,false,450,20,page,1));
+   assert(!t.update(true,true,false,452,22,page,1));
+   assert(t.update(false,false,false,0,0,page,1));
+   assert(t.x==450&&t.y==20);
+   assert(!t.update(false,false,false,0,0,page+1,1));
+ }
+ // A rotation change while held must not activate a newly positioned control.
+ assert(!t.update(true,true,false,10,20,0,1));
+ assert(!t.update(false,true,false,0,0,0,0));
+ assert(!t.update(false,false,false,0,0,0,0));
+ // Recover after cancellation and accept the next independent tap.
+ assert(!t.update(true,true,false,100,100,0,0));
+ assert(t.update(false,false,false,0,0,0,0));
  puts("CrowPanel touch regression tests passed");
 }
