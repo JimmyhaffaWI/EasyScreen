@@ -103,8 +103,30 @@ void loop(){
  if(now-lastDraw>=100){
  lastDraw=now;demo.speed=(now/500)%121;demo.heading=(now/3000)%8;
  snprintf(demo.clock,sizeof demo.clock,"12:%02u",(unsigned)(now/60000)%60);
+ // Synthetic alert cycle: never sourced from live detector data.
+ static bool wasAlert=false;
+ const bool alert=(now/10000)%2!=0;
  strataRenderer->beginFrame();
- strata::draw(*strataRenderer,demo,strata::lime,true,true);
+ if(alert!=wasAlert){
+  strataRenderer->reset();
+  strataRenderer->rect(0,0,320,240,strata::bg);
+  wasAlert=alert;
+ }
+ if(alert){
+  strata::Warning w;
+  const unsigned sample=(now/2500)%3;
+  const char* titles[]={"Ka 34.700","K 24.150","X 10.525"};
+  snprintf(w.title,sizeof w.title,"%s",titles[sample]);
+  snprintf(w.note,sizeof w.note,"SIMULATED ALERT");
+  w.color=sample==0?0xFF4030:sample==1?0xFFB030:0x8FB6FF;
+  w.dir="FRS"[(now/1000)%3];
+  w.strength=(now/500)%9;
+  w.mute=(now/2000)%2?"MUTED":"MUTE";
+  w.lock=(now/3000)%2?"LOCK":"";
+  strata::warning(*strataRenderer,demo,w,strata::lime,true);
+ }else{
+  strata::draw(*strataRenderer,demo,strata::lime,true,true);
+ }
  strataRenderer->endFrame();
  }
  lv_timer_handler();
