@@ -48,9 +48,52 @@ static void begin(){
 }
 static bool menuOpen=false, menuDirty=true;
 static int menuPage=0;
+static char edit[24]="";
+static bool editError=false;
+static const char keyboard[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -/."; 
+static void startEdit(int page){
+ menuPage=page;editError=false;
+ if(page==2)strlcpy(edit,gStrataModel,sizeof edit);
+ else edit[0]=0;
+ menuDirty=true;
+}
+static void drawEditor(){
+ auto& g=*renderer;
+ const unsigned a=strata::palette[gStAccent];
+ g.beginFrame();g.rect(0,0,320,240,strata::bg);
+ g.text(0,0,320,28,menuPage==2?"VEHICLE MODEL":"LOCAL TIME YYYYMMDDHHMM",strata::white,0);
+ g.text(0,28,320,32,edit[0]?edit:"_",a,0);
+ const char* keys=menuPage==2?keyboard:"0123456789";
+ const int n=strlen(keys);
+ for(int i=0;i<n;i++){
+  char k[]={keys[i],0};
+  g.textBg((i%10)*32+1,64+(i/10)*32,30,30,k,strata::white,0,0x26303A);
+ }
+ g.text(0,194,320,14,editError?"INVALID DATE / TIME":"",0xFF3B30,0);
+ g.textBg(0,210,105,30,"CANCEL",strata::white,0,0x26303A);
+ g.textBg(107,210,105,30,"DELETE",strata::white,0,0x26303A);
+ g.textBg(214,210,106,30,"SAVE",strata::contrast(a),0,a);
+ g.endFrame();
+}
+static void editorTap(int x,int y){
+ const size_t n=strlen(edit);
+ if(y>=210){
+  if(x<106){menuPage=4;}
+  else if(x<213){if(n)edit[n-1]=0;}
+  else if(menuPage==2){strlcpy(gStrataModel,edit,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);menuPage=4;}
+  else if(strata::setLocalClock(edit,gStrataZone)){menuPage=4;}
+  else {editError=true;menuDirty=true;return;}
+ }else if(y>=64&&y<192){
+  const char* keys=menuPage==2?keyboard:"0123456789";
+  const int i=((y-64)/32)*10+x/32;
+  if(i<(int)strlen(keys)&&n<(menuPage==2?sizeof edit-1:12)){edit[n]=keys[i];edit[n+1]=0;}
+ }
+ editError=false;menuDirty=true;
+}
 static void drawMenu(){
  if(!menuDirty)return;
  menuDirty=false;
+ if(menuPage==2||menuPage==3){drawEditor();return;}
  auto& g=*renderer;
  const unsigned accent=strata::palette[gStAccent];
  g.beginFrame();
@@ -60,10 +103,12 @@ static void drawMenu(){
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  const char* labels0[]={"Information panel","Accent color","Vehicle make","Logo style","More settings"};
  const char* values0[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::brands[gStrataBrand],strata::logoStyles[gStrataLogo],">"};
- const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","Display settings"};
+ const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","More / editors"};
  const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],"<"};
- const char* const* labels=menuPage?labels1:labels0;
- const char* const* values=menuPage?values1:values0;
+ const char* labels4[]={"Vehicle model","Set local clock","Display settings","",""};
+ const char* values4[]={gStrataModel,">","<","",""};
+ const char* const* labels=menuPage==4?labels4:menuPage?labels1:labels0;
+ const char* const* values=menuPage==4?values4:menuPage?values1:values0;
  for(int i=0;i<5;i++){
   const int y=36+i*40;
   g.rowText(8,y,130,38,labels[i],strata::white,0);
@@ -73,16 +118,18 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
+ if(menuPage==2||menuPage==3){editorTap(x,y);return;}
  if(y<32&&x>=260){menuOpen=false;live.invalidate();return;}
  if(y<36||y>=236)return;
  const int row=(y-36)/40;
+ if(menuPage==4){if(row==0)startEdit(2);else if(row==1)startEdit(3);else if(row==2){menuPage=0;menuDirty=true;}return;}
  if(menuPage){
   switch(row){
    case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
    case 1:gStrataZone=(gStrataZone+1)%strata::ZONE_COUNT;prefs.putUChar("stzone",gStrataZone);break;
    case 2:gBright=(gBright+1)%BR_N;prefs.putUChar("bright",gBright);applyBrightness();break;
    case 3:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);break;
-   case 4:menuPage=0;break;
+   case 4:menuPage=4;break;
   }
   menuDirty=true;return;
  }
@@ -107,7 +154,7 @@ static void loop(const View& v){
   lastTouch=millis();
   int x=0,y=0;
   const bool sample=xt::read(x,y);
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?3:menuOpen?1+menuPage:0,1)&&!alert){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?10:menuOpen?1+menuPage:0,1)&&!alert){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
    if(menuOpen)menuTap(ux,uy);
    else if(ux>=272&&uy<32){menuOpen=true;menuPage=0;menuDirty=true;}
