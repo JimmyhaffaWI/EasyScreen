@@ -10,6 +10,14 @@ class SelectionTests(unittest.TestCase):
     def test_documentation(self):
         self.assertEqual(select(["README.md", "docs/BOARDS.md"]), [])
 
+    def test_installer_only(self):
+        paths = ["tools/tool_template.html", "tools/test_installer_settings.py",
+                 "tools/select_ci.py", ".github/workflows/installer-settings.yml",
+                 ".github/workflows/installer-refresh.yml", "index.html", "dist/EasyScreen-1.05.10.html"]
+        self.assertEqual(select(paths), [])
+        self.assertEqual(select(paths + ["src/core/commands.h"]), ALL)
+        self.assertEqual(select(["dist/EasyScreen-1.05.10.bin"]), ALL)
+
     def test_spotter(self):
         self.assertEqual(select(["src/spotter/main.cpp"]), ["spotter_esp32"])
 

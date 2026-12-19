@@ -1,0 +1,20 @@
+name: Installer settings
+on:
+  pull_request:
+    paths:
+      - 'tools/tool_template.html'
+      - 'tools/test_installer_settings.py'
+      - '*/tools/board.json'
+      - '.github/workflows/installer-settings.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  settings:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: All published board and look combinations
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: python3 tools/test_installer_settings.py

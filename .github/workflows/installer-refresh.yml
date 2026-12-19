@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate installer settings before refreshing
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: python3 tools/test_installer_settings.py
       - name: Regenerate the existing release installer
         run: |
           set -euo pipefail
