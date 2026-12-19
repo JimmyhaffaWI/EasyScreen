@@ -114,12 +114,13 @@ void loop(){
  }
  if(alert){
   strata::Warning w;
-  const unsigned sample=(now/2500)%3;
-  const char* titles[]={"Ka 34.700","K 24.150","X 10.525"};
+  const unsigned sample=(now/2500)%7;
+  const char* titles[]={"Ka 34.700","K 24.150","X 10.525","LASER","Ka 35.500","CAMERA","JAMMER"};
   snprintf(w.title,sizeof w.title,"%s",titles[sample]);
-  snprintf(w.note,sizeof w.note,"SIMULATED ALERT");
-  w.color=sample==0?0xFF4030:sample==1?0xFFB030:0x8FB6FF;
-  w.dir="FRS"[(now/1000)%3];
+  snprintf(w.note,sizeof w.note,"%s",sample==4?"SIM: 2 ALERTS":sample==6?"SIM: JAMMER CONNECTED":"SIMULATED ALERT");
+  w.bar=sample<3||sample==4;
+  w.color=sample==0||sample==3||sample==6?0xFF4030:sample==1||sample==4?0xFFB030:0x8FB6FF;
+  w.dir=w.bar?"FRS"[(now/1000)%3]:'N';
   w.strength=(now/500)%9;
   w.mute=(now/2000)%2?"MUTED":"MUTE";
   w.lock=(now/3000)%2?"LOCK":"";
