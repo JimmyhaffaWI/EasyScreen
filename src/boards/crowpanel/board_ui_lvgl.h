@@ -366,6 +366,11 @@ static void alertTap(const View& v,int x,int y){
  queueDetectorCommand(muted?"BTreqMUTE:0":"BTreqMUTE:1");
  mutePending=muted?0:1;mutePendingMs=millis();muteUser(!muted);
 }
+// Match CYD Strata's detector band labels in both alert layouts.
+static std::string alertBandLabel(const r8::Alert& a){
+ if(r8::bandGroup(a.band)==r8::BG_GATSO)return "GATSO "+a.band;
+ return r8::prettyBand(a.band);
+}
 // Compact multi-alert view, local to CrowPanel; secondary rows are read-only.
 static void multiWarning(StrataLvgl& g,const strata::Data& data,
  const strata::Warning& w,const r8::AlertSnapshot& alerts,int primary,const PiView& pv,bool reset){
@@ -400,7 +405,7 @@ static void multiWarning(StrataLvgl& g,const strata::Data& data,
   const unsigned color=(a.muteVal==3||a.muteVal==4)?strata::grey:strata::white;
   char label[48],freq[16]="";
   if(a.hasFreq)snprintf(freq,sizeof freq,"%.3f",a.freqGhz);
-  snprintf(label,sizeof label,"%c  %s  %s",a.dir,r8::prettyBand(a.band).c_str(),freq);
+  snprintf(label,sizeof label,"%c  %s  %s",a.dir,alertBandLabel(a).c_str(),freq);
   snprintf(key,sizeof key,"RADAR|%s|%u",label,color);
   const int y=134+row*22;
   if(g.changed(24+row,key)){
@@ -534,8 +539,8 @@ static void loop(const View& v){
    const auto& a=snapshot.alerts.alerts[primary];
    const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
    if(laser)snprintf(warning.title,sizeof warning.title,"LASER");
-   else if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",r8::prettyBand(a.band).c_str(),a.freqGhz);
-   else snprintf(warning.title,sizeof warning.title,"%s",r8::prettyBand(a.band).c_str());
+   else if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",alertBandLabel(a).c_str(),a.freqGhz);
+   else snprintf(warning.title,sizeof warning.title,"%s",alertBandLabel(a).c_str());
    warning.dir=a.dir;warning.strength=a.strength;
    warning.bar=!laser;
    const bool locked=a.muteVal==3||a.muteVal==4;
