@@ -8,7 +8,7 @@
 // v1 bring-up: the shared CYD screens (cyd_ui.h) are drawn at 320x240 in the top-left of the 480x320 panel, to prove the
 // display, touch and BLE come up. A full 480x320 layout pass is the next step (needs the hardware in hand). UNTESTED.
 #pragma once
-#if defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL
+#if defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL && !defined(CROWPANEL_LVGL_PRODUCTION)
 #define BOARD_NAME "crowpanel_strata_lvgl"
 #elif defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
 #define BOARD_NAME "crowpanel_strata"
