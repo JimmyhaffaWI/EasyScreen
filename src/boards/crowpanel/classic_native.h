@@ -42,6 +42,14 @@ inline unsigned dim(unsigned c,int p){
  return ((c>>16&255)*p/100<<16)|((c>>8&255)*p/100<<8)|((c&255)*p/100);
 }
 inline unsigned segment(int i){return i==0?0x3CE65A:i<=4?0xFFD700:i==5?0xFF8C00:0xFF1E14;}
+inline bool hasDirection(const Data& d){
+ return d.mode==Mode::Detector&&(d.direction=='F'||d.direction=='R'||d.direction=='S');
+}
+inline Rect panel(const Data& d){return hasDirection(d)?Rect{244,12,224,236}:Rect{156,12,312,236};}
+inline Rect panelRow(const Data& d,Rect r){const auto p=panel(d);return {p.x,r.y,p.w,r.h};}
+inline Rect idleBand(const Data& d){return panelRow(d,{0,22,0,82});}
+inline Rect idleScan(const Data& d){return panelRow(d,{0,128,0,42});}
+inline Rect idleCaption(const Data& d){return panelRow(d,{0,188,0,48});}
 inline bool twoButtons(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0]&&d.lock[0];}
 inline bool oneButton(const Data& d){return d.mode==Mode::Idle||(d.actions&&d.mute[0]);}
 inline Rect statusBox(const Data& d){
@@ -101,8 +109,8 @@ template<class R> static void arrow(R& g,char dir,unsigned color){
   g.nativeRect(l+28,cy-9,rr-l-56,18,color);
  }
 }
-template<class R> static void bar(R& g,int i,unsigned color){
- auto r=geo::signal();const int pitch=28,skew=6,w=19;
+template<class R> static void bar(R& g,Rect r,int i,unsigned color){
+ const int pitch=r.w/8,skew=6,w=pitch-skew-3;
  const int x=r.x+i*pitch,y=r.y,b=r.bottom()-1;
  g.nativeTriangle(x+skew,y,x+skew+w,y,x+w,b,color);
  g.nativeTriangle(x+skew,y,x+w,b,x,b,color);
@@ -141,34 +149,46 @@ public:
     text(g,{info.x+8,info.y+202,info.w-16,20},"HEADING",grey);
    }
   }else if(d.logoMake<0&&g.changed(1,d.info))text(g,{info.x+8,info.y+68,info.w-16,94},d.info,white,2);
-  snprintf(key,sizeof key,"%c|%u",d.direction,d.arrowColor);
-  if(g.changed(2,key))arrow(g,d.direction,d.arrowColor);
-  snprintf(key,sizeof key,"%s|%u",d.band,d.bandColor);
-  if(g.changed(3,key))text(g,geo::band(),d.band,d.bandColor,2);
-  const unsigned stateColor=d.jamming?0xFF3030:d.detailColor;
-  snprintf(key,sizeof key,"%s|%u",d.state,stateColor);
-  if(g.changed(4,key))text(g,geo::state(),d.state,stateColor);
-  snprintf(key,sizeof key,"%s|%u",d.frequency,d.frequencyColor);
-  if(g.changed(5,key))text(g,geo::frequency(),d.frequency,d.frequencyColor,2);
-  snprintf(key,sizeof key,"%s|%u",d.units,d.frequencyColor);
-  if(g.changed(6,key))text(g,geo::units(),d.units,d.frequencyColor);
-  if(d.mode==Mode::Idle&&d.scanning){
-   const int phase=int(now/80%14),head=phase<8?phase:14-phase;
-   for(int i=0;i<8;i++){
+  const bool geometryChanged=g.changed(25,hasDirection(d)?"arrow":"wide");
+  if(geometryChanged)box(g,{156,12,312,236},black);
+  if(d.mode==Mode::Idle){
+   snprintf(key,sizeof key,"%s|%u",d.band,d.bandColor);
+   if(g.changed(3,key)||geometryChanged)text(g,idleBand(d),d.band,d.bandColor,2);
+   if(g.changed(4,d.state)||geometryChanged)text(g,idleCaption(d),d.state,d.detailColor,1);
+   const int phase=int(now/80%26),head=phase<14?phase:26-phase;
+   const auto r=idleScan(d);const int pitch=r.w/14;
+   for(int i=0;i<14;i++){
     const int distance=i>head?i-head:head-i;
-    const unsigned color=distance==0?amber:distance==1?dim(amber,45):unlit;
-    snprintf(key,sizeof key,"%u",color);if(g.changed(10+i,key))bar(g,i,color);
-   }
-  }else if(d.meter){
-   for(int i=0;i<8;i++){
-    const unsigned color=i>=d.strength?unlit:d.locked?0x555555:d.muted?dim(segment(i),45):segment(i);
-    snprintf(key,sizeof key,"%u",color);if(g.changed(10+i,key))bar(g,i,color);
+    const unsigned color=!d.scanning?black:distance==0?amber:distance==1?dim(amber,55):distance==2?dim(amber,25):unlit;
+    snprintf(key,sizeof key,"%u",color);
+    if(g.changed(10+i,key)||geometryChanged)box(g,{r.x+i*pitch,r.y,pitch-4,r.h},color);
    }
   }else{
-   if(g.changed(18,"no meter"))box(g,geo::signal(),black);
-   for(int i=0;i<8;i++)g.changed(10+i,"");
+  snprintf(key,sizeof key,"%c|%u",d.direction,d.arrowColor);
+  if((g.changed(2,key)||geometryChanged)&&hasDirection(d))arrow(g,d.direction,d.arrowColor);
+  const bool noMeter=!d.meter;
+  const bool meterChanged=g.changed(24,noMeter?"no meter":"meter");
+  if(meterChanged) {
+   box(g,panelRow(d,geo::state()),black);
+   box(g,panelRow(d,geo::signal()),black);
   }
-  if(d.scanning||d.meter)g.changed(18,"meter");
+  snprintf(key,sizeof key,"%s|%u",d.band,d.bandColor);
+  if(g.changed(3,key)||geometryChanged)text(g,panelRow(d,geo::band()),d.band,d.bandColor,2);
+  const unsigned stateColor=d.jamming?0xFF3030:d.detailColor;
+  snprintf(key,sizeof key,"%s|%u",d.state,stateColor);
+  if(g.changed(4,key)||geometryChanged||meterChanged)text(g,panelRow(d,noMeter?geo::signal():geo::state()),d.state,stateColor,noMeter?1:0);
+  snprintf(key,sizeof key,"%s|%u",d.frequency,d.frequencyColor);
+  if(g.changed(5,key)||geometryChanged)text(g,panelRow(d,geo::frequency()),d.frequency,d.frequencyColor,2);
+  snprintf(key,sizeof key,"%s|%u",d.units,d.frequencyColor);
+  if(g.changed(6,key)||geometryChanged)text(g,panelRow(d,geo::units()),d.units,d.frequencyColor);
+  if(d.meter){
+   for(int i=0;i<8;i++){
+    const unsigned color=i>=d.strength?unlit:d.locked?0x555555:d.muted?dim(segment(i),45):segment(i);
+    snprintf(key,sizeof key,"%u",color);
+    if(g.changed(10+i,key)||geometryChanged||meterChanged)bar(g,panelRow(d,geo::signal()),i,color);
+   }
+  }
+  }
   const bool two=twoButtons(d),one=oneButton(d);
   snprintf(key,sizeof key,"%d%d%d|%s|%s|%s|%s|%u|%u",one,two,d.jamming,d.status,d.detail,d.mute,d.lock,d.accent,d.detailColor);
   if(g.changed(7,key)){
@@ -187,3 +207,4 @@ public:
  }
 };
 }
+

@@ -23,6 +23,20 @@ int main(){
  laserState(st,sizeof st,true,false,3,true);assert(std::string(st)=="RECEIVE ONLY 3s - MUTED");
  laserState(st,sizeof st,true,false,0,false);assert(std::string(st)=="DISARMED");
  assert(laserName(0)&&laserName(19)&&!laserName(20)&&!laserName(-1));
+ Data layout;
+ assert(!hasDirection(layout)&&panel(layout).x==156&&panel(layout).w==312);
+ assert(crownative::fits(idleBand(layout))&&crownative::fits(idleScan(layout))&&crownative::fits(idleCaption(layout)));
+ assert(!crownative::overlaps(idleBand(layout),idleScan(layout))&&!crownative::overlaps(idleScan(layout),idleCaption(layout)));
+ assert(!crownative::overlaps(panel(layout),geo::info()));
+ layout.mode=Mode::Detector;layout.direction='F';
+ assert(hasDirection(layout)&&panel(layout).x==244&&panel(layout).w==224);
+ assert(!crownative::overlaps(panel(layout),geo::direction()));
+ for(char dir:std::string("FRSN")){
+  layout.direction=dir;
+  assert(crownative::fits(panel(layout)));
+  assert(crownative::fits(panelRow(layout,geo::signal())));
+ }
+ layout.mode=Mode::Camera;layout.direction='F';assert(!hasDirection(layout)&&panel(layout).w==312);
  Painter p;Live live;Data d;d.scanning=true;
  std::strcpy(d.info,"65");std::strcpy(d.unit,"MPH");std::strcpy(d.band,"CLEAR");
  live.render(p,d,0);assert(p.full==1&&p.count>0);
@@ -33,7 +47,10 @@ int main(){
  std::strcpy(d.band,"Ka");std::strcpy(d.frequency,"34.700");std::strcpy(d.units,"GHz");
  std::strcpy(d.mute,"MUTE");std::strcpy(d.lock,"LOCK OUT");live.render(p,d,0);assert(p.full==2);
  assert(hit(d,290,282)==Action::Mute&&hit(d,414,282)==Action::Lock&&hit(d,100,100)==Action::None);
- for(char dir:std::string("FRSN")){d.direction=dir;live.render(p,d,0);}
+ for(char dir:std::string("FRSN")){d.direction=dir;live.render(p,d,0);assert(p.full==2);live.render(p,d,0);assert(p.count==0);}
+ d.meter=false;std::strcpy(d.state,"LASER DETECTED");live.render(p,d,0);assert(p.count>0&&p.full==2);
+ live.render(p,d,0);assert(p.count==0);
+ d.meter=true;d.state[0]=0;live.render(p,d,0);assert(p.count>0&&p.full==2);
  d.lock[0]=0;live.render(p,d,0);assert(hit(d,290,282)==Action::None&&hit(d,414,282)==Action::Mute);
  d.actions=false;live.render(p,d,0);assert(hit(d,414,282)==Action::None&&statusBox(d).w==456);
  d.mode=Mode::Camera;d.meter=false;live.render(p,d,0);assert(p.full==3);
@@ -57,3 +74,4 @@ int main(){
  auto m=crowmenu::rows(crowmenu::Display,true,false,true);assert(m.count==4&&m.items[3]==crowmenu::Item::Layout);
  assert(crowmenu::rows(crowmenu::Display,true,false).count==5);
 }
+
