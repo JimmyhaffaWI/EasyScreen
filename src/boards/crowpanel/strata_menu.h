@@ -33,7 +33,7 @@ struct Rows {
   return i<count&&(y-rowTop)%rowStep<rowHeight?items[i]:Item::None;
  }
 };
-inline Rows rows(int page,bool piConnected,bool demo){
+inline Rows rows(int page,bool piConnected,bool demo,bool classic=false){
  Rows r{};
  using I=Item;
  switch(page){
@@ -41,8 +41,8 @@ inline Rows rows(int page,bool piConnected,bool demo){
    r.add(I::OpenDisplay);r.add(I::OpenClock);r.add(I::OpenConnections);
    r.add(I::AlertButtons);r.add(I::OpenSystem);break;
   case Display:
-   r.add(I::Brightness);r.add(I::InfoPanel);r.add(I::Accent);r.add(I::OpenVehicle);
-   if(piConnected)r.add(I::PiIndicator);
+   r.add(I::Brightness);r.add(I::InfoPanel);r.add(I::Accent);
+   if(!classic){r.add(I::OpenVehicle);if(piConnected)r.add(I::PiIndicator);}
    break;
   case Vehicle:
    r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;

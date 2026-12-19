@@ -14,12 +14,8 @@
 #endif
 namespace strata {
 struct Logo {const uint16_t* px;int w,h;};
-inline Logo image(int make,int style){
- if(style==TEXT_ONLY)return {nullptr,0,0};
- if(style==CUSTOM_1||(style==MAKE_LOGO&&brand(make)==8))return {LOGO1_DATA,LOGO1_W,LOGO1_H};
- if(style==CUSTOM_2)return {LOGO2_DATA,LOGO2_W,LOGO2_H};
- int k=-1;for(int i=0;i<BRAND_COUNT;i++)if(!strcmp(BRANDS[i].name,brands[brand(make)])){k=i;break;}
- if(k<0)return {nullptr,0,0};
+inline Logo imageByIndex(int k){
+ if(k<0||k>=BRAND_COUNT)return {nullptr,0,0};
  static int cached=-1;static uint16_t* buf=nullptr;
  const BrandImg& b=BRANDS[k];
  if(k==cached&&buf)return {buf,b.w,b.h};
@@ -36,6 +32,13 @@ inline Logo image(int make,int style){
 #endif
  if(!ok){free(buf);buf=nullptr;return {nullptr,0,0};}
  cached=k;return {buf,b.w,b.h};
+}
+inline Logo image(int make,int style){
+ if(style==TEXT_ONLY)return {nullptr,0,0};
+ if(style==CUSTOM_1||(style==MAKE_LOGO&&brand(make)==8))return {LOGO1_DATA,LOGO1_W,LOGO1_H};
+ if(style==CUSTOM_2)return {LOGO2_DATA,LOGO2_W,LOGO2_H};
+ int k=-1;for(int i=0;i<BRAND_COUNT;i++)if(!strcmp(BRANDS[i].name,brands[brand(make)])){k=i;break;}
+ return imageByIndex(k);
 }
 inline uint16_t pixel(const Logo& l,int x,int y,int w,int h){
  uint16_t p=l.px[(y*l.h/h)*l.w+x*l.w/w];return p?p:((bg>>19&31)<<11)|((bg>>10&63)<<5)|(bg>>3&31);
