@@ -20,20 +20,49 @@ public:
  }
 };
 static CrowDisplay lcd;
+#include <lvgl.h>
+#include <esp_heap_caps.h>
+static lv_disp_draw_buf_t buffers;
+static lv_disp_drv_t driver;
+static lv_obj_t* label;
+static lv_obj_t* bar;
+static uint32_t pixels=0, transferUs=0, flushes=0;
+static void flush(lv_disp_drv_t* d,const lv_area_t* a,lv_color_t* c){
+ const uint32_t start=micros();
+ const int w=a->x2-a->x1+1,h=a->y2-a->y1+1;
+ lcd.startWrite();
+ lcd.pushImageDMA(a->x1,a->y1,w,h,reinterpret_cast<lgfx::rgb565_t*>(c));
+ lcd.waitDMA(); lcd.endWrite();
+ transferUs+=micros()-start; pixels+=w*h; ++flushes;
+ lv_disp_flush_ready(d);
+}
 void setup(){
  Serial.begin(115200);
  pinMode(38,OUTPUT); digitalWrite(38,LOW);
  lcd.init(); lcd.setRotation(1); lcd.fillScreen(0);
  digitalWrite(38,HIGH);
+ lv_init();
+ static_assert(LV_COLOR_DEPTH==16,"RGB565 required");
+ constexpr size_t count=480*24;
+ auto* a=static_cast<lv_color_t*>(heap_caps_malloc(count*sizeof(lv_color_t),MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL));
+ auto* b=static_cast<lv_color_t*>(heap_caps_malloc(count*sizeof(lv_color_t),MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL));
+ if(!a||!b){lcd.setCursor(12,12);lcd.print("DMA buffer allocation failed");while(true)delay(1000);}
+ lv_disp_draw_buf_init(&buffers,a,b,count);
+ lv_disp_drv_init(&driver);driver.hor_res=480;driver.ver_res=320;
+ driver.draw_buf=&buffers;driver.flush_cb=flush;lv_disp_drv_register(&driver);
+ label=lv_label_create(lv_scr_act());lv_obj_align(label,LV_ALIGN_TOP_MID,0,20);
+ lv_label_set_text(label,"CrowPanel LVGL + LovyanGFX");
+ bar=lv_bar_create(lv_scr_act());lv_obj_set_size(bar,400,30);lv_obj_center(bar);
 }
 void loop(){
- static unsigned n=0;
- const uint16_t colors[]={0xf800,0x07e0,0x001f,0x0000};
- uint32_t t=micros();
- lcd.fillScreen(colors[n++%4]); lcd.waitDMA();
- uint32_t elapsed=micros()-t;
- lcd.setTextColor(0xffff); lcd.setTextSize(2); lcd.setCursor(12,12);
- lcd.printf("LovyanGFX 40 MHz\nFill: %lu us",(unsigned long)elapsed);
- Serial.printf("fill=%lu us\n",(unsigned long)elapsed);
- delay(1500);
+ static uint32_t last=millis(),report=last;
+ uint32_t now=millis();lv_tick_inc(now-last);last=now;
+ lv_bar_set_value(bar,(now/50)%101,LV_ANIM_OFF);
+ lv_timer_handler();
+ if(now-report>=1000){
+ report=now;
+ char msg[100];snprintf(msg,sizeof(msg),"LVGL + LovyanGFX\\n%lu px / %lu us / %lu flushes",(unsigned long)pixels,(unsigned long)transferUs,(unsigned long)flushes);
+ lv_label_set_text(label,msg);Serial.println(msg);pixels=transferUs=flushes=0;
+ }
+ delay(5);
 }
