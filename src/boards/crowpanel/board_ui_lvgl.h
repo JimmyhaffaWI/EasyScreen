@@ -13,6 +13,9 @@ static int gStAccent=0,gStPiMode=0;
 static bool gStrata12h=true;
 static char gStrataModel[24]="";
 #include "../strata_data.h"
+// Copy telemetry under the core lock; render only after releasing it.
+struct LiveSnapshot { r8::Telemetry tel; r8::DetSettings det; };
+static LiveSnapshot snap(){Guard gd; return {g.tel,g.det};}
 static int NPICK=0;
 static uint8_t pickList[1]={};
 static const char* infoName(int){return "";}
