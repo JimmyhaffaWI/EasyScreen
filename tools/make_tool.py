@@ -32,7 +32,16 @@ for b in BOARD_ORDER:
     boards[b] = {"ds1": bool(cfg.get("ds1")), "realTime": stamp(real), "demoTime": stamp(demo)}
     # More than one look (CYD): each theme's own images are embedded too and the page offers a choice. Theme 0 is the
     # board's default (its real/demo above, embedded once).
-    ths_ = cfg.get("themes", [])
+    # New looks are selectable only once both corresponding release images exist.
+    # Missing required or half-published pairs still fail closed.
+    ths_ = []
+    for th in cfg.get("themes", []):
+        exists = [os.path.isfile(os.path.join(ROOT, th[k])) for k in ("real", "demo")]
+        if th.get("optionalUntilPublished") and not any(exists):
+            continue
+        if not all(exists):
+            raise FileNotFoundError("Incomplete firmware pair: " + th["name"])
+        ths_.append(th)
     if len(ths_) > 1:
         fw[b]["t"], boards[b]["themes"] = [], []
         for th in ths_:
@@ -48,7 +57,7 @@ for b in BOARD_ORDER:
     info = open(os.path.join(ROOT, b, "tools", "board_info.html"), encoding="utf-8").read().strip()
     infos.append('<div class="mu bdinfo" data-bd="%s" hidden>%s</div>' % (b, info))
     # Preview of what each look of this board is like (the page shows the one that is selected).
-    for i, t_ in enumerate(cfg.get("themes", [])):
+    for i, t_ in enumerate(ths_):
         if not t_.get("shots"): continue
         imgs = "".join('<figure><img alt="%s" src="data:image/png;base64,%s"><figcaption>%s</figcaption></figure>'
                        % (cap, base64.b64encode(open(os.path.join(ROOT, p), "rb").read()).decode(), cap) for p, cap in t_["shots"])
@@ -73,3 +82,4 @@ if len(sys.argv) <= 1:                 # the published page: drop older pages, p
             os.remove(old); print("removed", os.path.relpath(old, ROOT))
     page = "dist/" + os.path.basename(out)
     open(os.path.join(ROOT, "index.html"), "w", encoding="utf-8").write('<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>EasyScreen</title>\n<meta http-equiv="refresh" content="0; url=%s">\n<link rel="canonical" href="%s"></head>\n<body><p>Opening the EasyScreen installer… <a href="%s">Click here if nothing happens.</a></p></body></html>\n' % (page, page, page))
+

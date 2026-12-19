@@ -4,7 +4,7 @@ import os
 import re
 import subprocess
 
-ALL = ["t4s3_strata","t4s3_strata_demo","cyd_strata","cyd_strata_demo","t4s3","t4s3_demo","t4s3_classic","t4s3_classic_demo","t4s3_scope","t4s3_scope_demo","t4s3_redline","t4s3_redline_demo","t4s3_valentine","t4s3_valentine_demo","t4s3_horizon","t4s3_horizon_demo","t4s3_nexus","t4s3_nexus_demo","cyd","cyd_demo","cyd_test","cyd_classic","cyd_classic_demo","cyd_valentine","cyd_valentine_demo","cyd_vortex","cyd_vortex_demo","cyd_scope","cyd_scope_demo","cyd_horizon","cyd_horizon_demo","cyd_nexus","cyd_nexus_demo","spotter_esp32","crowpanel","crowpanel_demo","crowpanel_horizon","crowpanel_horizon_demo","crowpanel_strata","crowpanel_strata_demo","cyd_redline","cyd_redline_demo"]
+ALL = ["t4s3_strata","t4s3_strata_demo","cyd_strata","cyd_strata_demo","t4s3","t4s3_demo","t4s3_classic","t4s3_classic_demo","t4s3_scope","t4s3_scope_demo","t4s3_redline","t4s3_redline_demo","t4s3_valentine","t4s3_valentine_demo","t4s3_horizon","t4s3_horizon_demo","t4s3_nexus","t4s3_nexus_demo","cyd","cyd_demo","cyd_test","cyd_classic","cyd_classic_demo","cyd_valentine","cyd_valentine_demo","cyd_vortex","cyd_vortex_demo","cyd_scope","cyd_scope_demo","cyd_horizon","cyd_horizon_demo","cyd_nexus","cyd_nexus_demo","spotter_esp32","crowpanel","crowpanel_demo","crowpanel_horizon","crowpanel_horizon_demo","crowpanel_strata","crowpanel_strata_demo","crowpanel_classic","crowpanel_classic_demo","crowpanel_uniden","crowpanel_uniden_demo","cyd_redline","cyd_redline_demo"]
 
 def select(paths):
     selected = set()
@@ -30,7 +30,7 @@ def select(paths):
         elif path == "src/boards/valentine_style.h":
             selected.update(e for e in ALL if e.startswith(("t4s3_valentine", "cyd_valentine")))
         elif path == "src/boards/classic_style.h":
-            selected.update(e for e in ALL if e.startswith(("t4s3_classic", "cyd_classic")))
+            selected.update(e for e in ALL if e.startswith(("t4s3_classic", "cyd_classic", "crowpanel_classic", "crowpanel_uniden")))
         elif path.startswith(("src/spotter/", "test/spotter/")):
             selected.add("spotter_esp32")
         elif path.startswith("src/boards/t4s3/"):
@@ -62,3 +62,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

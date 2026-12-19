@@ -79,6 +79,15 @@ jobs:
       - name: Firmware fingerprint regression
         run: python3 tools/firmware_fingerprint.py
 
+      - name: CrowPanel native regression tests
+        run: |
+          python3 tools/test_crowpanel_catalog.py
+          set -euo pipefail
+          for t in test/crowpanel_classic/test_classic.cpp test/crowpanel_uniden/test_uniden.cpp test/crowpanel_strata_menu/test_menu.cpp test/crowpanel_native/test_layout.cpp test/crowpanel_wifi_editor/test_wifi_editor.cpp test/crowpanel_wifi_scan/test_scan.cpp test/crowpanel_rtc/test_calendar.cpp; do
+            g++ -std=c++11 -Wall -Wextra -Werror "$t" -o /tmp/crow-native-test
+            /tmp/crow-native-test
+          done
+
   pi-tests:
     name: Pi box tests
     runs-on: ubuntu-24.04
@@ -173,3 +182,4 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "$GITHUB_REF_NAME: refresh validated candidate installer and firmware"
           git push origin "HEAD:$GITHUB_REF_NAME"
+

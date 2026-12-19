@@ -417,8 +417,8 @@ const SETTINGS_CAPS = {
     Nexus: ["colsrc","frame","acol"],
     Redline: [], "Valentine One": [], Scope: [], Horizon: [], Strata: []
   },
-  // The published CrowPanel installer offers native LVGL Strata only.
-  crowpanel: {Strata: []}
+  // Native Classic and Uniden support core layout commands; colors and other options stay on the device.
+  crowpanel: {Strata: [], Classic: ["layout"], Uniden: ["layout"]}
 };
 const DEVICE_TIPS = {
   Strata: "Use the display menu for information panel, vehicle make/model, logo style, accent color, clock format and time zone.",
@@ -427,6 +427,7 @@ const DEVICE_TIPS = {
   Redline: "Use Colors on the display to adjust the Redline palette.",
   "Valentine One": "Use Colors on the display to adjust the Valentine palette."
 };
+const CROW_IDS = {crowpanel_strata:"Strata",crowpanel_classic:"Classic",crowpanel_uniden:"Uniden"};
 const CYD_IDS = {cyd:"Uniden", cyd_classic:"Classic", cyd_redline:"Redline", cyd_scope:"Scope",
   cyd_valentine:"Valentine One", cyd_horizon:"Horizon", cyd_nexus:"Nexus", cyd_strata:"Strata"};
 let connectedDisplay = null, confirmedLook = null, listReady = false;
@@ -448,7 +449,7 @@ function resetSettingsConnection() {
 function identifyDisplay(m) {
   const id = m.board || "";
   const b = id.split("_")[0];
-  const look = CYD_IDS[id] || (id === "crowpanel_strata" ? "Strata" : null);
+  const look = CYD_IDS[id] || CROW_IDS[id] || null;
   if (connectedDisplay && (connectedDisplay.id !== id || connectedDisplay.mode !== m.mode)) {
     cfg = null; listReady = false; lists = {B:[],L:[],C:[],A:[],I:[]}; buildSettings();
   }
@@ -519,7 +520,7 @@ function refreshSettings() {
   $("gCols").querySelectorAll("select").forEach(el => el.disabled = ready && !canSet("acol"));
   $("bFind").hidden = device?.mode === "demo";
   let tip = caps ? DEVICE_TIPS[look] || "" : "";
-  if (look === "Strata" && board === "crowpanel") tip += " Alert buttons are under Connectivity.";
+  if (board === "crowpanel") tip += look === "Classic" ? " Use Settings > Display for information box and colors; Settings > Alert buttons for controls." : look === "Uniden" ? " Use Settings > Display for colors." : " Alert buttons are in Settings.";
   $("setDeviceTips").hidden = !tip;
   $("setTips").textContent = tip;
 }
@@ -939,3 +940,4 @@ $("piDl").onclick = async () => {
   $("piMsg").textContent = "Downloaded user-data and network-config: copy both onto the card's bootfs drive (replace the ones there), then eject it.";
 };
 </script></body></html>
+

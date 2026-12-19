@@ -36,7 +36,7 @@ TEST = r"""
     const expected = {
       cyd: {Uniden:"info ibmatch colsrc frame acol btns",Classic:"info ibmatch colsrc frame acol btns",Nexus:"info ibmatch colsrc frame acol btns",Redline:"info ibmatch btns","Valentine One":"btns",Scope:"btns",Horizon:"btns",Strata:"btns"},
       t4s3: {Uniden:"colsrc frame acol",Classic:"colsrc frame acol",Nexus:"colsrc frame acol",Redline:"","Valentine One":"",Scope:"",Horizon:"",Strata:""},
-      crowpanel:{Strata:""}
+      crowpanel:{Strata:"",Classic:"layout",Uniden:"layout"}
     };
     let count=0;
     for (const b of Object.keys(expected)) {
@@ -52,7 +52,7 @@ TEST = r"""
     }
     for (const [b, profiles] of Object.entries(expected)) {
       for (const look of Object.keys(profiles)) {
-        const id = b === "cyd" ? Object.keys(CYD_IDS).find(id => CYD_IDS[id] === look) : b === "t4s3" ? b : "crowpanel_strata";
+        const id = b === "cyd" ? Object.keys(CYD_IDS).find(id => CYD_IDS[id] === look) : b === "t4s3" ? b : Object.keys(CROW_IDS).find(id => CROW_IDS[id] === look);
         const extra = b === "cyd" ? "colsrc=1 frame=1 ibmatch=0 btns=1" : b === "t4s3" ? "bpct=65 orient=2 hud=0 colsrc=1 frame=1" : "ui=lvgl-experimental";
         for (const mode of ["real","demo"]) {
           connectFake(id,mode,extra);
@@ -87,6 +87,12 @@ TEST = r"""
     $("bConfirmLook").click(); check(shown("frame"),"Uniden colors");
     connectFake("crowpanel_strata","real","ui=lvgl-experimental");
     check(!$("setBody").disabled && shown("bright") && !shown("layout") && !shown("calib") && !shown("btns"),"CrowPanel native controls");
+    connectFake("crowpanel_classic","real","ui=lvgl-experimental");
+    check(selectedLook()==="Classic"&&shown("layout")&&canSet("layout")&&!shown("calib"),"CrowPanel Classic controls");
+    setValue("layout",0);check(writes.pop()==="!set layout 0\n","Classic layout command");
+    pick("crowpanel","Uniden");check($("setBody").disabled,"CrowPanel theme mismatch blocked");
+    connectFake("crowpanel_uniden","demo","ui=lvgl-experimental");
+    check(selectedLook()==="Uniden"&&shown("layout")&&$("bFind").hidden,"CrowPanel Uniden controls");
     connectFake("crowpanel_strata","real","colsrc=0 frame=1 ibmatch=0 btns=1");
     check($("setBody").disabled,"older CrowPanel UI not assumed compatible");
     connectFake("cyd","demo","colsrc=0 frame=1 ibmatch=1 btns=1");
@@ -129,3 +135,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

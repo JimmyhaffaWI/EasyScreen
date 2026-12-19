@@ -23,6 +23,13 @@ jobs:
             /tmp/crow-native-test
             echo "PASS $t"
           done
+      - name: Installer catalog and settings validation
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: |
+          python3 -m unittest discover -s tools -p test_select_ci.py
+          python3 tools/test_crowpanel_catalog.py
+          python3 tools/test_installer_settings.py
   firmware:
     runs-on: ubuntu-24.04
     strategy:
