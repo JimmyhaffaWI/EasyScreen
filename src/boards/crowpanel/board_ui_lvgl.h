@@ -5,6 +5,7 @@
 #include "touch.h"
 #include "net_update.h"
 #include "wifi_editor.h"
+#include "strata_menu.h"
 
 namespace ui {
 static CrowDisplay lcd;
@@ -52,6 +53,8 @@ static void begin(){
 }
 static bool menuOpen=false, menuDirty=true;
 static int menuPage=0;
+static bool menuPiConnected=false;
+static int menuBonds=-2;
 // Separate the diagnostic AP from the saved home network used by OTA.
 static constexpr int WIFI_SETUP=18, WIFI_EDITOR=19;
 static int wifiParent=5;
@@ -476,7 +479,7 @@ static void drawStylePicker(){
 }
 static void stylePickerTap(int x,int y){
  const bool brightness=menuPage==15;
- const int parent=brightness?1:17;
+ const int parent=brightness?crowmenu::Display:crowmenu::Vehicle;
  if(x<0||x>=320||y<0||y>=240)return;
  if(y<32&&x>=260){menuPage=parent;menuDirty=true;return;}
  const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
@@ -514,30 +517,38 @@ static void drawMenu(){
  const unsigned accent=strata::palette[gStAccent];
  g.beginFrame();
  g.rect(0,0,320,240,strata::bg);
- g.text(8,0,240,32,menuPage==9?"SYSTEM / DEVICES":menuPage==5?"CONNECTIVITY":menuPage==4?"VEHICLE":menuPage==1?"CLOCK / BRIGHTNESS":menuPage==17?"APPEARANCE":"SETTINGS",strata::white,1);
- g.textBg(260,0,60,32,menuPage==0?"CLOSE":"BACK",strata::contrast(accent),0,accent);
+ g.text(8,0,240,32,crowmenu::title(menuPage),strata::white,1);
+ g.textBg(260,0,60,32,menuPage==crowmenu::Root?"CLOSE":"BACK",strata::contrast(accent),0,accent);
+ const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
- const char* labels0[]={"Appearance","Vehicle","Clock / brightness","Connectivity","System / devices"};
- const char* values0[]={">",">",">",">",">"};
- const char* labels17[]={"Information panel","Accent color","Logo style","",""};
- const char* values17[]={strata::panels[gStrataPanel],strata::colorNames[gStAccent],strata::logoStyles[gStrataLogo],"",""};
- const char* labels1[]={"Clock format","Time zone","Brightness","Pi indicator","Set local clock"};
- const char* values1[]={gStrata12h?"12 hour":"24 hour",strata::zones[gStrataZone].name,brightness,strata::piModes[gStPiMode],">"};
- const char* labels4[]={"Vehicle make","Vehicle model","","",""};
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
- const char* values4[]={strata::brands[gStrataBrand],gStrataModel,"","",""};
- const char* labels5[]={"Bluetooth link","Pair phone","Wi-Fi setup","Alert buttons","Select detector"};
- const char* values5[]={gLinkEnabled?"ON":"OFF","Open 2 min",">",gAlertBtns?"ON":"OFF",">"};
- const char* labels9[]={"Diagnostics","Paired phones","Software update","",""};
- const char* values9[]={">",gPhoneBonds>=0?bonds:">",">","",""};
- const char* const* labels=menuPage==9?labels9:menuPage==5?labels5:menuPage==4?labels4:menuPage==17?labels17:menuPage==1?labels1:labels0;
- const char* const* values=menuPage==9?values9:menuPage==5?values5:menuPage==4?values4:menuPage==17?values17:menuPage==1?values1:values0;
- for(int i=0;i<5;i++){
-  if(!labels[i][0])continue;
-  const int y=36+i*40;
-  g.rowText(8,y,130,38,labels[i],strata::white,0);
-  g.text(140,y,172,38,values[i],accent,0);
-  g.rect(8,y+38,304,1,strata::grey);
+ const bool wifiConfigured=menuPage==crowmenu::Connections&&prefs.getString("ssid","").length()>0;
+ using I=crowmenu::Item;
+ for(int i=0;i<rows.count;i++){
+  const auto item=rows.items[i];
+  const char* value=">";
+  switch(item){
+   case I::Brightness:value=brightness;break;
+   case I::InfoPanel:value=strata::panels[gStrataPanel];break;
+   case I::Accent:value=strata::colorNames[gStAccent];break;
+   case I::PiIndicator:value=strata::piModes[gStPiMode];break;
+   case I::VehicleMake:value=strata::brands[gStrataBrand];break;
+   case I::VehicleModel:value=gStrataModel[0]?gStrataModel:"Set model";break;
+   case I::LogoStyle:value=strata::logoStyles[gStrataLogo];break;
+   case I::ClockFormat:value=gStrata12h?"12 hour":"24 hour";break;
+   case I::TimeZone:value=strata::zones[gStrataZone].name;break;
+   case I::RadarLink:value=gLinkEnabled?"ON":"OFF";break;
+   case I::PairPhone:value="Open 2 min";break;
+   case I::PairedPhones:value=gPhoneBonds>=0?bonds:">";break;
+   case I::WifiSetup:value=wifiConfigured?"Configured":"Set up";break;
+   case I::AlertButtons:value=gAlertBtns?"ON":"OFF";break;
+   default:break;
+  }
+  const int y=crowmenu::rowY(i);
+  constexpr unsigned panel=0x18232D;
+  g.rect(crowmenu::rowLeft,y,crowmenu::rowWidth,crowmenu::rowHeight,panel);
+  g.textBg(16,y,148,crowmenu::rowHeight,crowmenu::label(item),strata::white,0,panel,true);
+  g.textBg(166,y,138,crowmenu::rowHeight,value,accent,0,panel);
  }
  g.endFrame();
 }
@@ -560,7 +571,6 @@ static void menuTap(int x,int y){
   return;
  }
  if(menuPage==8){if(y<32&&x>=260){menuPage=9;menuDirty=true;}return;}
- if(menuPage==9){if(y<32&&x>=260){menuPage=0;menuDirty=true;}else if(y>=36&&y<76){menuPage=8;diagLast=millis();diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;menuDirty=true;}else if(y>=76&&y<116){menuPage=7;menuDirty=true;}else if(y>=116&&y<156){menuPage=10;menuDirty=true;}return;}
  if(menuPage==7){
   if(y>=180&&y<228){
    if(x>=164&&x<312){
@@ -568,8 +578,8 @@ static void menuTap(int x,int y){
 #if DEMO_MODE
     gForgetReq=false;gPhoneBonds=0;
 #endif
-    menuPage=9;menuDirty=true;
-   }else if(x>=8&&x<156){menuPage=9;menuDirty=true;}
+    menuPage=crowmenu::Connections;menuDirty=true;
+   }else if(x>=8&&x<156){menuPage=crowmenu::Connections;menuDirty=true;}
   }
   return;
  }
@@ -578,44 +588,42 @@ static void menuTap(int x,int y){
 #endif
  if(menuPage==2||menuPage==3){editorTap(x,y);return;}
  if(y<32&&x>=260){
-  if(menuPage==5||menuPage==4||menuPage==1||menuPage==17)menuPage=0;
-  else {menuOpen=false;live.invalidate();return;}
-  menuDirty=true;return;
+  if(menuPage==crowmenu::Root){menuOpen=false;live.invalidate();return;}
+  menuPage=crowmenu::parent(menuPage);menuDirty=true;return;
  }
- if(y<36||y>=236)return;
- const int row=(y-36)/40;
- if(menuPage==5){
-  switch(row){
-   case 0:setLinkEnabled(!gLinkEnabled);break;
-   case 1:pairingOpen(PAIR_MENU_MS,"menu");menuOpen=false;live.invalidate();break;
-   case 2:openWifiSetup(5);break;
-   case 3:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
-   case 4:
+ using I=crowmenu::Item;
+ const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE).hit(x,y);
+ switch(item){
+  case I::OpenDisplay:menuPage=crowmenu::Display;break;
+  case I::OpenClock:menuPage=crowmenu::Clock;break;
+  case I::OpenConnections:menuPage=crowmenu::Connections;break;
+  case I::OpenSystem:menuPage=crowmenu::System;break;
+  case I::OpenVehicle:menuPage=crowmenu::Vehicle;break;
+  case I::AlertButtons:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
+  case I::Brightness:menuPage=15;break;
+  case I::InfoPanel:menuPage=13;break;
+  case I::Accent:menuPage=12;break;
+  case I::PiIndicator:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);live.invalidate();break;
+  case I::VehicleMake:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
+  case I::VehicleModel:startEdit(2);break;
+  case I::LogoStyle:menuPage=16;break;
+  case I::ClockFormat:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);live.invalidate();break;
+  case I::TimeZone:zonePage=gStrataZone/ZONE_PAGE_SIZE;menuPage=14;break;
+  case I::SetClock:startEdit(3);break;
+  case I::RadarLink:setLinkEnabled(!gLinkEnabled);break;
+  case I::SelectDetector:
 #if !DEMO_MODE
-    menuPage=6;gScanReq=true;
+   menuPage=6;gScanReq=true;
 #endif
-    break;
-  }
-  menuDirty=true;return;
- }
- if(menuPage==4){if(row==0){brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;menuDirty=true;}else if(row==1)startEdit(2);return;}
- if(menuPage==17){if(row==0)menuPage=13;else if(row==1)menuPage=12;else if(row==2)menuPage=16;menuDirty=true;return;}
- if(menuPage){
-  switch(row){
-   case 0:gStrata12h=!gStrata12h;prefs.putUChar("st12h",gStrata12h);break;
-   case 1:zonePage=gStrataZone/ZONE_PAGE_SIZE;menuPage=14;break;
-   case 2:menuPage=15;break;
-   case 3:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);break;
-   case 4:startEdit(3);break;
-  }
-  menuDirty=true;return;
- }
- switch(row){
- case 0:menuPage=17;break;
- case 1:menuPage=4;break;
- case 2:menuPage=1;break;
- case 3:menuPage=5;break;
- case 4:menuPage=9;break;
+   break;
+  case I::PairPhone:pairingOpen(PAIR_MENU_MS,"menu");menuOpen=false;live.invalidate();break;
+  case I::PairedPhones:menuPage=7;break;
+  case I::WifiSetup:openWifiSetup(crowmenu::Connections);break;
+  case I::SoftwareUpdate:menuPage=10;break;
+  case I::Diagnostics:
+   menuPage=8;diagLast=millis();diagPixels=runtime.pixels;
+   diagUs=runtime.transferUs;diagFlush=runtime.flushes;break;
+  case I::None:return;
  }
  menuDirty=true;
 }
@@ -734,6 +742,12 @@ static void loop(const View& v){
  }
  if(alert&&menuOpen){wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
  static crowtouch::Tap tap;
+ const bool piConnected=pv.link==1;
+ if(menuPiConnected!=piConnected){
+  menuPiConnected=piConnected;
+  if(menuOpen&&menuPage==crowmenu::Display){menuDirty=true;if(tap.tracking)tap.canceled=true;}
+ }
+ if(menuBonds!=(int)gPhoneBonds){menuBonds=(int)gPhoneBonds;if(menuOpen&&menuPage==crowmenu::Connections)menuDirty=true;}
  static Presentation touchPresentation=Presentation::Idle;
  static bool touchMulti=false;
  static char touchPiId[18]="";
