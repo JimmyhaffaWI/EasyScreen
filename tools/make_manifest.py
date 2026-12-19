@@ -28,6 +28,7 @@ for kind, name in (("real", board + "-update.bin"), ("demo", board + "_demo-upda
     if len(builds) != 1:
         sys.exit("%s: expected one build string, found %s" % (name, sorted(builds)))
     out["build_" + kind] = builds.pop()
+    out["board_" + kind] = board
     out["file_" + kind] = name
     out["size_" + kind] = len(data)
     out["md5_" + kind] = hashlib.md5(data).hexdigest()
