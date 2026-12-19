@@ -366,6 +366,50 @@ static void alertTap(const View& v,int x,int y){
  queueDetectorCommand(muted?"BTreqMUTE:0":"BTreqMUTE:1");
  mutePending=muted?0:1;mutePendingMs=millis();muteUser(!muted);
 }
+// Compact multi-alert view, local to CrowPanel; secondary rows are read-only.
+static void multiWarning(StrataLvgl& g,const strata::Data& data,
+ const strata::Warning& w,const r8::AlertSnapshot& alerts,int primary,bool reset){
+ g.beginFrame();
+ if(reset){g.reset();g.rect(0,0,320,240,strata::bg);}
+ strata::header(g,data,strata::palette[gStAccent],true);
+ char key[128];
+ snprintf(key,sizeof key,"%s|%u",w.title,w.color);
+ if(g.changed(4,key))g.textBg(4,34,312,36,w.title,strata::contrast(w.color),1,w.color);
+ snprintf(key,sizeof key,"%c|%d|%d|%u|%s",w.dir,w.strength,w.bar,w.color,w.note);
+ if(g.changed(5,key)){
+  g.rect(0,72,320,62,strata::bg);
+  const char* direction=w.dir=='F'?"FRONT":w.dir=='R'?"REAR":w.dir=='S'?"SIDE":"";
+  g.text(4,72,100,28,direction,w.color,1);
+  g.text(108,72,208,28,w.note,strata::white,0);
+  if(w.bar)for(int i=0;i<8;i++)g.rect(10+i*38,106,32,16,i<w.strength?w.color:strata::grey);
+ }
+ int row=0;
+ for(int i=0;i<(int)alerts.alerts.size()&&row<3;i++){
+  if(i==primary)continue;
+  const auto& a=alerts.alerts[i];
+  const unsigned color=(a.muteVal==3||a.muteVal==4)?strata::grey:strata::white;
+  char label[48],freq[16]="";
+  if(a.hasFreq)snprintf(freq,sizeof freq,"%.3f",a.freqGhz);
+  snprintf(label,sizeof label,"%c  %s  %s",a.dir,r8::prettyBand(a.band).c_str(),freq);
+  snprintf(key,sizeof key,"%s|%d|%u",label,a.strength,color);
+  const int y=134+row*22;
+  if(g.changed(24+row,key)){
+   g.rect(0,y,320,22,strata::bg);
+   g.text(4,y,208,22,label,color,0);
+   for(int j=0;j<8;j++)g.rect(220+j*12,y+6,9,10,j<a.strength?color:strata::grey);
+  }
+  row++;
+ }
+ for(;row<3;row++)if(g.changed(24+row,""))g.rect(0,134+row*22,320,22,strata::bg);
+ snprintf(key,sizeof key,"%u|%s|%u",(unsigned)alerts.alerts.size(),data.pi,data.piColor);
+ if(g.changed(8,key)){
+  char count[32];snprintf(count,sizeof count,"%u ALERTS",(unsigned)alerts.alerts.size());
+  g.rect(0,202,320,38,strata::bg);
+  g.text(4,204,208,32,count,strata::white,0);
+  g.text(216,204,100,32,data.pi,data.piColor,0);
+ }
+ g.endFrame();
+}
 static void loop(const View& v){
  if(!renderer)return;
  runtime.tick(millis());
@@ -428,6 +472,10 @@ static void loop(const View& v){
  const auto data=strataData(v,snapshot,pv);
  // Camera layout has its own dirty keys and resets on mode transitions.
  static bool cameraActive=false;
+ static bool multiActive=false;
+ const int primary=r8::primaryAlert(snapshot.alerts);
+ const bool multi=presentation==Presentation::Detector&&primary>=0&&snapshot.alerts.alerts.size()>1;
+ if(multiActive&&!multi){multiActive=false;live.invalidate();}
  if(presentation==Presentation::Camera){
   auto& g=*renderer;
   g.beginFrame();
@@ -454,12 +502,12 @@ static void loop(const View& v){
   strata::Warning warning;
   warning.color=0xFF3B30;
   warning.mute="";warning.lock="";
-  if(presentation==Presentation::Detector&&!snapshot.alerts.alerts.empty()){ 
-   const auto& a=snapshot.alerts.alerts[0];
+  if(presentation==Presentation::Detector&&primary>=0){
+   const auto& a=snapshot.alerts.alerts[primary];
    const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
    if(laser)snprintf(warning.title,sizeof warning.title,"LASER");
-   else if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",v.band.c_str(),a.freqGhz);
-   else snprintf(warning.title,sizeof warning.title,"%s",v.band.c_str());
+   else if(a.hasFreq)snprintf(warning.title,sizeof warning.title,"%s  %.3f GHz",r8::prettyBand(a.band).c_str(),a.freqGhz);
+   else snprintf(warning.title,sizeof warning.title,"%s",r8::prettyBand(a.band).c_str());
    warning.dir=a.dir;warning.strength=a.strength;
    warning.bar=!laser;
    const bool locked=a.muteVal==3||a.muteVal==4;
@@ -484,7 +532,8 @@ static void loop(const View& v){
    snprintf(warning.title,sizeof warning.title,"ALERT");
    snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
   }
-  live.render(*renderer,data,strata::palette[gStAccent],&warning);
+  if(multi){multiWarning(*renderer,data,warning,snapshot.alerts,primary,!multiActive);multiActive=true;live.invalidate();}
+  else live.render(*renderer,data,strata::palette[gStAccent],&warning);
  }else{
   mutePending=-1;
   live.render(*renderer,data,strata::palette[gStAccent]);
