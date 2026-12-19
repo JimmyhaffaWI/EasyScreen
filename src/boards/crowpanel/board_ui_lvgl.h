@@ -443,7 +443,9 @@ static void loop(const View& v){
   }else if(v.mode!=M_ALERT&&pv.on){
    snprintf(warning.title,sizeof warning.title,"%s",piKindWord(pv.kind));
    warning.color=pv.kind=='C'?0xA855F7:0x448AFF;
-   warning.dir='N';warning.bar=false;
+   warning.dir='N';warning.bar=true;
+   warning.strength=pv.str;
+   snprintf(warning.note,sizeof warning.note,"%s%s",pv.tag,pv.appr?" - APPROACHING":"");
   }else{
    snprintf(warning.title,sizeof warning.title,"ALERT");
    snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");
