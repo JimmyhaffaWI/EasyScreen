@@ -3,6 +3,7 @@
 #include "strata_lvgl.h"
 #include "live_strata.h"
 #include "touch.h"
+#include "net_update.h"
 
 namespace ui {
 static CrowDisplay lcd;
@@ -48,6 +49,67 @@ static void begin(){
 }
 static bool menuOpen=false, menuDirty=true;
 static int menuPage=0;
+// Enable only after a matching release manifest and OTA layout are validated.
+#ifndef CROWPANEL_LVGL_OTA_READY
+#define CROWPANEL_LVGL_OTA_READY 0
+#endif
+#if CROWPANEL_LVGL_OTA_READY
+static void updateStatus(const char* msg){
+ Serial.printf("[lvgl update] %s\n",msg);
+ prefs.putString("updstep",msg);
+ renderer->beginFrame();
+ renderer->rect(0,0,320,240,strata::bg);
+ renderer->text(0,12,320,40,"SOFTWARE UPDATE",strata::white,1);
+ renderer->text(8,72,304,64,msg,strata::white,0);
+ renderer->text(8,196,304,32,"BOOT button = cancel",strata::grey,0);
+ renderer->endFrame();
+ runtime.tick(millis());runtime.service();
+}
+static void updateProgress(int pct){
+ renderer->beginFrame();
+ renderer->rect(8,150,304,20,strata::grey);
+ if(pct>0)renderer->rect(8,150,304*pct/100,20,strata::palette[gStAccent]);
+ renderer->endFrame();runtime.tick(millis());runtime.service();
+}
+static void updateTask(void*){
+ const String ssid=prefs.getString("ssid",""),pass=prefs.getString("pass","");
+ String err;net::Manifest m;bool ok=false;
+ if(!ssid.length())err="Wi-Fi not configured";
+ else if(!net::maxApp())err="No spare OTA slot";
+ else {
+  gLinkEnabled=false;
+#if !DEMO_MODE
+  relayStop();
+#endif
+  if(dg::wifiOn)dg::wifiStop();
+  updateStatus("Pausing Bluetooth...");
+#if !DEMO_MODE
+  const uint32_t start=millis();
+  while(!gBleStopped&&millis()-start<9000)delay(50);
+  if(!gBleStopped)err="Bluetooth did not stop";
+  else NimBLEDevice::deinit(false);
+#endif
+  if(!err.length()){
+   if(!net::join(ssid.c_str(),pass.c_str(),updateStatus))err="Wi-Fi connection failed";
+   else if(!net::syncClock(updateStatus))err="Clock sync failed";
+   else if(net::fetchManifest(m,DEMO_MODE,updateStatus,err)){
+    if(m.build==FW_BUILD)updateStatus("Already up to date");
+    else ok=net::install(m,updateStatus,updateProgress,err);
+   }
+  }
+ }
+ WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
+ updateStatus(ok?"Installed. Restarting...":err.length()?err.c_str():"Already up to date");
+ delay(2500);ESP.restart();
+ vTaskDelete(nullptr);
+}
+static void startUpdate(){
+ if(xTaskCreatePinnedToCore(updateTask,"lvgl-ota",24576,nullptr,2,nullptr,1)!=pdPASS){
+  prefs.putString("updstep","No memory for update task");menuDirty=true;return;
+ }
+ for(;;)delay(50);
+}
+#endif
 static void drawUpdateInfo(){
  auto& g=*renderer;const unsigned a=strata::palette[gStAccent];
  const String ssid=prefs.getString("ssid","");
@@ -59,8 +121,13 @@ static void drawUpdateInfo(){
  g.rowText(8,38,304,28,version,strata::white,0);
  g.rowText(8,70,304,28,ssid.length()?ssid.c_str():"Wi-Fi not configured",strata::white,0);
  g.rowText(8,102,304,28,last.length()?last.c_str():"No previous update recorded",strata::grey,0);
+#if CROWPANEL_LVGL_OTA_READY
+ g.text(8,138,304,32,"Bluetooth pauses during update",a,0);
+ g.textBg(8,176,304,42,"INSTALL UPDATE",strata::contrast(a),0,a);
+#else
  g.text(8,138,304,32,"Experimental firmware: USB updates only",a,0);
  g.text(8,176,304,42,"OTA disabled until matching release is validated",strata::white,0);
+#endif
  g.endFrame();
 }
 static uint32_t diagLast=0,diagPixels=0,diagUs=0,diagFlush=0;
@@ -217,7 +284,13 @@ static void drawMenu(){
  g.endFrame();
 }
 static void menuTap(int x,int y){
- if(menuPage==10){if(y<32&&x>=260){menuPage=9;menuDirty=true;}return;}
+ if(menuPage==10){
+  if(y<32&&x>=260){menuPage=9;menuDirty=true;}
+#if CROWPANEL_LVGL_OTA_READY
+  else if(y>=176&&y<218&&x>=8&&x<312)startUpdate();
+#endif
+  return;
+ }
  if(menuPage==8){if(y<32&&x>=260){menuPage=9;menuDirty=true;}return;}
  if(menuPage==9){if(y<32&&x>=260){menuPage=4;menuDirty=true;}else if(y>=36&&y<76){menuPage=8;diagLast=millis();diagPixels=runtime.pixels;diagUs=runtime.transferUs;diagFlush=runtime.flushes;menuDirty=true;}else if(y>=76&&y<116){menuPage=7;menuDirty=true;}else if(y>=116&&y<156){menuPage=10;menuDirty=true;}return;}
  if(menuPage==7){
