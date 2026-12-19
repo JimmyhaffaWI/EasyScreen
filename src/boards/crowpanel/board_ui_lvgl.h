@@ -2,6 +2,7 @@
 #include "lvgl_runtime.h"
 #include "strata_lvgl.h"
 #include "live_strata.h"
+#include "touch.h"
 
 namespace ui {
 static CrowDisplay lcd;
@@ -39,6 +40,7 @@ static void begin(){
  if(canvas){
   static StrataLvgl instance(canvas);
   renderer=&instance;
+  xt::begin();
  }else{
   lcd.setCursor(12,12);lcd.print("LVGL allocation failed");
  }
@@ -48,9 +50,25 @@ static void loop(const View& v){
  if(!renderer)return;
  runtime.tick(millis());
  const auto pv=piView();
+ const bool alert=v.mode==M_ALERT||v.mode==M_CAM||pv.on;
+ static crowtouch::Tap tap;
+ static uint32_t lastTouch=0;
+ if(millis()-lastTouch>=10){
+  lastTouch=millis();
+  int x=0,y=0;
+  const bool sample=xt::read(x,y);
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,alert?1:0,1)&&!alert){
+   // Same home information-panel hit region as the existing Strata UI.
+   if(tap.y>=32*320/240 && tap.y<206*320/240){
+    gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;
+    prefs.putUChar("stpanel",gStrataPanel);
+    Serial.printf("[lvgl touch] panel=%d x=%d y=%d\n",gStrataPanel,tap.x,tap.y);
+   }
+  }
+ }
  const auto data=strataData(v,snap(),pv);
  // Do not present an idle screen during an unsupported alert.
- if(v.mode==M_ALERT||v.mode==M_CAM||pv.on){
+ if(alert){
   strata::Warning warning;
   snprintf(warning.title,sizeof warning.title,"ALERT - EXPERIMENTAL");
   snprintf(warning.note,sizeof warning.note,"Full alert UI not enabled");
