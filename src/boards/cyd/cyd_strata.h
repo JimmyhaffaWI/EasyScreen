@@ -38,8 +38,8 @@ struct StrataTft {
 };
 static void strataIdle(const View& v,const Snap& s){
   auto d=strataData(v,s,gPv);
-  StrataTft g;strata::draw(g,d,accentRGB(s.det)
-#if !CROWPANEL_STRATA
+  StrataTft g;strata::draw(g,d,accentRGB(s.det),true
+#if CROWPANEL_STRATA
     ,true
 #endif
   );
@@ -70,9 +70,7 @@ static void strataWarning(const View& v,const Snap& s){
   if(gPv.link==1)piManualStatus(d.pi,sizeof d.pi,d.piColor);
   if(d.hint[0]&&!w.note[0])snprintf(w.note,sizeof w.note,"%s",d.hint);
   StrataTft g;strata::warning(g,d,w,acc
-#if !CROWPANEL_STRATA
     ,true
-#endif
   );
   char k[16];snprintf(k,sizeof k,"%d%d%d",gAlertBtns,!!lockCmd[0],gPv.link==1);
   if(chg(9,k)||!nHits){hitClear();if(gAlertBtns){hitAdd(0,32,320,170,A_MUTEANY);hitAdd(0,203,lockCmd[0]?160:320,37,A_MUTE);if(lockCmd[0])hitAdd(160,203,160,37,A_LOCK);}

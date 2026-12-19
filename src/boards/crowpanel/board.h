@@ -8,7 +8,9 @@
 // v1 bring-up: the shared CYD screens (cyd_ui.h) are drawn at 320x240 in the top-left of the 480x320 panel, to prove the
 // display, touch and BLE come up. A full 480x320 layout pass is the next step (needs the hardware in hand). UNTESTED.
 #pragma once
-#if defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
+#if defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL
+#define BOARD_NAME "crowpanel_strata_lvgl"
+#elif defined(CROWPANEL_STRATA) && CROWPANEL_STRATA
 #define BOARD_NAME "crowpanel_strata"
 #elif defined(CYD_HORIZON) && CYD_HORIZON
 #define BOARD_NAME "crowpanel_horizon"          // the Horizon look: its own Wi-Fi update folder (crowpanel_horizon/dist/)
@@ -28,7 +30,7 @@
 #define BOARD_PSRAM 1                           // 8 MB octal PSRAM: the full-frame compose buffer fits (unlike the CYD)
 #define BOARD_RANDOM_ADDR_SAFE 1                // ESP32-S3: a RANDOM own BLE address does not force rotating private addresses here
 #define BOARD_BOOT_PIN 0                        // BOOT button (active low)
-#define BOARD_USB_CDC 1                         // native USB serial on the S3 (needs the larger TX buffer, no TX timeout)
+#define BOARD_USB_CDC 0                         // native USB serial on the S3 (needs the larger TX buffer, no TX timeout)
 #define BOARD_BRIGHT_SLIDER 0                   // six brightness steps (BR_PCT), like the CYD
 #define BOARD_TOUCH_CAL 0                       // capacitive GT911: no calibration needed
 #define BOARD_WEB_UPDATE 1                      // Wi-Fi log page also serves /update (upload the -update.bin)

@@ -13,6 +13,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <Preferences.h>
+#include "touch_logic.h"
 
 #ifndef TFT_ROT
 #define TFT_ROT 1
@@ -21,7 +22,9 @@
 namespace xt {
 
 static const int kSda = 15, kScl = 16, kInt = 47, kRst = 48;
-static const uint8_t kAddr = 0x14;
+static uint8_t kAddr = 0x14;
+static int rawW = 320, rawH = 480;
+static bool contact = false, invalidFrame = false;
 static const int kNativeW = 320, kNativeH = 480;   // GT911 reports in the panel's native portrait frame
 
 // Kept only so the shared UI's calibration code compiles; capacitive touch does not use any of it.
@@ -37,9 +40,11 @@ inline uint8_t reg8(uint16_t reg) {
   Wire.beginTransmission(kAddr); Wire.write((uint8_t)(reg >> 8)); Wire.write((uint8_t)reg); Wire.endTransmission(false);
   Wire.requestFrom((int)kAddr, 1); return Wire.available() ? Wire.read() : 0;
 }
-inline void readRegs(uint16_t reg, uint8_t* buf, int n) {
-  Wire.beginTransmission(kAddr); Wire.write((uint8_t)(reg >> 8)); Wire.write((uint8_t)reg); Wire.endTransmission(false);
-  Wire.requestFrom((int)kAddr, n); for (int i = 0; i < n && Wire.available(); i++) buf[i] = Wire.read();
+inline bool readRegs(uint16_t reg, uint8_t* buf, int n) {
+  Wire.beginTransmission(kAddr); Wire.write((uint8_t)(reg >> 8)); Wire.write((uint8_t)reg); if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)kAddr, n) != n) return false;
+  for (int i = 0; i < n; i++) buf[i] = Wire.read();
+  return true;
 }
 inline void writeReg(uint16_t reg, uint8_t v) {
   Wire.beginTransmission(kAddr); Wire.write((uint8_t)(reg >> 8)); Wire.write((uint8_t)reg); Wire.write(v); Wire.endTransmission();
@@ -59,19 +64,29 @@ inline void reset() {
 inline void begin() {
   Wire.begin(kSda, kScl, 400000);
   reset();
+  uint8_t cfg[4] = {};
+  if (!readRegs(0x8048, cfg, 4)) { kAddr = 0x5d; }
+  if (readRegs(0x8048, cfg, 4)) {
+    int w = cfg[0] | (cfg[1] << 8), h = cfg[2] | (cfg[3] << 8);
+    if (w >= 200 && w <= 4096 && h >= 200 && h <= 4096) { rawW = w; rawH = h; }
+  }
+  Serial.printf("[touch] GT911 addr=%02x resolution=%dx%d\n", kAddr, rawW, rawH);
 }
 
-// GT911 status register 0x814E: bit 7 = a touch frame is ready, low nibble = number of points. Each point at 0x8150+ is
+// GT911 status register 0x814E: bit 7 = a touch frame is ready, low nibble = number of points. Each point at 0x814F+ is
 // 8 bytes: track id, x_lo, x_hi, y_lo, y_hi, size_lo, size_hi, reserved. The status byte must be cleared after reading.
 inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
-  uint8_t st = reg8(0x814E);
+  invalidFrame = false;
+  uint8_t st = 0;
+  if (!readRegs(0x814E, &st, 1)) { invalidFrame = true; return false; }
   if (!(st & 0x80)) return false;            // no new frame
   int n = st & 0x0F;
-  if (n < 1) { writeReg(0x814E, 0); return false; }
-  uint8_t p[8]; readRegs(0x8150, p, 8);
+  if (n < 1) { writeReg(0x814E, 0); contact = false; return false; }
+  uint8_t p[8] = {}; const bool valid = readRegs(crowtouch::pointRegister, p, 8);
   writeReg(0x814E, 0);                       // clear the ready flag so the next frame is fresh
-  int tx = p[1] | (p[2] << 8);               // native portrait coords
-  int ty = p[3] | (p[4] << 8);
+  contact = true;
+  int tx=0, ty=0;
+  if (!valid || !crowtouch::decode(p,n,rawW,rawH,tx,ty)) { invalidFrame=true; return false; }
   if (rawx) *rawx = tx;
   if (rawy) *rawy = ty;
   // portrait (tx 0..319, ty 0..479) -> landscape screen (x 0..479, y 0..319) for TFT_ROT 1
@@ -79,7 +94,7 @@ inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
 #ifdef TOUCH_SWAP_XY
   lx = tx; ly = ty;
 #else
-  lx = ty; ly = (kNativeW - 1) - tx;
+  crowtouch::map(tx,ty,rawW,rawH,BOARD_PANEL_W,BOARD_PANEL_H,lx,ly);
 #endif
 #ifdef TOUCH_FLIP_X
   lx = (BOARD_PANEL_W - 1) - lx;
@@ -92,9 +107,18 @@ inline bool read(int& sx, int& sy, int* rawx = nullptr, int* rawy = nullptr) {
   ly = (BOARD_PANEL_H - 1) - ly;
 #endif
   // The UI canvas is the top-left BOARD_SCREEN_W x BOARD_SCREEN_H of the panel for now; clamp into it.
-  sx = (int)constrain((long)lx, 0L, (long)BOARD_SCREEN_W - 1);
-  sy = (int)constrain((long)ly, 0L, (long)BOARD_SCREEN_H - 1);
+  if (lx < 0 || ly < 0 || lx >= BOARD_SCREEN_W || ly >= BOARD_SCREEN_H) {
+    invalidFrame = true;
+    Serial.printf("[touch] rejected raw=%d,%d mapped=%d,%d\n", tx, ty, lx, ly);
+    return false;
+  }
+  sx = lx; sy = ly;
+  static uint32_t lastLog = 0;
+  if (millis() - lastLog >= 200) { lastLog = millis(); Serial.printf("[touch] raw=%d,%d mapped=%d,%d\n", tx, ty, sx, sy); }
   return true;
 }
+
+inline bool pressed() { return contact; }
+inline bool invalid() { return invalidFrame; }
 
 }  // namespace xt

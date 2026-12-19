@@ -100,6 +100,15 @@ static bool fetchManifest(Manifest& m, bool demo, Say say, String& err) {
   String j = http.getString(); http.end();
   manifest::Entry e; std::string why;
   if (!manifest::parse(j.c_str(), demo, maxApp(), e, why)) { err = why.c_str(); return false; }
+#if defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL
+  // Experimental backend must never consume a legacy or cross-board image.
+  const std::string suffix = demo ? "_demo" : "_real";
+  const std::string expected = std::string(BOARD_NAME) + (demo ? "_demo-update.bin" : "-update.bin");
+  if (manifest::jget(j.c_str(), "board" + suffix) != BOARD_NAME ||
+      e.file != expected || !manifest::isHex(e.sha256, 64)) {
+    err = "incompatible LVGL update manifest"; return false;
+  }
+#endif
   m.build = e.build.c_str(); m.file = e.file.c_str(); m.md5 = e.md5.c_str(); m.sha256 = e.sha256.c_str(); m.size = e.size;
   return true;
 }
