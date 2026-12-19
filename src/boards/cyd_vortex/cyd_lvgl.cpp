@@ -3,6 +3,7 @@
 #include "cyd_lvgl.h"
 #include <TFT_eSPI.h>
 #include "touch.h"
+#include "../cyd/cyd_panel_colors.h"
 
 #ifndef BL_PIN
 #define BL_PIN 21                    // CYD backlight
@@ -14,6 +15,7 @@
 namespace cy {
 
 static TFT_eSPI tft;
+static cydpanel::Colors panelColors;
 static lv_disp_draw_buf_t drawBuf;
 static lv_disp_drv_t dispDrv;
 static lv_indev_drv_t indevDrv;
@@ -89,12 +91,13 @@ static void touchCb(lv_indev_drv_t*, lv_indev_data_t* data) {
   data->point.y = ly;
 }
 
-bool begin(int rotation) {
+bool begin(int rotation, bool invert, bool rgb) {
   pinMode(BL_PIN, OUTPUT);
   digitalWrite(BL_PIN, HIGH);
   tft.init();
   curRot = rotation;
-  tft.setRotation(curRot);
+  panelColors.invert=invert; panelColors.rgb=rgb;
+  panelColors.apply(tft,curRot);
   tft.fillScreen(TFT_BLACK);
   ledcSetup(BL_CH, 5000, 8);                    // PWM the backlight pin for brightness control
   ledcAttachPin(BL_PIN, BL_CH);
@@ -122,8 +125,13 @@ bool begin(int rotation) {
 void setRotation(int rot) {
   if (rot == curRot) return;
   curRot = rot;
-  tft.setRotation(rot);
+  panelColors.rotate(tft,rot);
   if (disp) lv_obj_invalidate(lv_scr_act());
+}
+void setPanelColors(bool invert, bool rgb) {
+  panelColors.invert=invert; panelColors.rgb=rgb;
+  panelColors.apply(tft,curRot);
+  if(disp) lv_obj_invalidate(lv_scr_act());
 }
 int rotation() { return curRot; }
 void setBrightness(uint8_t level) { ledcWrite(BL_CH, level); }

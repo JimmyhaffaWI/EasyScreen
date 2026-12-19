@@ -68,6 +68,8 @@ jobs:
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror test/strata_test.cpp -o /tmp/strata-test
           /tmp/strata-test
+      - name: CYD panel color profile tests
+        run: g++ -std=c++11 -Wall -Wextra -Werror test/cyd_panel_colors_test.cpp -o /tmp/cyd-panel-colors && /tmp/cyd-panel-colors
       - name: Python tools compile
         run: python3 -m py_compile tools/*.py
       - name: Spotter matcher test
@@ -125,7 +127,7 @@ jobs:
         if: matrix.env != 'cyd_test'
         run: ls -l .pio/build/${{ matrix.env }}/${{ matrix.env }}-full-0x0.bin .pio/build/${{ matrix.env }}/${{ matrix.env }}-update.bin
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        if: (github.ref == 'refs/heads/merge-test' || github.ref == 'refs/heads/test-branch') && matrix.env != 'cyd_test'
+        if: (github.ref == 'refs/heads/merge-test' || github.ref == 'refs/heads/test-branch' || (github.ref == 'refs/heads/cyd-display-compat' && startsWith(matrix.env, 'cyd'))) && matrix.env != 'cyd_test'
         with:
           name: candidate-${{ matrix.env }}
           path: |

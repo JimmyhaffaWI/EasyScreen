@@ -30,7 +30,24 @@
 #include "../nexus_layout.h"
 #endif
 
+#if defined(ILI9341_2_DRIVER)
+#include "cyd_panel_colors.h"
+#define CYD_PANEL_COMPAT 1
+#else
+#define CYD_PANEL_COMPAT 0
+#endif
+
 namespace ui {
+#if CYD_PANEL_COMPAT
+static cydpanel::Colors panelColors;
+#endif
+static void panelRotation(int rot) {
+#if CYD_PANEL_COMPAT
+  panelColors.rotate(tftHW, rot);
+#else
+  tft.setRotation(rot);
+#endif
+}
 #if CYD_STRATA
 static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
 static int gStAccent=0,gStPiMode=0;
@@ -123,7 +140,7 @@ static void buildPickList() {
 static char wifiSsid[40] = "", wifiPass[72] = "";   // home Wi-Fi for software updates (prefs "ssid"/"pass", same keys as the Wi-Fi log page)
 static char updMsg[110] = "";
 
-enum Page : uint8_t { PG_MAIN, PG_MENU, PG_LAYOUT, PG_INFO, PG_BRAND, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_STVEH, PG_STCLOCK };
+enum Page : uint8_t { PG_MAIN, PG_MENU, PG_LAYOUT, PG_INFO, PG_BRAND, PG_COLORS, PG_DIAG, PG_FORGET, PG_FINDDET, PG_UPDATE, PG_WIFI, PG_KEYS, PG_STVEH, PG_STCLOCK, PG_PANEL };
 static Page page = PG_MAIN;
 static Page drawn = (Page)255;
 static bool needRepaint = true;
@@ -1141,7 +1158,7 @@ static void savePrefs() {
   prefs.putUChar("colsrc", (uint8_t)gColSrc); prefs.putUChar("frame", (uint8_t)gFrameCol);
   prefs.putBool("ibmatch", gInfoMatch); prefs.putBool("btns", gAlertBtns);
 }
-enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_EXIT, I_N };
+enum Item : uint8_t { I_BRIGHT, I_LAYOUT, I_COLORS, I_INFO, I_LINK, I_BTNS, I_PAIR, I_FORGET, I_DIAG, I_DET, I_UPDATE, I_CALIB, I_EXIT, I_PANEL, I_N };
 static void openPage(Page p) { page = p; }
 static void calibrateAndRepaint();
 static void goBack() {
@@ -1157,7 +1174,7 @@ static void kbStart(int target,const char* ssid);
 #endif
 static void menuItemTap(int i) {
 #if CYD_STRATA
-  if(i==20){stMenuPage=(stMenuPage+1)%3;resetKeys();return;}
+  if(i==20){stMenuPage=(stMenuPage+1)%(CYD_PANEL_COMPAT?4:3);resetKeys();return;}
   if(i==21){openPage(PG_STVEH);return;}
   if(i==22){kbStart(2,"");return;}
   if(i==23){openPage(PG_STCLOCK);return;}
@@ -1178,11 +1195,15 @@ static void menuItemTap(int i) {
     case I_UPDATE: updMsg[0] = 0; openPage(PG_UPDATE); break;
     case I_CALIB: calibrateAndRepaint(); break;
     case I_EXIT: page = PG_MAIN; break;
+#if CYD_PANEL_COMPAT
+    case I_PANEL: openPage(PG_PANEL); break;
+#endif
   }
 }
 // Where menu item i sits in the grid, or -1 if this build hides it. Scope: Info Box is gone (speed and compass are on the
 // Scope Settings page), the tiles after it move up one place.
 static int menuSlot(int i) {
+  if (!CYD_PANEL_COMPAT && i == I_PANEL) return -1;
   if ((CYD_SCOPE || CYD_HORIZON) && i == I_INFO) return -1;              // no Info Box on these looks
   return ((CYD_SCOPE || CYD_HORIZON) && i > I_INFO) ? i - 1 : i;
 }
@@ -1207,31 +1228,34 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   if (v.connected && v.hasVolt) snprintf(val[I_DIAG], 28, "%.1fV", v.volt); else strcpy(val[I_DIAG], "log, counters");
   snprintf(val[I_DET], 28, "%s", v.connected && gModelTxt[0] ? gModelTxt : "Find new");
   if (wifiSsid[0]) snprintf(val[I_UPDATE], 28, "%s", wifiSsid); else strcpy(val[I_UPDATE], "set up Wi-Fi");
-  strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], "");
+  strcpy(val[I_CALIB], ""); strcpy(val[I_EXIT], ""); strcpy(val[I_PANEL], "LCD colors");
 #if CYD_STRATA
   {
     StrataTft g;
     if(chg(14,gPv.link?"strata menu pi":"strata menu")){tft.fillScreen(K_BLACK);hitClear();
-      for(int r=0;r<6;r++)hitAdd(0,strata::style::menuY(r),strata::style::menuWidth,strata::style::menuHeight,A_ITEM,
+      for(int r=0;r<(stMenuPage==3?3:6);r++)hitAdd(0,strata::style::menuY(r),strata::style::menuWidth,strata::style::menuHeight,A_ITEM,
         stMenuPage==0?(r==0?I_INFO:r==1?21:r==2?22:r==3?I_COLORS:r==4?I_BRIGHT:20):
         stMenuPage==1?(r==0?I_LINK:r==1?I_PAIR:r==2?I_FORGET:r==3?I_DET:r==4?I_DIAG:20):
-        (r==0?I_LAYOUT:r==1?I_BTNS:r==2?23:r==3?I_UPDATE:r==4?(BOARD_TOUCH_CAL?I_CALIB:24):gPv.link?25:24));
+        stMenuPage==2?(r==0?I_LAYOUT:r==1?I_BTNS:r==2?23:r==3?I_UPDATE:r==4?(BOARD_TOUCH_CAL?I_CALIB:24):CYD_PANEL_COMPAT?20:gPv.link?25:24):
+        (r==0?I_PANEL:r==1&&gPv.link?25:24));
       hitAdd(272,0,48,32,A_EXIT);
     }
     strata::Data st;st.radar=v.connected;st.fresh=v.connected&&v.mode!=M_NODATA;st.phone=gPhone>0||::gShot;st.bt=v.linkOn;
     strata::header(g,st,accentRGB(d));
-    const char* labels[3][6]={{"Home panel","Vehicle brand","Model name","Accent color","Brightness","Connections / More"},
+    const char* labels[4][6]={{"Home panel","Vehicle brand","Model name","Accent color","Brightness","Connections / More"},
       {"Radar Link","Pair phone","Forget phones","Detector","Diagnostics","More settings"},
-      {"Screen layout","Alert buttons","Clock settings","Software update",BOARD_TOUCH_CAL?"Calibrate touch":"Back",gPv.link?"Pi display":"Back"}};
-    const char* values[3][6]={{val[I_INFO],strata::brands[gStrataBrand],gStrataModel,strata::colorNames[gStAccent],val[I_BRIGHT],""},
+      {"Screen layout","Alert buttons","Clock settings","Software update",BOARD_TOUCH_CAL?"Calibrate touch":"Back",CYD_PANEL_COMPAT?"Display / More":gPv.link?"Pi display":"Back"},
+      {"Display setup",gPv.link?"Pi display":"Back","Back","","",""}};
+    const char* values[4][6]={{val[I_INFO],strata::brands[gStrataBrand],gStrataModel,strata::colorNames[gStAccent],val[I_BRIGHT],""},
       {val[I_LINK],val[I_PAIR],val[I_FORGET],val[I_DET],val[I_DIAG],""},
-      {val[I_LAYOUT],val[I_BTNS],"",val[I_UPDATE],"",gPv.link?strata::piModes[gStPiMode]:""}};
-    for(int r=0;r<6;r++){char k[64];snprintf(k,sizeof k,"%s|%s|%d",labels[stMenuPage][r],values[stMenuPage][r],gStAccent);if(chg(15+r,k))strata::menuRow(g,r,labels[stMenuPage][r],values[stMenuPage][r],accentRGB(d));}
+      {val[I_LAYOUT],val[I_BTNS],"",val[I_UPDATE],"",!CYD_PANEL_COMPAT&&gPv.link?strata::piModes[gStPiMode]:""},
+      {"LCD colors",gPv.link?strata::piModes[gStPiMode]:"","","","",""}};
+    for(int r=0;r<(stMenuPage==3?3:6);r++){char k[64];snprintf(k,sizeof k,"%s|%s|%d",labels[stMenuPage][r],values[stMenuPage][r],gStAccent);if(chg(15+r,k))strata::menuRow(g,r,labels[stMenuPage][r],values[stMenuPage][r],accentRGB(d));}
     return;
   }
 #endif
   static const char* const T[I_N] = {"Brightness", "Screen Layout", CYD_SCOPE ? "Scope Settings" : CYD_HORIZON ? "Horizon Settings" : "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
-                                      "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT"};
+                                      "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT", "Display Setup"};
   // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
   // whole menu every time made the screen flicker.
   const bool frame = chg(14, "menu");
@@ -1263,6 +1287,36 @@ static void optionScreen(const char* title, const char* const* names, int n, int
   const int by = 36 + ((n + 1) / 2) * 52;
   drawTile(4, by > 188 ? 188 : by, 154, 44, "BACK", "", acc); hitAdd(4, by > 188 ? 188 : by, 154, 44, A_BACK);
 }
+
+#if CYD_PANEL_COMPAT
+static void panelScreen(const r8::DetSettings& d) {
+  if (!chg(0, "panel colors")) return;
+  const uint16_t acc = u565(accentRGB(d));
+  tft.fillScreen(K_BLACK); pageTitle("DISPLAY COMPATIBILITY", acc); hitClear();
+  drawTile(4,36,154,44,"Inversion",panelColors.invert?"ON":"OFF",acc);
+  hitAdd(4,36,154,44,A_OPT,0);
+  drawTile(162,36,154,44,"Color order",panelColors.rgb?"RGB":"BGR",acc);
+  hitAdd(162,36,154,44,A_OPT,1);
+  const uint16_t swatches[] = {0xF800,0x07E0,0x001F,0xFFFF,0x0000};
+  const char* names[] = {"RED","GREEN","BLUE","WHITE","BLACK"};
+  for (int i=0;i<5;i++) {
+    int x=5+i*62;
+    tft.fillRect(x,96,60,44,swatches[i]); tft.drawRect(x,96,60,44,K_WHITE);
+    drawT(names[i],x+30,151,MC_DATUM,K_WHITE,F2);
+  }
+  drawTile(4,184,154,44,"Restore defaults","",acc); hitAdd(4,184,154,44,A_OPT,2);
+  drawTile(162,184,154,44,"BACK","",acc); hitAdd(162,184,154,44,A_BACK);
+}
+static void panelPick(int i) {
+  if (i==0) panelColors.invert=!panelColors.invert;
+  else if(i==1) panelColors.rgb=!panelColors.rgb;
+  else if(i==2) panelColors.defaults();
+  else return;
+  panelColors.save(prefs);
+  panelColors.apply(tftHW, menuRotation());
+  needRepaint=true; resetKeys();
+}
+#endif
 
 static void layoutScreen(const r8::DetSettings& d) {
   static const char* const nm[LY_N] = {"Normal", "Flip", "HUD (mirror)", "HUD flip"};
@@ -1748,7 +1802,7 @@ static void upSay(const char* m) {                                    // status 
 }
 static void upProgress(int pct) { if (dg::updDraw) dg::updDraw(pct); }
 static void runUpdateBody() {                                         // always ends with a restart
-  tft.setRotation(TFT_ROT); tft.fillScreen(K_BLACK);
+  panelRotation(TFT_ROT); tft.fillScreen(K_BLACK);
   const bool clockOnly =
 #if CYD_STRATA
     gStrataClockSync;
@@ -1789,7 +1843,7 @@ static void runUpdateBody() {                                         // always 
     if (m.build == FW_BUILD) { upSay("Already up to date"); }
     else {
       newer = true; char t[100]; snprintf(t, sizeof t, "Installing %s", m.build.c_str()); upSay(t);
-      tft.setRotation(TFT_ROT);
+      panelRotation(TFT_ROT);
       if (dg::updDraw) dg::updDraw(0);
       ok = net::install(m, upSay, upProgress, err);
     }
@@ -1984,7 +2038,7 @@ static bool captureRaw(int& outRx, int& outRy) {
 static void calibrate() {
   uint32_t t = millis();
   while (digitalRead(BOARD_BOOT_PIN) == LOW && millis() - t < 3000) delay(10);
-  tft.setRotation(TFT_ROT);
+  panelRotation(TFT_ROT);
   const int px[4] = {xt::kTx0, xt::kTx1, xt::kTx1, xt::kTx0}, py[4] = {xt::kTy0, xt::kTy0, xt::kTy1, xt::kTy1};
   int rx[4], ry[4];
   for (int i = 0; i < 4; i++) {
@@ -2038,6 +2092,9 @@ static void act(const Hit& h) {
     case A_ITEM: menuItemTap(h.arg); break;
     case A_OPT:
       if (page == PG_LAYOUT) layoutPick(h.arg);
+#if CYD_PANEL_COMPAT
+      else if (page == PG_PANEL) panelPick(h.arg);
+#endif
       else if (page == PG_INFO) infoPick(h.arg);
       else if (page == PG_COLORS) colorsPick(h.arg);
 #if CYD_STRATA
@@ -2149,16 +2206,19 @@ static void begin() {
   dg::updDraw = [](int pct) {                                          // progress screen while a Wi-Fi update is written
     if (pct < 0) { needRepaint = true; resetKeys(); return; }
     static int shown = -2;
-    if (pct == 0 || shown == -2) { tft.setRotation(TFT_ROT); tft.fillScreen(K_BLACK); drawT("UPDATING", 160, 80, MC_DATUM, K_AMBER, FB18);
+    if (pct == 0 || shown == -2) { panelRotation(TFT_ROT); tft.fillScreen(K_BLACK); drawT("UPDATING", 160, 80, MC_DATUM, K_AMBER, FB18);
                                    drawT("Do not unplug the display", 160, 120, MC_DATUM, K_WHITE, F2); shown = 0; }
     if (pct >= 101) { tft.fillRect(0, 140, 320, 60, K_BLACK); drawT("Done: restarting", 160, 160, MC_DATUM, RGB(60, 230, 90), FB12); return; }
     tft.drawRoundRect(30, 150, 260, 22, 6, K_WHITE); tft.fillRoundRect(32, 152, 256 * pct / 100, 18, 4, K_AMBER);
   };
   tft.init();
   applyGamma();
+#if CYD_PANEL_COMPAT
+  panelColors.load(prefs); panelColors.apply(tftHW, layoutRotation());
+#endif
   ledcSetup(BL_CH, 5000, 8);
   ledcAttachPin(BL_PIN, BL_CH);
-  tft.setRotation(layoutRotation()); drawnRot = layoutRotation();
+  panelRotation(layoutRotation()); drawnRot = layoutRotation();
   tft.fillScreen(C_BG);
   applyBrightness();
 }
@@ -2205,6 +2265,9 @@ template <class F> static bool composeStrips(F draw) {
 #endif
 }
 static bool command(const char* c) {
+#if CYD_PANEL_COMPAT
+  if (!strcmp(c, "paneldefault")) { panelColors.defaults(); panelColors.save(prefs); panelColors.apply(tftHW, rotFor(page)); needRepaint=true; resetKeys(); Serial.println("@OK"); return true; }
+#endif
   int x = 0;
   if (sscanf(c, "set colsrc %d", &x) == 1 && (x == 0 || x == 1)) { gColSrc = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
   if (sscanf(c, "set frame %d", &x) == 1 && x >= 0 && x < 8) { gFrameCol = x; savePrefs(); needRepaint = true; Serial.println("@OK"); cfgReply(); return true; }
@@ -2239,7 +2302,7 @@ static void loop(const View& v) {
   bool newScreen = false;                                  // a whole new screen: composed off-screen in strips (see composeStrips)
   if (page != drawn || wantRot != drawnRot || needRepaint || needFull) {
     Serial.printf("[ui] full repaint: page %d (drawn %d) rot %d (drawn %d) needRepaint %d needFull %d\n", (int)page, (int)drawn, wantRot, drawnRot, (int)needRepaint, (int)needFull);
-    tft.setRotation(wantRot); drawnRot = wantRot;
+    panelRotation(wantRot); drawnRot = wantRot;
     newScreen = true;
     drawn = page; needRepaint = false; needFull = false;
   }
@@ -2304,6 +2367,9 @@ static void loop(const View& v) {
     } else {
       switch (page) {
         case PG_MENU: menuScreen(v, s.det); break;
+#if CYD_PANEL_COMPAT
+        case PG_PANEL: panelScreen(s.det); break;
+#endif
         case PG_LAYOUT: layoutScreen(s.det); break;
         case PG_INFO: infoScreen(s.det); break;
 #if CYD_STRATA
