@@ -1,18 +1,5 @@
 name: CrowPanel diagnostics
 on:
-  push:
-    branches: [crowpanel-diagnostics]
-    paths:
-      - 'src/diagnostics/**'
-      - 'src/boards/crowpanel/**'
-      - 'src/boards/cyd/**'
-      - 'src/core/**'
-      - 'tests/crowpanel_touch_host.cpp'
-      - 'tests/crowpanel_render_host.cpp'
-      - 'tests/crowpanel_dirty_host.cpp'
-      - 'src/boards/strata*.h'
-      - 'platformio.ini'
-      - '.github/workflows/crowpanel-diagnostics.yml'
   workflow_dispatch:
 permissions:
   contents: read
