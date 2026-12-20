@@ -9,6 +9,7 @@ import logging, os, re, subprocess, threading
 log = logging.getLogger("storage")
 MOUNT = "/mnt/easyscreen-usb"
 BACKUP_MOUNT = "/mnt/easyscreen-backups"
+BACKUP_COPY_MOUNT = "/mnt/easyscreen-backups-copy"
 FALLBACK = "/run/easyscreen-pi"
 
 
@@ -74,7 +75,8 @@ class Storage:
             if not self._same_volume(dev):
                 continue
             mp = self.mounted(dev)
-            if mp == BACKUP_MOUNT or (mp and mp.startswith(BACKUP_MOUNT + "/")):
+            if mp and any(mp == reserved or mp.startswith(reserved + "/")
+                          for reserved in (BACKUP_MOUNT, BACKUP_COPY_MOUNT)):
                 continue  # dedicated backup media must never become the active data drive
             if not mp:
                 os.makedirs(self.mount_dir, exist_ok=True)
