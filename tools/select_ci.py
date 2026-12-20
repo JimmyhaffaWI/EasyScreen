@@ -9,7 +9,7 @@ ALL = ["t4s3_strata","t4s3_strata_demo","cyd_strata","cyd_strata_demo","t4s3","t
 def select(paths):
     selected = set()
     for path in paths:
-        if path.startswith(("pi/", "test/pi/", "docs/")) or path in ("README.md", "LICENSE", "tools/test_select_ci.py", "tools/firmware_fingerprint.py"):
+        if path.startswith(("pi/", "test/pi/", "docs/")) or path in ("README.md", "AGENTS.md", "PROJECT_MAP.md", "DEVELOPMENT_STATUS.md", "LICENSE", "tools/test_select_ci.py", "tools/firmware_fingerprint.py"):
             continue
         # Installer-only source, checks and generated HTML do not change firmware inputs.
         if path in ("tools/tool_template.html", "tools/test_installer_settings.py",
