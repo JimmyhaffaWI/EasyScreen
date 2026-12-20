@@ -18,10 +18,13 @@ class App:
         self.updater = updater or Updater(cfg, persist)
         self.run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, timeout=60, **kw))
         self.sessions = {}
-        self.op_lock = threading.Lock()
+        self.op_lock = threading.RLock()
+        self.maintenance_pending = False
         self.storage, self.static_dir = storage, static_dir
         self.setup = provision.Setup(cfg, persist)
         self.job = {"kind": "", "running": False, "lines": [], "result": None, "error": "", "note": ""}
+        from .backup_jobs import BackupManager
+        self.backups = BackupManager(self)
 
     def call(self, fn, *a, timeout=10):
         """Run fn on the event loop and wait for its result."""
@@ -35,6 +38,7 @@ class App:
 
     def later(self, secs, cmd):
         """Run a command a moment from now (after the page got its answer)."""
+        self.maintenance_pending = True
         def go():
             time.sleep(secs)
             subprocess.run(cmd, check=False)
@@ -293,7 +297,7 @@ class App:
 
     # ---- Tools
     def action(self, do):
-        if do in ("restart", "reboot", "repair", "protect-on", "protect-off"):
+        if do in ("restart", "reboot", "repair", "protect-on", "protect-off", "forget-rides"):
             self._not_busy()
         if do == "restart":
             self.later(1, ["systemctl", "restart", "easyscreen-pi"])
@@ -326,8 +330,7 @@ class App:
 
     def start_job(self, kind, parts=()):
         with self.op_lock:                                  # two taps on Install: only one job
-            if self.job["running"]:
-                raise ValueError("an update job is already running")
+            self._not_busy()
             self.job = {"kind": kind, "running": True, "lines": [], "result": None, "error": "", "note": ""}
         threading.Thread(target=self._job, args=(kind, list(parts)), daemon=True).start()
         return {"started": kind}
