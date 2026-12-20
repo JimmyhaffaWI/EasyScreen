@@ -5,6 +5,9 @@ The normal Pi update includes the synthetic fixture; authenticated local
 confirmation is required for every test. Raw conversion stays disabled.
 """
 import os
+import logging
+import time
+import copy
 import re
 import secrets
 import shutil
@@ -15,6 +18,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from .hardware_test_report import TestReportStore
 from .migration_identity import _dev_id, _read_mountinfo, identify_target
 from .migration_plan import CONVERSION_ENABLED
 from .storage import MOUNT
@@ -24,6 +28,7 @@ FIXTURE = Path(__file__).with_name("hardware_test_fixture.py")
 MIN_FREE = 512 * 1024 * 1024
 TOOLS = ("age", "cryptsetup", "mkfs.ext4", "e2fsck", "dumpe2fs", "blkid",
          "losetup", "unshare", "mount", "umount", "udevadm")
+log = logging.getLogger("hardware_test")
 TOOL_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 
 
@@ -73,11 +78,92 @@ def open_target():
     return os.open(MOUNT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
 
 
+# Only fixed public fixture labels and constrained utility results cross the
+# child boundary. Never forward raw stderr, exception messages or arguments.
+STAGES = (
+    "inspect spare USB", "create encrypted fixture backups", "attach disposable loop",
+    "verify production selector rejects loop", "overwrite and read back loop",
+    "format LUKS2 and verify keyslots", "format and mount journaled EXT4",
+    "restore data and verify both unlock keys", "close fixture mount and mapping",
+    "scan locked image for plaintext", "remove disposable image",
+)
+PASSES = (
+    "real age archive + two matching fixture copies",
+    "production target selector rejects the disposable loop",
+    "exclusive disposable loop overwrite and full readback",
+    "pinned LUKS2 format, independent keyslots and wrong-key rejection",
+    "pinned journaled EXT4 mkfs/fsck and protected mount",
+    "interrupted-stage protection, real restoration, lock/reopen with both keys",
+    "no plaintext marker found in locked disposable image",
+    "disposable image removed and USB directory synced",
+)
+FAILURE = re.compile(r"(?:fixture error|I/O error|operation timed out|identity or validation error|"
+                     r"(?:age|cryptsetup|mkfs\.ext4|e2fsck|dumpe2fs|blkid|losetup|mount|umount|udevadm) "
+                     r"(?:exit -?[0-9]{1,3}|timed out))")
+
+
+def failure_code(exc):
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "operation timed out"
+    if isinstance(exc, OSError):
+        return "I/O error"
+    if isinstance(exc, (ValueError, RuntimeError)):
+        return "identity or validation error"
+    return "fixture error"
+
+
 class HardwareTestManager:
-    def __init__(self, app):
+    def __init__(self, app, report_store=None):
         self.app = app
         self.lock = threading.RLock()
-        self.job = {"running": False, "status": "idle", "steps": []}
+        self.job = {"running": False, "status": "idle", "steps": [], "events": []}
+        self.report_store = report_store or TestReportStore(getattr(app, "persist", None))
+        self.report_error = False
+        self._started = self._stage_started = None
+        # Unit-test constructors without an App need not inspect real system storage.
+        if app is not None or report_store is not None:
+            try:
+                saved = self.report_store.load()
+                if saved is not None:
+                    self.job = saved
+                    if saved["running"]:
+                        self.job.update(running=False, status="interrupted", finished_at=time.time())
+                        self._save()
+            except Exception:
+                self.report_error = True
+                log.error("Hardware test report unavailable; test start blocked")
+
+    def _save(self):
+        try:
+            self.report_store.save(self.job)
+        except Exception:
+            self.report_error = True
+            log.error("Hardware test report could not be persisted; check system storage and SD protection")
+            return False
+        return True
+
+    def _event(self, line):
+        kind, sep, label = line.strip().partition(": ")
+        if not sep or not ((kind == "START" and label in STAGES)
+                           or (kind == "PASS" and label in PASSES)
+                           or (kind == "FAIL" and FAILURE.fullmatch(label))):
+            return
+        with self.lock:
+            now = time.monotonic()
+            event = {"kind": kind, "label": label, "at": time.time(),
+                     "elapsed_s": round(now - self._started, 2)}
+            if self._stage_started is not None:
+                event["stage_elapsed_s"] = round(now - self._stage_started, 2)
+            if kind == "START":
+                self._stage_started = now
+                self.job["stage"] = label
+            elif kind == "PASS":
+                self.job["steps"] = self.job["steps"] + [label]
+            else:
+                self.job.setdefault("error", label)
+            self.job["events"] = self.job["events"] + [event]
+            log.info("Hardware test %s: %s (%.2fs)", kind, label, event["elapsed_s"])
+            self._save()
 
     @property
     def running(self):
@@ -88,9 +174,17 @@ class HardwareTestManager:
         if not enabled():
             return {"enabled": False}
         with self.lock:
-            result = {"enabled": True, "ready": False, "job": dict(self.job)}
+            result = {"enabled": True, "ready": False}
             if not local:
                 result["reason"] = "Open the installer via the SSH tunnel."
+                return result
+            result["job"] = copy.deepcopy(self.job)
+            result["report_error"] = self.report_error
+            if self.report_error:
+                result["reason"] = "Test report unavailable; check system storage before another test."
+                return result
+            if self.job["status"] == "interrupted":
+                result["reason"] = "Previous test was interrupted; verify cleanup before retrying."
                 return result
             if self.running:
                 return result
@@ -118,20 +212,28 @@ class HardwareTestManager:
             raise ValueError("Hardware image test is unavailable.")
         with self.app.op_lock, self.lock:
             self.app._not_busy()
-            if self.app.maintenance_pending or self.running:
+            if (self.app.maintenance_pending or self.running or self.report_error
+                    or self.job["status"] == "interrupted"):
                 raise ValueError("Maintenance is already running.")
             fd = open_target()
             try:
                 target = inspect_target(fd)
                 if form["confirmation"] != confirmation(target):
                     raise ValueError("The exact spare USB confirmation is required.")
-                self.job = {"running": True, "status": "running", "steps": []}
+                self._started = time.monotonic()
+                self._stage_started = None
+                self.job = {"version": 1, "running": True, "status": "running",
+                            "steps": [], "events": [], "started_at": time.time()}
+                if not self._save():
+                    raise ValueError("Durable test reporting unavailable.")
                 worker = threading.Thread(target=self._work, args=(fd, confirmation(target)),
                                           name="usb-image-test", daemon=True)
                 worker.start()
             except BaseException:
                 os.close(fd)
-                self.job = {"running": False, "status": "rejected", "steps": []}
+                if self.job.get("running"):
+                    self.job.update(running=False, status="rejected", finished_at=time.time())
+                    self._save()
                 raise
         return {"started": True}
 
@@ -146,19 +248,33 @@ class HardwareTestManager:
                                   text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C",
                                                   "PYTHONUNBUFFERED": "1"}) as child:
                 for line in child.stdout:
-                    if line.startswith("PASS:") and len(line) < 180:
-                        with self.lock:
-                            self.job["steps"] = (self.job["steps"] + [line.strip()[6:]])[-10:]
-                ok = child.wait() == 0
+                    self._event(line)
+                code = child.wait()
             with self.lock:
-                self.job["status"] = "passed" if ok else "failed"
-        except Exception:
+                self.job["exit_code"] = code
+                self.job["status"] = ("passed" if code == 0 and
+                                      self.job["steps"] == list(PASSES) and
+                                      not self.job.get("error") else "failed")
+                if self.job["status"] == "failed" and not self.job.get("error"):
+                    self.job["error"] = "Child exited without complete test evidence"
+        except Exception as exc:
             with self.lock:
-                self.job["status"] = "failed"
+                self.job.update(status="failed", error=failure_code(exc))
         finally:
-            os.close(fd)
-            with self.lock:
-                self.job["running"] = False
+            try:
+                os.close(fd)
+            finally:
+                with self.lock:
+                    self.job.update(running=False, finished_at=time.time(),
+                                    elapsed_s=round(time.monotonic() - self._started, 2))
+                    if self.report_error and self.job["status"] == "passed":
+                        self.job["status"] = "failed"
+                        self.job["error"] = "Test report persistence failed"
+                    if not self._save() and self.job["status"] == "passed":
+                        self.job["status"] = "failed"
+                        self.job["error"] = "Test report persistence failed"
+                    log.info("Hardware test finished: %s (exit %s)", self.job["status"],
+                             self.job.get("exit_code", "unavailable"))
 
 
 def child(fd, expected):
@@ -166,6 +282,7 @@ def child(fd, expected):
         raise RuntimeError("Trusted Pi hardware test package required")
     if os.stat("/proc/self/ns/mnt").st_ino == os.stat("/proc/1/ns/mnt").st_ino:
         raise RuntimeError("Private mount namespace required")
+    print("START: inspect spare USB", flush=True)
     target = inspect_target(fd)
     if expected != confirmation(target):
         raise RuntimeError("USB identity changed")
@@ -177,13 +294,19 @@ def child(fd, expected):
     run_lifecycle(root, image=image)
     # Successful loop cleanup has already verified the image/mapping. Remove
     # only this exclusive, random test file on the same still-mounted USB.
+    print("START: remove disposable image", flush=True)
     if inspect_target(fd, check_space=False) != target:
         raise RuntimeError("USB identity changed after test")
     image.unlink()
     os.fsync(fd)
+    print("PASS: disposable image removed and USB directory synced", flush=True)
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 4 or sys.argv[1] != "--child" or not re.fullmatch(r"[0-9]+", sys.argv[2]):
         raise SystemExit("Hardware-test child is internal to the development installer.")
-    child(int(sys.argv[2]), sys.argv[3])
+    try:
+        child(int(sys.argv[2]), sys.argv[3])
+    except Exception as exc:
+        print("FAIL: " + failure_code(exc), flush=True)
+        raise SystemExit(1) from None
