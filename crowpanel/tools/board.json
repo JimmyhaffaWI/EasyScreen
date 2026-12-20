@@ -78,7 +78,7 @@
       "shots": [
         [
           "docs/images/crowpanel-uniden-theme/idle.png",
-          "Clear / scanning"
+          "Sensitivity with scanning bar"
         ],
         [
           "docs/images/crowpanel-uniden-theme/alert.png",
@@ -99,6 +99,22 @@
         [
           "docs/images/crowpanel-uniden-theme/bogey.png",
           "V1 bogey counter"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/pi-idle.png",
+          "Connected Pi manual report"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/pi-alert.png",
+          "Pi police alert controls"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/scan-off.png",
+          "Scanning bar off"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/voltage.png",
+          "Voltage information box"
         ]
       ]
     },

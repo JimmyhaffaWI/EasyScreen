@@ -8,7 +8,7 @@ enum class Item {
  Brightness, Layout, InfoPanel, Accent, OpenVehicle, PiIndicator,
  VehicleMake, VehicleModel, LogoStyle, ClockFormat, TimeZone, SetClock, RtcStatus,
  RadarLink, SelectDetector, PairPhone, PairedPhones, WifiSetup,
- SoftwareUpdate, Diagnostics, HorizonScene, PiStatus
+ SoftwareUpdate, Diagnostics, ScanBar, HorizonScene, PiStatus
 };
 constexpr int rowLeft=8,rowWidth=304,rowTop=36,rowStep=40,rowHeight=36,capacity=5;
 constexpr int rowY(int i){return rowTop+i*rowStep;}
@@ -43,8 +43,8 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
    r.add(I::OpenSystem);break;
   case Display:
    if(horizon){r.add(I::Brightness);r.add(I::HorizonScene);if(piConnected)r.add(I::PiStatus);break;}
-   r.add(I::Brightness);if(!uniden)r.add(I::InfoPanel);r.add(I::Accent);
-   if(classic||uniden)r.add(I::Layout);
+   r.add(I::Brightness);r.add(I::InfoPanel);r.add(I::Accent);
+   if(classic||uniden){r.add(I::Layout);if(uniden)r.add(I::ScanBar);}
    else {r.add(I::OpenVehicle);if(piConnected)r.add(I::PiIndicator);}
    break;
   case Vehicle:
@@ -69,6 +69,7 @@ inline const char* label(Item i){
   case I::OpenSystem:return "System";
   case I::AlertButtons:return "Alert buttons";
   case I::Brightness:return "Brightness";
+  case I::ScanBar:return "Scanning bar";
   case I::HorizonScene:return "Landscape scene";
   case I::PiStatus:return "Pi connection";
   case I::Layout:return "Screen layout";
