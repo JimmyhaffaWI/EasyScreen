@@ -29,6 +29,7 @@ class ConversionStep:
 STEPS = (
     ConversionStep("offline_interlock", "Stop and inhibit the Pi service; ensure reliable external power"),
     ConversionStep("final_backups", "Freeze the source read-only and authenticate two separate final recovery copies"),
+    ConversionStep("explicit_confirmation", "Confirm the exact partition identity and irreversible overwrite"),
     ConversionStep("unmount_and_claim", "Unmount source, recheck all mount namespaces, and exclusively claim the exact partition"),
     ConversionStep("logical_overwrite", "Overwrite the complete old plaintext partition and sync", True, True),
     ConversionStep("luks2", "Create LUKS2 on the original partition with the independent drive recovery passphrase", True, True),
@@ -87,6 +88,19 @@ def check_conversion_dependencies(*, run=subprocess.run):
         raise MigrationError("Migration dependency inspection failed") from None
 
 
+def confirmation_phrase(target):
+    """Future local-only typed confirmation, never an authorization token."""
+    if not isinstance(target, TargetIdentity) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", target.partuuid):
+        raise MigrationError("Invalid stable partition identity")
+    return "CONVERT " + target.partuuid
+
+
+def validate_confirmation(target, text):
+    if not isinstance(text, str) or text != confirmation_phrase(target):
+        raise MigrationError("Exact partition conversion confirmation required")
+    return True
+
+
 def plan_conversion(target, proof, dependencies):
     """Return an internal, inert command specification.
 
@@ -119,6 +133,7 @@ def plan_conversion(target, proof, dependencies):
         "target": target.partition_path,
         "mapping_name": mapper,
         "overwrite_bytes": target.capacity_bytes,
+        "confirmation_phrase": confirmation_phrase(target),
         "format_authorized": False,
         "execution_enabled": CONVERSION_ENABLED,
         "steps": STEPS,
