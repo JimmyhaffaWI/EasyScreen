@@ -1,6 +1,6 @@
 """Inert LUKS2/EXT4 conversion plan and migration readiness.
 
-There is intentionally no command executor in this development stage.
+The offline executor is present but deliberately disabled in this development stage.
 No web request, verified backup, or confirmation string can enable it.
 S7 key/recovery provisioning, S8 restore, and S9 validation are mandatory.
 """
@@ -192,7 +192,7 @@ def migration_readiness():
     report = {"format_authorized": False, "execution_enabled": False,
               "target": None, "dependencies": None, "blockers": [
                   "Offline final backup preparation and independent recovery copies required.",
-                  "Automatic unlock, full restore and consolidated validation are not yet enabled."
+                  "Encrypted restoration is staged; conversion stays disabled pending S9 consolidated validation."
               ]}
     try:
         target = active_target()

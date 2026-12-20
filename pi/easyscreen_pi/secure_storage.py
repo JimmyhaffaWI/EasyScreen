@@ -292,7 +292,7 @@ class EncryptedStorage:
 
 
 def install_pending_automatic_key(enrollment, recovery_passphrase, confirmation, *,
-                                  backup_passphrase, run=subprocess.run):
+                                  backup_passphrase, run=subprocess.run, device_fd=None):
     """Offline S8 helper: add/test an independent automatic keyslot.
 
     This never initializes a LUKS header. A pending enrollment's exact LUKS2
@@ -317,11 +317,20 @@ def install_pending_automatic_key(enrollment, recovery_passphrase, confirmation,
             raise SecureStorageError("Pending LUKS partition is still in use")
         crypt = _trusted(("/usr/sbin/cryptsetup", "/sbin/cryptsetup", "/usr/bin/cryptsetup"))
 
+        path = raw.path
+        inherited = ()
+        if device_fd is not None:
+            info = os.fstat(device_fd)
+            if not stat.S_ISBLK(info.st_mode) or _dev_id(info.st_rdev) != raw.device:
+                raise SecureStorageError("Pinned keyslot device differs from enrolled volume")
+            path = "/proc/self/fd/" + str(device_fd)
+            inherited = (device_fd,)
+
         def check(key):
             _check_raw(raw)
             result = run([crypt, "open", "--test-passphrase", "--type", "luks2", "--key-file", "-",
-                          "--keyfile-size", str(len(key)), raw.path],
-                         input=bytes(key), capture_output=True, timeout=60, check=False, env=_ENV)
+                          "--keyfile-size", str(len(key)), path],
+                         input=bytes(key), pass_fds=inherited, capture_output=True, timeout=60, check=False, env=_ENV)
             return result.returncode == 0
 
         if not check(secret):
@@ -333,8 +342,8 @@ def install_pending_automatic_key(enrollment, recovery_passphrase, confirmation,
             os.lseek(fd, 0, os.SEEK_SET)
             _check_raw(raw)
             result = run([crypt, "luksAddKey", "--key-file", "-", "--keyfile-size", str(len(secret)),
-                          "--new-keyfile-size", "64", raw.path, "/proc/self/fd/" + str(fd)],
-                         input=bytes(secret), pass_fds=(fd,), capture_output=True,
+                          "--new-keyfile-size", "64", path, "/proc/self/fd/" + str(fd)],
+                         input=bytes(secret), pass_fds=inherited + (fd,), capture_output=True,
                          timeout=120, check=False, env=_ENV)
             if result.returncode != 0:
                 raise SecureStorageError("Unable to add automatic unlock keyslot")

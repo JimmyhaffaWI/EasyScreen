@@ -68,7 +68,7 @@ class _DecryptedInput:
 
 
 def _decrypt_archive(fd, snapshot_output, secret, *, deadline, prompt_timeout,
-                     max_bytes, database_relative, expected_manifest):
+                     max_bytes, database_relative, expected_manifest, payload_sink=None, include_manifest=False):
     dependency = check_age()
     launcher = str(Path(__file__).resolve().with_name("backup_terminal.py"))
     with private_terminal() as (master, slave):
@@ -88,7 +88,8 @@ def _decrypt_archive(fd, snapshot_output, secret, *, deadline, prompt_timeout,
             stream = _DecryptedInput(process, deadline)
             result = verify_archive(stream, snapshot_output, max_bytes=max_bytes,
                                     database_relative=database_relative,
-                                    expected_manifest=expected_manifest)
+                                    expected_manifest=expected_manifest, payload_sink=payload_sink,
+                                    include_manifest=include_manifest)
             if process.wait(timeout=_remaining(deadline)) != 0:
                 raise BackupVerificationError("age authentication or decryption failed")
             return result
@@ -128,7 +129,7 @@ def verify_encrypted_backup(backup_path, passphrase, *, staging_directory,
                             expected_manifest=None, source_device=None,
                             database_relative="easyscreen/drives.db",
                             required_tables=("events", "learn"),
-                            timeout=21600, prompt_timeout=30):
+                            timeout=21600, prompt_timeout=30, include_manifest=False):
     """Authenticate ciphertext, validate every payload hash, and check SQLite.
 
     Caller must verify the scratch directory is encrypted or safe RAM, and
@@ -184,7 +185,8 @@ def verify_encrypted_backup(backup_path, passphrase, *, staging_directory,
                 result = _decrypt_archive(
                     fd, output, secret, deadline=deadline,
                     prompt_timeout=prompt_timeout, max_bytes=original.st_size,
-                    database_relative=database_relative, expected_manifest=expected_manifest)
+                    database_relative=database_relative, expected_manifest=expected_manifest,
+                    include_manifest=include_manifest)
             # Never let SQLite parse unauthenticated or manifest-mismatched data.
             if _identity(os.fstat(fd)) != _identity(original):
                 raise BackupVerificationError("Encrypted backup changed during verification")

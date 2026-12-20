@@ -223,7 +223,7 @@ def prepare_migration_backups(target, passphrase, confirmation, *,
 
 
 @contextlib.contextmanager
-def recheck_migration_evidence(proof, *, timeout=21600):
+def _pin_recovery_evidence(proof, *, timeout=21600):
     """Recheck both ciphertext identities and hashes with their FDs pinned.
 
     For use only before a future destructive engine, after the source has
@@ -243,6 +243,7 @@ def recheck_migration_evidence(proof, *, timeout=21600):
             mount_path=BACKUP_COPY_MOUNT) as second:
         _independent(proof.target, first, second)
         with contextlib.ExitStack() as stack:
+            streams = []
             for volume, copy, location in ((first, proof.primary, BACKUP_MOUNT),
                                            (second, proof.secondary, BACKUP_COPY_MOUNT)):
                 directory, fd, mount, disk, uuid, _ = volume
@@ -250,6 +251,7 @@ def recheck_migration_evidence(proof, *, timeout=21600):
                         _sysfs_number(disk, "diskseq") != copy.disk_sequence):
                     raise MigrationError("Recovery drive identity changed")
                 stream = stack.enter_context(_open_archive(directory, copy.name))
+                streams.append(stream)
                 if (_file_identity(os.fstat(stream.fileno())) != copy.identity or
                         _hash_stream(stream, deadline=deadline) != copy.ciphertext_sha256 or
                         _file_identity(os.fstat(stream.fileno())) != copy.identity or
@@ -260,5 +262,11 @@ def recheck_migration_evidence(proof, *, timeout=21600):
                 raise MigrationError("Recovery proofs do not agree")
             require_service_stopped()
             revalidate_target(proof.target, "unmounted")
-            with exclusive_readonly_target(proof.target):
-                yield proof
+            yield tuple(streams)
+
+
+@contextlib.contextmanager
+def recheck_migration_evidence(proof, *, timeout=21600):
+    with _pin_recovery_evidence(proof, timeout=timeout):
+        with exclusive_readonly_target(proof.target):
+            yield proof
