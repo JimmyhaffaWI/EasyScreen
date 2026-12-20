@@ -11,6 +11,8 @@
 #include "native_layout.h"
 #if defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN
 #define BOARD_NAME "crowpanel_uniden"
+#elif defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
+#define BOARD_NAME "crowpanel_horizon"
 #elif defined(CROWPANEL_CLASSIC) && CROWPANEL_CLASSIC
 #define BOARD_NAME "crowpanel_classic"
 #elif defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL && !defined(CROWPANEL_LVGL_PRODUCTION)
@@ -23,7 +25,7 @@
 #define BOARD_NAME "crowpanel"                  // env prefix and Wi-Fi update folder (crowpanel/dist/)
 #endif
 #define BOARD_TITLE "CrowPanel Advance 3.5\" (ESP32-S3, ILI9488 480x320)"
-#if (defined(CROWPANEL_STRATA) && CROWPANEL_STRATA) || (defined(CROWPANEL_CLASSIC) && CROWPANEL_CLASSIC) || (defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN)
+#if (defined(CROWPANEL_STRATA) && CROWPANEL_STRATA) || (defined(CROWPANEL_CLASSIC) && CROWPANEL_CLASSIC) || (defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN) || (defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON)
 #define BOARD_SCREEN_W CROWPANEL_NATIVE_W
 #define BOARD_SCREEN_H CROWPANEL_NATIVE_H
 #else

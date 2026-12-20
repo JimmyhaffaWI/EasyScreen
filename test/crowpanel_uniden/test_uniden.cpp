@@ -10,8 +10,10 @@ struct Painter {
  bool changed(int i,const char*s){assert(i>=0&&i<32);if(valid[i]&&keys[i]==s)return false;keys[i]=s;valid[i]=true;return true;}
  void nativeRect(int x,int y,int w,int h,unsigned){assert(crownative::fits({x,y,w,h}));if(w==480&&h==320)++full;++count;}
  void nativeFrame(int x,int y,int w,int h,unsigned c){nativeRect(x,y,w,h,c);}
+ void nativeCircle(int x,int y,int r,unsigned c){nativeRect(x-r,y-r,2*r+1,2*r+1,c);}
  void nativeTriangle(int x,int y,int a,int b,int c,int d,unsigned){assert(x>=0&&x<480&&a>=0&&a<480&&c>=0&&c<480&&y>=0&&y<320&&b>=0&&b<320&&d>=0&&d<320);++count;}
  void nativeText(int x,int y,int w,int h,const char*,unsigned c,int,unsigned){nativeRect(x,y,w,h,c);}
+ bool nativeLogo(int x,int y,int w,int h,int,int){nativeRect(x,y,w,h,0);return true;}
 };
 int main(){
  assert(bogeyImage(0xAB12,0)==0x12&&bogeyImage(0xAB12,160)==0xAB);
@@ -77,11 +79,43 @@ int main(){
  for(int i=0;i<3;i++)assert(crownative::fits(v1Card(i)));
  d.frequency[0]=0;d.units[0]=0;d.meter=false;std::strcpy(d.band,"LASER");live.render(p,d,0);
  live.render(p,d,0);assert(p.count==0);
+ // The healthy-only Pi button has one stable, disjoint hitbox. Connection
+ // changes redraw the layout; sensitivity holds cannot steal manual reports.
+ assert(piUsable(1,0)&&!piUsable(0,0)&&!piUsable(2,0)&&!piUsable(1,1));
+ Data pi;Painter p2;Live live2;
+ std::strcpy(pi.status,"R8W");pi.radarConnected=true;pi.phoneConnected=true;
+ assert(hit(pi,410,284)==Action::None);
+ live2.render(p2,pi,0);assert(p2.full==1);
+ pi.piAvailable=true;live2.render(p2,pi,0);assert(p2.full==2);
+ assert(crownative::touchable(piButton())&&!crownative::overlaps(idleArea(pi),piButton()));
+ assert(hit(pi,410,284)==Action::ManualPi&&!sensitivityHold(pi,410,284,0,1000));
+ live2.render(p2,pi,0);assert(p2.count==0);
+ std::strcpy(pi.piStatus,"Logging");live2.render(p2,pi,0);assert(p2.count>0&&p2.full==2);
+ pi.piAvailable=false;live2.render(p2,pi,0);assert(p2.full==3&&hit(pi,410,284)==Action::None);
+ pi.piAvailable=true;pi.mode=Mode::Pi;pi.piPolice=true;pi.actions=true;pi.meter=true;pi.strength=5;
+ std::strcpy(pi.band,"POLICE");std::strcpy(pi.mute,"MUTE");std::strcpy(pi.lock,"NOT POLICE");std::strcpy(pi.piStatus,"POLICE");
+ live2.render(p2,pi,0);
+ assert(crownative::touchable(mute(pi))&&crownative::touchable(lock(pi)));
+ assert(!crownative::overlaps(mute(pi),lock(pi))&&!crownative::overlaps(lock(pi),piButton()));
+ assert(!crownative::overlaps(panel(pi),piButton()));
+ assert(hit(pi,80,284)==Action::Mute&&hit(pi,245,284)==Action::Lock&&hit(pi,410,284)==Action::ManualPi);
+ pi.mode=Mode::Detector;pi.rows=1;pi.actions=false;live2.render(p2,pi,0);
+ assert(!showPi(pi)&&hit(pi,410,284)==Action::None);
+ pi.mode=Mode::Idle;pi.rows=0;pi.bogeyVisible=true;pi.v1=true;pi.hideInfo=true;live2.render(p2,pi,0);
+ assert(hit(pi,410,284)==Action::ManualPi);
  using I=crowmenu::Item;
  auto root=crowmenu::rows(crowmenu::Root,true,false,false,true);assert(root.count==4);
  for(int i=0;i<root.count;i++)assert(root.items[i]!=I::AlertButtons);
  auto display=crowmenu::rows(crowmenu::Display,true,false,false,true);
- assert(display.count==3&&display.items[0]==I::Brightness&&display.items[1]==I::Accent&&display.items[2]==I::Layout);
+ assert(display.count==5&&display.items[0]==I::Brightness&&display.items[1]==I::InfoPanel&&display.items[2]==I::Accent&&display.items[3]==I::Layout&&display.items[4]==I::ScanBar);
+ assert(display.hit(160,crowmenu::rowY(4)+18)==I::ScanBar);
+ assert(info().w==info().h);
+ assert(!crownative::overlaps(info(),piButton()));
+ pi.bogeyVisible=false;pi.v1=false;pi.hideInfo=false;pi.mode=Mode::Idle;
+ pi.scanning=true;std::strcpy(pi.band,"Auto");live2.render(p2,pi,0);assert(p2.count>0);
+ pi.scanning=false;live2.render(p2,pi,0);assert(p2.count>0);
+ pi.logoMake=8;pi.logoStyle=0;std::strcpy(pi.info,"Dodge");live2.render(p2,pi,0);assert(p2.count>0);
+ pi.logoMake=-1;std::strcpy(pi.info,"10:24 AM");std::strcpy(pi.infoTop,"CLOCK");live2.render(p2,pi,0);assert(p2.count>0);
  assert(crowmenu::rows(crowmenu::Clock,false,false,false,true).count==4);
  assert(crowmenu::rows(crowmenu::Connections,false,false,false,true).count==5);
 }
