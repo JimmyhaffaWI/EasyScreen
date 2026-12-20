@@ -226,9 +226,11 @@ On the EasyScreen installer page, open the **Spotter + Pi box** tab:
    `user-data` and `network-config` (cloud-init) to the card's `bootfs` drive, or you can download them and copy them
    there yourself.
 4. **First start, at home:** plug in the Spotter, the SDR(s) and the GPS puck if you have one. The Pi joins your Wi-Fi
-   and installs everything (15–25 min).
+   and installs everything (15–25 min), including the secure-storage utilities (`age`, `cryptsetup`, `e2fsprogs`, and `util-linux`) before SD protection is enabled.
 5. **On your home network:** open the Pi web page and follow Setup. Select data, check updates, pair the display,
    and validate equipment. Enable SD protection at finalization, then verify after reboot.
+
+For existing Pi installations upgraded only through Software Updates, system packages are not installed automatically. The USB Backups panel reports missing utilities. If necessary, temporarily disable SD protection, reboot, run `sudo apt-get update && sudo apt-get install -y age cryptsetup e2fsprogs util-linux`, and re-enable protection. Installing these tools does not format the USB or enable migration.
 
 The install log is `/var/log/easyscreen-install.log`. To log in, use `ssh <user>@easyscreen-pi.local` with the user
 and password from the form.
