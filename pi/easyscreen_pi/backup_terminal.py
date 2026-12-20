@@ -1,5 +1,8 @@
 """Linux private terminal primitives for age credential delivery."""
 import os
+import fcntl
+import resource
+import sys
 import pty
 import termios
 from contextlib import contextmanager
@@ -18,6 +21,8 @@ def private_terminal():
         os.set_inheritable(master, False)
         os.set_inheritable(slave, False)
         attrs = termios.tcgetattr(slave)
+        attrs[0] &= ~(termios.ISTRIP | termios.INLCR | termios.IGNCR |
+                      termios.IXON | termios.IXOFF | getattr(termios, 'IUCLC', 0))
         attrs[3] &= ~(termios.ECHO | termios.ECHONL)
         termios.tcsetattr(slave, termios.TCSAFLUSH, attrs)
         if termios.tcgetattr(slave)[3] & (termios.ECHO | termios.ECHONL):
@@ -28,3 +33,27 @@ def private_terminal():
             os.close(slave)
         finally:
             os.close(master)
+
+
+def _launch_age():
+    """Executed in a fresh session by Popen, never via preexec_fn."""
+    if len(sys.argv) != 3:
+        return 125
+    executable, descriptor = sys.argv[1:]
+    try:
+        slave = int(descriptor)
+        if os.getsid(0) != os.getpid() or not os.isatty(slave):
+            return 125
+        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+        if termios.tcgetattr(slave)[3] & (termios.ECHO | termios.ECHONL):
+            return 125
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        os.close(slave)
+        os.execve(executable, [executable, "--encrypt", "--passphrase"],
+                  {"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+    except (OSError, ValueError):
+        return 125
+
+
+if __name__ == "__main__":
+    sys.exit(_launch_age())
