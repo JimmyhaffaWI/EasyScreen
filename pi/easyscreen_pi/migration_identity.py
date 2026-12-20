@@ -125,7 +125,7 @@ def _read_mountinfo(path):
             if len(fields) < 6 or len(fs) < 3 or not re.fullmatch(r"\d+:\d+", fields[2]):
                 raise MigrationError("Incomplete mount identity")
             entries.append({"id": fields[0], "device": fields[2], "root": _decode(fields[3]),
-                            "target": _decode(fields[4]), "options": fields[5].split(","),
+                            "target": _decode(fields[4]), "filesystem": fs[0], "options": fields[5].split(","),
                             "super": fs[2].split(",")})
     return entries
 

@@ -51,7 +51,7 @@ def _identity(dev):
 
 
 class Storage:
-    def __init__(self, run=None, partitions=_partitions, mounted=_mounted, mount_dir=MOUNT, fallback=FALLBACK, identity=_identity):
+    def __init__(self, run=None, partitions=_partitions, mounted=_mounted, mount_dir=MOUNT, fallback=FALLBACK, identity=_identity, secure=None):
         self.run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60))
         self.partitions, self.mounted, self.mount_dir, self.fallback = partitions, mounted, mount_dir, fallback
         self.lock = threading.RLock()
@@ -59,6 +59,8 @@ class Storage:
         self.volume_id = None
         self.dev = None
         self.root = None                     # .../easyscreen on the stick, or None
+        self.secure = secure
+        self.closing = False
 
     def find(self):
         """(Re)find the stick. Returns the folder to use (on the stick, or the RAM fallback)."""
@@ -66,6 +68,20 @@ class Storage:
             return self._find()
 
     def _find(self):
+        if self.closing:
+            return self.fallback
+        if self.secure is not None:
+            try:
+                enrolled = self.secure.refresh_enrollment()
+                if enrolled is not None:
+                    self.root, self.dev, self.volume_id = self.secure.ensure_mounted(self.mount_dir, enrolled)
+                    return self.root
+            except (OSError, RuntimeError, ValueError):
+                # Never search other USB drives after enrollment or on a
+                # pending/invalid key record. Nothing is written to a new disk.
+                self.dev = self.root = None
+                os.makedirs(self.fallback, exist_ok=True)
+                return self.fallback
         current_mount = self.mounted(self.dev) if self.dev else None
         if (self.root and os.path.isdir(self.root) and self.dev and self.dev in self.partitions() and
                 current_mount and not _reserved_backup_mount(current_mount) and self._same_volume(self.dev)):
@@ -114,9 +130,28 @@ class Storage:
 
     def usb(self):
         with self.lock:
+            if self.closing:
+                return False
+            if self.secure is not None and self.secure.mode:
+                return bool(self.root and self.secure.healthy(self.mount_dir))
             current_mount = self.mounted(self.dev) if self.dev else None
             return bool(self.root and self.dev and self.dev in self.partitions() and current_mount and
                         not _reserved_backup_mount(current_mount) and os.path.isdir(self.root) and self._same_volume(self.dev))
+
+    def encryption_status(self):
+        if self.secure is None:
+            return "not_enrolled"
+        if self.secure.status == "unlocked" and not self.usb():
+            return "locked_or_unavailable"
+        return self.secure.status
+
+    def shutdown(self):
+        """After database close, release only the enrolled encrypted mount."""
+        with self.lock:
+            self.closing = True
+            if self.secure is not None and self.secure.mounted is not None:
+                self.secure.release(self.mount_dir)
+            self.root = self.dev = None
 
     def free_mb(self):
         try:

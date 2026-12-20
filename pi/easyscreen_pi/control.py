@@ -78,7 +78,8 @@ class App:
         s = self.call(self._status)
         s["net"] = netinfo.current()
         s["protected"] = bool(self.persist and self.persist.active)
-        s["storage"] = {"usb": bool(self.storage and self.storage.usb()), "free_mb": self.storage.free_mb() if self.storage else 0}
+        s["storage"] = {"usb": bool(self.storage and self.storage.usb()), "free_mb": self.storage.free_mb() if self.storage else 0,
+                        "encryption": self.storage.encryption_status() if self.storage and hasattr(self.storage, "encryption_status") else "not_enrolled"}
         return s
 
     # ---- Map, drives, comparison, marks, learning
