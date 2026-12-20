@@ -12,6 +12,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_installer_only(self):
         paths = ["tools/tool_template.html", "tools/test_installer_settings.py",
+                 "crowpanel/tools/board.json", "tools/test_crowpanel_catalog.py",
                  "tools/select_ci.py", ".github/workflows/installer-settings.yml",
                  ".github/workflows/installer-refresh.yml", "index.html", "dist/EasyScreen-1.05.10.html"]
         self.assertEqual(select(paths), [])

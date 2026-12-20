@@ -1,8 +1,8 @@
 # CrowPanel installer previews
 
 These are host-rendered previews, not photographs or screenshots from the physical display.
-Classic and Uniden use their actual `crowclassic::Live::render` and
-`crowuniden::Live::render` firmware renderers at 480 × 320,
+Classic, Uniden and Strata use their actual `crowclassic::Live::render`,
+`crowuniden::Live::render` and `crowrender::LiveStrata::render` firmware renderers at 480 × 320,
 with fixed sample telemetry and Montserrat Regular text drawn using Pillow.
 LVGL rasterization and exact hardware colors can differ slightly.
 
@@ -11,6 +11,7 @@ Regenerate from the repository root with:
 ```sh
 python3 docs/previews/crowpanel/render_classic.py --font /path/to/Montserrat-Regular.ttf
 python3 docs/previews/crowpanel/render_classic.py --theme uniden --font /path/to/Montserrat-Regular.ttf
+python3 docs/previews/crowpanel/render_classic.py --theme strata --font /path/to/Montserrat-Regular.ttf
 ```
 
 Classic images are in `docs/images/crowpanel-classic-theme/`:
@@ -34,6 +35,18 @@ Uniden images are in `docs/images/crowpanel-uniden-theme/`:
 | laser.png | Laser alert |
 | bogey.png | V1 bogey counter |
 
-When all CrowPanel preview sets are ready, register each theme's images in
-`crowpanel/tools/board.json` using its `shots` list, validate the generated
-installer and refresh the published HTML for the existing firmware version.
+Strata images are in `docs/images/crowpanel-strata-theme/`:
+
+| File | Installer caption |
+| --- | --- |
+| idle.png | Arc speedometer |
+| compass.png | Compass |
+| brand.png | Vehicle logo and compass |
+| clock.png | Clock |
+| alert.png | Front Ka alert |
+| laser.png | Laser alert |
+
+All three galleries are registered in `crowpanel/tools/board.json` using the
+theme-specific `shots` lists. The installer refresh workflow validates the
+catalog and selection behavior, then regenerates the HTML for the published
+firmware version without rebuilding firmware.

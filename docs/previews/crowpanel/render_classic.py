@@ -1,4 +1,4 @@
-"""Render 480x320 host previews of the published native Classic and Uniden renderers.
+"""Render 480x320 host previews of the published native Classic, Uniden and Strata renderers.
 
 Requires g++, Pillow and a Montserrat Regular TTF. Font rasterization and
 anti-aliasing differ slightly from LVGL; these are not hardware captures.
@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 SCENES = {
     "classic": ("idle", "alert", "multi-alert", "compass", "laser"),
     "uniden": ("idle", "alert", "rear", "multi-alert", "laser", "bogey"),
+    "strata": ("idle", "compass", "brand", "clock", "alert", "laser"),
 }
 
 

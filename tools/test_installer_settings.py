@@ -33,6 +33,16 @@ TEST = r"""
   function pick(b, look) { selectBoard(b); if (BOARDS[b].themes) document.querySelector('.thb[data-bd="'+b+'"][data-th="'+BOARDS[b].themes.findIndex(t=>t.name===look)+'"]').click(); }
   try {
     check($("setBody").hidden, "initial selection");
+    for (const look of ["Strata","Classic","Uniden"]) {
+      pick("crowpanel",look);
+      const visible = [...document.querySelectorAll(".thmset")].filter(e => !e.hidden && getComputedStyle(e).display!=="none");
+      check(visible.length===1 && visible[0].dataset.bd==="crowpanel" &&
+            +visible[0].dataset.th===BOARDS.crowpanel.themes.findIndex(t=>t.name===look),
+            "CrowPanel gallery selection "+look);
+    }
+    pick("cyd","Strata");
+    check([...document.querySelectorAll('.thmset[data-bd="crowpanel"]')].every(e=>e.hidden),
+          "CrowPanel galleries hidden on other boards");
     const expected = {
       cyd: {Uniden:"info ibmatch colsrc frame acol btns",Classic:"info ibmatch colsrc frame acol btns",Nexus:"info ibmatch colsrc frame acol btns",Redline:"info ibmatch btns","Valentine One":"btns",Scope:"btns",Horizon:"btns",Strata:"btns"},
       t4s3: {Uniden:"colsrc frame acol",Classic:"colsrc frame acol",Nexus:"colsrc frame acol",Redline:"","Valentine One":"",Scope:"",Horizon:"",Strata:""},
@@ -115,8 +125,12 @@ def main():
     buttons = "".join(f'<button class="bdb" data-bd="{b}">{b}</button>' for b in BOARDS if b != "spotter")
     looks = "".join(f'<button class="thb" data-bd="{b}" data-th="{i}">{t["name"]}</button>'
                     for b, c in BOARDS.items() for i, t in enumerate(c.get("themes", [])))
+    # The catalog test separately verifies actual embedded PNG bytes; this DOM
+    # fixture checks that the installer's selection handler reveals only one set.
+    galleries = "".join(f'<div class="thmset" data-bd="crowpanel" data-th="{i}" hidden>How it looks</div>'
+                        for i, t in enumerate(BOARDS["crowpanel"]["themes"]))
     page = (page.replace("__FW__", "{}").replace("__BOARDS__", json.dumps(BOARDS))
-            .replace("__BOARD_BUTTONS__", buttons).replace("__BOARD_INFO__", looks)
+            .replace("__BOARD_BUTTONS__", buttons).replace("__BOARD_INFO__", looks + galleries)
             .replace("__VERSION__", "test").replace("__PI_BRANCH__", "main"))
     # The file remains self-contained; inject tests after the normal script.
     page = page.replace("</body>", "<script>" + TEST + "</script></body>")
