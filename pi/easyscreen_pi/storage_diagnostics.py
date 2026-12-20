@@ -150,3 +150,40 @@ def physical_disks(device_id, run=subprocess.run):
     except (OSError, subprocess.SubprocessError, ValueError, KeyError,
             TypeError, AttributeError, RecursionError) as exc:
         raise StorageDiagnosticError("Unable to resolve physical disk ancestry") from exc
+
+
+def usb_system_exclusion(run=subprocess.run, mountinfo="/proc/self/mountinfo"):
+    """Return USB inventory annotated with critical-system-disk exclusion.
+
+    A single lsblk snapshot is shared across all ancestry lookups. Failure
+    to resolve any critical block mount aborts the entire diagnostic.
+    This is not formatting authorization: swap, other mounts, overlay
+    backing validation and fresh identity checks are still required.
+    """
+    mounts = system_mounts(mountinfo)
+    try:
+        snapshot = run(list(LSBLK_COMMAND), capture_output=True, text=True,
+                       timeout=15, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise StorageDiagnosticError("Unable to inspect system disks") from exc
+
+    def cached_run(*args, **kwargs):
+        return snapshot
+
+    protected = set()
+    for mount in mounts:
+        if (mount["target"] == "/" and
+                mount["filesystem"] in ("overlay", "overlayfs")):
+            # The backing mount is required by system_mounts; its actual
+            # relationship to overlay lowerdir is validated separately.
+            continue
+        for disk in physical_disks(mount["major_minor"], run=cached_run):
+            protected.add(disk["major_minor"])
+    if not protected:
+        raise StorageDiagnosticError("No physical system disk identified")
+
+    inventory = usb_inventory(run=cached_run)
+    for disk in inventory:
+        disk["system_disk"] = disk["major_minor"] in protected
+        disk["format_authorized"] = False
+    return inventory
