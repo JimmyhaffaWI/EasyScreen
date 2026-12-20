@@ -8,7 +8,14 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(select(["pi/install.sh", "test/pi/run.sh"]), [])
 
     def test_documentation(self):
-        self.assertEqual(select(["README.md", "docs/BOARDS.md"]), [])
+        docs = ["README.md", "docs/BOARDS.md", "AGENTS.md", "PROJECT_MAP.md", "DEVELOPMENT_STATUS.md"]
+        for path in docs:
+            self.assertEqual(select([path]), [])
+        self.assertEqual(select(docs), [])
+        self.assertEqual(select(docs + ["src/core/commands.h"]), ALL)
+        self.assertEqual(select(docs + ["src/boards/strata_style.h"]),
+                         select(["src/boards/strata_style.h"]))
+        self.assertEqual(select(["unknown.md"]), ALL)
 
     def test_installer_only(self):
         paths = ["tools/tool_template.html", "tools/test_installer_settings.py",
