@@ -167,3 +167,40 @@ missing disk sequence, incorrect credentials or an invalid enrollment fail
 closed. Actual age/cryptsetup interoperability, protected SD persistence,
 hot unplug/replug, startup/shutdown and abrupt-power-loss testing remain
 for S9. No migration has been enabled or deployed.
+
+
+## S8 — Offline restoration and interruption recovery (development only)
+
+The offline conversion worker and supervised restore-resume function are
+implemented behind a source-code disabled gate. No HTTP endpoint or CLI
+can execute the migration. The original source must be offline/unmounted,
+the service stopped, two independent recovery drives verified and the
+actual supplied backup passphrase authenticated again before the first
+write. The pending enrollment and private evidence checkpoint are
+durably saved on the system disk before overwrite. The worker attempts a
+complete logical partition overwrite with readback (not a guarantee of
+physical flash remanence removal), LUKS2 initialization, two tested key
+slots, journaled EXT4 creation inside the verified mapper and filesystem
+check. It never formats a whole disk.
+
+Restore streams the archive into a root-private staging directory on the
+new encrypted EXT4 only. It checks age authentication, exact manifest
+hashes, SQLite integrity, and the actual staged tree. It publishes without
+replacing existing entries, fsyncs, and rereads the complete published
+tree and database before activating the existing automatic key. Both
+portable encrypted backup copies remain intact.
+
+After interruption, pending enrollment blocks normal data recording.
+The checkpoint records the last completed stage and the exact ciphertext
+and manifest digests, but no passwords. A supervised retry is possible
+only after filesystem creation was durably recorded, with both recovery
+drives and the independent backup passphrase. It can restore an empty
+target or validate an already fully published tree; partial data or a
+staging directory is not automatically deleted or overwritten. Earlier
+interruptions require supervised inspection, not automatic reformat.
+The service is not automatically restarted by either worker.
+
+S9 must verify actual age/cryptsetup/mke2fs pinned-FD compatibility,
+privileged Pi mount and SD persistence, service ownership/exclusion,
+power-loss scenarios and the entire restore/automatic-unlock lifecycle
+on disposable media. The worker must not be enabled before those checks.

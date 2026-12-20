@@ -7,6 +7,7 @@ worker may publish an active enrollment; no activation endpoint exists here.
 """
 import base64
 import contextlib
+import dataclasses
 import json
 import os
 import re
@@ -22,6 +23,9 @@ from .storage_diagnostics import system_mounts
 DIRECTORY = "easyscreen-pi-secure"
 RECORD = "usb-enrollment.json"
 MAX_RECORD = 4096
+CHECKPOINT = "migration-state.json"
+_PHASES = {"prepared", "overwrite_started", "luks_created", "filesystem_created",
+           "restoring", "restore_failed", "restored", "active"}
 
 
 class SecureStorageError(RuntimeError):
@@ -223,3 +227,133 @@ class EnrollmentStore:
             if self.load() != enrollment:
                 raise SecureStorageError("Durable automatic unlock key could not be verified")
             return enrollment
+
+
+    def _replace_private(self, filename, data):
+        """Atomic durable replacement inside the existing private directory.
+
+        Caller holds Persist's shared lock and has already validated state.
+        No use of a writable overlay copy or an untrusted pathname.
+        """
+        root_identity = self._durable_root()
+        with self.persist._rw():
+            with self._directory(root_identity=root_identity) as directory:
+                if directory is None:
+                    raise SecureStorageError("Secure enrollment directory unavailable")
+                temporary = ".state-" + secrets.token_hex(16)
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                             os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=directory)
+                try:
+                    with os.fdopen(fd, "wb") as output:
+                        output.write(data)
+                        output.flush()
+                        os.fsync(output.fileno())
+                    os.replace(temporary, filename, src_dir_fd=directory, dst_dir_fd=directory)
+                    os.fsync(directory)
+                finally:
+                    try:
+                        os.unlink(temporary, dir_fd=directory)
+                    except FileNotFoundError:
+                        pass
+
+    def write_checkpoint(self, enrollment, proof, phase):
+        """Store nonsensitive migration evidence before irreversible stages."""
+        from .migration_proof import MigrationProof
+        require_service_stopped()
+        if (not isinstance(proof, MigrationProof) or phase not in _PHASES or
+                proof.target.partuuid != enrollment.partuuid or
+                proof.target.serial != enrollment.serial or proof.target.wwn != enrollment.wwn or
+                proof.primary.ciphertext_sha256 != proof.secondary.ciphertext_sha256 or
+                proof.primary.manifest_sha256 != proof.secondary.manifest_sha256):
+            raise SecureStorageError("Invalid migration checkpoint")
+        record = {"version": 1, "phase": phase, "luks_uuid": enrollment.luks_uuid,
+                  "filesystem_uuid": enrollment.filesystem_uuid, "partuuid": enrollment.partuuid,
+                  "primary_name": proof.primary.name, "primary_uuid": proof.primary.filesystem_uuid,
+                  "secondary_name": proof.secondary.name, "secondary_uuid": proof.secondary.filesystem_uuid,
+                  "ciphertext_sha256": proof.primary.ciphertext_sha256,
+                  "manifest_sha256": proof.primary.manifest_sha256}
+        with _LOCK:
+            if self.load() != enrollment or enrollment.state != "pending":
+                raise SecureStorageError("Pending enrollment changed")
+            self._replace_private(CHECKPOINT, json.dumps(record, sort_keys=True).encode("ascii"))
+
+    def load_checkpoint(self, enrollment):
+        """Read only durable, root-private recovery evidence (never keys)."""
+        with _LOCK:
+            if self.load() != enrollment:
+                raise SecureStorageError("Enrollment changed")
+            try:
+                with self._directory() as directory:
+                    if directory is None:
+                        raise SecureStorageError("Migration checkpoint unavailable")
+                    fd = os.open(CHECKPOINT, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK |
+                                 os.O_CLOEXEC, dir_fd=directory)
+                    try:
+                        info = os.fstat(fd)
+                        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or
+                                info.st_nlink != 1 or info.st_dev != os.fstat(directory).st_dev or
+                                not 0 < info.st_size <= MAX_RECORD):
+                            raise SecureStorageError("Invalid migration checkpoint file")
+                        with os.fdopen(os.dup(fd), "rb") as stream:
+                            record = json.loads(stream.read(MAX_RECORD + 1), object_pairs_hook=_unique)
+                    finally:
+                        os.close(fd)
+                if (not isinstance(record, dict) or set(record) != {"version", "phase", "luks_uuid",
+                        "filesystem_uuid", "partuuid", "primary_name", "primary_uuid", "secondary_name",
+                        "secondary_uuid", "ciphertext_sha256", "manifest_sha256"} or
+                        type(record["version"]) is not int or record["version"] != 1 or
+                        record["phase"] not in _PHASES or
+                        (record["luks_uuid"], record["filesystem_uuid"], record["partuuid"]) !=
+                        (enrollment.luks_uuid, enrollment.filesystem_uuid, enrollment.partuuid) or
+                        any(not isinstance(record[k], str) or not re.fullmatch(r"[0-9a-f]{64}", record[k])
+                            for k in ("ciphertext_sha256", "manifest_sha256")) or
+                        any(not isinstance(record[k], str) or not re.fullmatch(
+                            r"easyscreen-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.tar\.age", record[k])
+                            for k in ("primary_name", "secondary_name"))):
+                    raise SecureStorageError("Migration checkpoint identity invalid")
+                return record
+            except (OSError, ValueError, TypeError):
+                raise SecureStorageError("Migration checkpoint unavailable or invalid") from None
+
+    def advance_restore_checkpoint(self, enrollment, phase):
+        """Advance only the restore portion; never replace recovery evidence."""
+        require_service_stopped()
+        if phase not in ("restoring", "restore_failed", "restored"):
+            raise SecureStorageError("Invalid recovery phase")
+        with _LOCK:
+            record = self.load_checkpoint(enrollment)
+            if enrollment.state != "pending" or record["phase"] not in (
+                    "filesystem_created", "restoring", "restore_failed", "restored"):
+                raise SecureStorageError("Filesystem creation not durably verified")
+            record["phase"] = phase
+            self._replace_private(CHECKPOINT, json.dumps(record, sort_keys=True).encode("ascii"))
+
+    def activate_after_restore(self, enrollment, receipt):
+        """Make exactly the existing pending key active only after disk verification.
+
+        The restore receipt is internal evidence, not accepted from HTTP or
+        directly trusted: re-read the actual published filesystem and SQLite.
+        """
+        from .backup_restore import RestoreReceipt, verify_restored_volume
+        require_service_stopped()
+        with _LOCK:
+            if self.load() != enrollment or enrollment.state != "pending":
+                raise SecureStorageError("Pending enrollment changed")
+            checkpoint = self.load_checkpoint(enrollment)
+            if (not isinstance(receipt, RestoreReceipt) or checkpoint["phase"] not in ("restoring", "restored", "restore_failed") or
+                    receipt.ciphertext_sha256 != checkpoint["ciphertext_sha256"] or
+                    receipt.manifest_sha256 != checkpoint["manifest_sha256"]):
+                raise SecureStorageError("Restoration does not match durable migration evidence")
+            if verify_restored_volume(enrollment, receipt) is not True:
+                raise SecureStorageError("Restored volume verification incomplete")
+            require_service_stopped()
+            if self.load() != enrollment:
+                raise SecureStorageError("Pending enrollment changed during verification")
+            active = dataclasses.replace(enrollment, state="active")
+            # The restore had already been fully fsynced and re-read. A power
+            # cut here leaves either the original pending record or the active
+            # record with the same previously generated key and volume IDs.
+            self._replace_private(RECORD, json.dumps(_record(active), sort_keys=True).encode("ascii"))
+            if self.load() != active:
+                raise SecureStorageError("Durable activation could not be verified")
+            return active

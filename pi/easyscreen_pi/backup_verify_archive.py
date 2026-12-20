@@ -1,10 +1,11 @@
 """Strict, streaming verification of EasyScreen's version 1 tar payload.
 
 Only the subset emitted by backup_archive.stream_archive is accepted. No
-archive member is extracted to a path; only the expected SQLite member is
-copied to a caller-owned scratch stream. PAX extensions for path, size and
+archive member is extracted by this parser; a caller-owned sink can stage
+validated payloads, or only copy the expected SQLite member. PAX extensions for path, size and
 mtime are supported, including non-ASCII filenames and files over 8 GiB.
 """
+import contextlib
 import hashlib
 import json
 import re
@@ -100,8 +101,10 @@ def _apply_pax(info, fields):
         if not re.fullmatch(rb"[0-9]{1,20}", fields[b"size"]):
             raise BackupVerificationError("Invalid PAX member size")
         info.size = int(fields[b"size"])
-    if b"mtime" in fields and not re.fullmatch(rb"-?[0-9]{1,20}", fields[b"mtime"]):
-        raise BackupVerificationError("Invalid PAX timestamp")
+    if b"mtime" in fields:
+        if not re.fullmatch(rb"-?[0-9]{1,20}", fields[b"mtime"]):
+            raise BackupVerificationError("Invalid PAX timestamp")
+        info.mtime = int(fields[b"mtime"])
     return info
 
 
@@ -144,11 +147,14 @@ def _read_payload(reader, size, snapshot_output=None):
 
 
 def verify_archive(source, snapshot_output, *, max_bytes,
-                   database_relative="easyscreen/drives.db", expected_manifest=None):
+                   database_relative="easyscreen/drives.db", expected_manifest=None,
+                   payload_sink=None, include_manifest=False):
     """Consume and check all plaintext, including exact end-of-archive padding.
 
     Caller must still establish successful authenticated age decryption before
-    trusting any results or opening the staged SQLite snapshot.
+    trusting any results or opening the staged SQLite snapshot. A restore
+    sink may stage only validated directory/regular-file entries; its data
+    remains untrusted until age exits successfully and the manifest matches.
     """
     database_name = payload_name(database_relative)
     reader = _Reader(source, max_bytes)
@@ -192,11 +198,15 @@ def verify_archive(source, snapshot_output, *, max_bytes,
             if info.type == tarfile.DIRTYPE:
                 if info.size or info.name == database_name:
                     raise BackupVerificationError("Invalid archive directory")
+                if payload_sink is not None:
+                    payload_sink.directory(relative, info)
                 entry = {"path": relative, "kind": "directory"}
             else:
                 database = info.name == database_name
-                digest = _read_payload(reader, info.size,
-                                       snapshot_output if database else None)
+                output = (payload_sink.file(relative, info) if payload_sink is not None else
+                          contextlib.nullcontext(snapshot_output if database else None))
+                with output as sink:
+                    digest = _read_payload(reader, info.size, sink)
                 entry = {"path": relative, "kind": "sqlite_snapshot" if database else "file",
                          "size_bytes": info.size, "sha256": digest}
             entries[info.name] = entry
@@ -212,11 +222,14 @@ def verify_archive(source, snapshot_output, *, max_bytes,
             raise BackupVerificationError("Backup manifest does not match archive contents")
         if expected_manifest is not None and _canonical_json(expected_manifest) != _canonical_json(measured):
             raise BackupVerificationError("Backup does not match the original inventory manifest")
-        return {"manifest_sha256": hashlib.sha256(_canonical_json(measured)).hexdigest(),
+        result = {"manifest_sha256": hashlib.sha256(_canonical_json(measured)).hexdigest(),
                 "member_count": len(entries),
                 "file_count": sum(e["kind"] != "directory" for e in entries.values()),
                 "payload_bytes": sum(e.get("size_bytes", 0) for e in entries.values()),
                 "database_bytes": entries[database_name]["size_bytes"],
                 "source_manifest_matched": expected_manifest is not None}
+        if include_manifest:
+            result["manifest"] = measured
+        return result
     except (ValueError, UnicodeError, RecursionError):
         raise BackupVerificationError("Invalid archive structure or manifest") from None
