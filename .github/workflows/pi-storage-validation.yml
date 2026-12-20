@@ -1,0 +1,36 @@
+name: Pi storage validation
+on:
+  pull_request:
+    paths:
+      - 'pi/**'
+      - 'test/pi/**'
+      - '.github/workflows/pi-storage-validation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'pi/**'
+      - 'test/pi/**'
+      - '.github/workflows/pi-storage-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage-tests:
+    name: Pi encrypted storage regression and isolated lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install real storage utilities
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age cryptsetup e2fsprogs util-linux udev
+          command -v age
+      - name: Storage regression with real age
+        run: PYTHONPATH=pi python3 -m unittest discover -s pi/tests -v
+      - name: Real LUKS2 and EXT4 disposable lifecycle
+        run: |
+          sudo modprobe loop
+          sudo unshare --mount --propagation private env \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            PYTHONPATH="$GITHUB_WORKSPACE/pi" /usr/bin/python3 -m easyscreen_pi.hardware_test_fixture
