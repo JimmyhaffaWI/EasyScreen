@@ -15,7 +15,7 @@ class StorageDiagnosticError(RuntimeError):
 
 LSBLK_COMMAND = (
     "lsblk", "--json", "--bytes", "--tree", "--output",
-    "NAME,PATH,TYPE,TRAN,MODEL,SERIAL,WWN,PKNAME,UUID,PARTUUID,MAJ:MIN",
+    "NAME,PATH,TYPE,TRAN,MODEL,SERIAL,WWN,PKNAME,UUID,PARTUUID,MAJ:MIN,FSTYPE,FSVER",
 )
 
 
@@ -49,6 +49,7 @@ def usb_inventory(run=subprocess.run):
                     "major_minor": part["maj:min"],
                     "uuid": part.get("uuid"),
                     "partuuid": part.get("partuuid"),
+                    "filesystem": filesystem_info(part),
                 })
             inventory.append({
                 "path": disk["path"],
@@ -57,6 +58,7 @@ def usb_inventory(run=subprocess.run):
                 "serial": disk.get("serial"),
                 "wwn": disk.get("wwn"),
                 "uuid": disk.get("uuid"),
+                "filesystem": filesystem_info(disk),
                 "partitions": partitions,
             })
         return inventory
@@ -263,3 +265,23 @@ def validate_usb_identities(inventory):
                 if value in values:
                     raise StorageDiagnosticError("Ambiguous USB " + key)
                 values.add(value)
+
+
+def filesystem_info(device):
+    """Describe the signature reported by lsblk, without probing or mounting.
+
+    Missing signatures are unknown, not proof that a device is empty.
+    """
+    raw = device.get("fstype")
+    version = device.get("fsver")
+    kind = raw.strip().lower() if isinstance(raw, str) else ""
+    if kind == "vfat":
+        category = "fat"
+    elif kind in ("exfat", "ext4"):
+        category = kind
+    elif kind == "crypto_luks":
+        category = "encrypted"
+    else:
+        category = "unsupported" if kind else "unknown"
+    return {"type": kind or None, "version": version or None,
+            "category": category}
