@@ -215,6 +215,7 @@ class BackupManager:
             verified = dict(self.verified)
         if not secure:
             result["reason"] = "Open the installer through a local SSH tunnel to enter a recovery passphrase."
+            result["job"] = {"running": False, "phase": "unavailable", "message": ""}
             return result
         try:
             with _backup_volume() as (directory, fd, mount, disk, uuid, encrypted):
@@ -227,7 +228,8 @@ class BackupManager:
                     proof = verified.get((uuid, path.name))
                     valid = bool(proof and proof["identity"] == _file_identity(info))
                     result["backups"].append({"name": path.name, "size_bytes": info.st_size,
-                                              "verified": valid, "sha256": proof["sha256"] if valid else None})
+                                              "verified": valid, "source_manifest_matched": bool(valid and proof["source_manifest_matched"]),
+                                              "sha256": proof["sha256"] if valid else None})
                 result["available_bytes"] = _space(Path("/proc/self/fd") / str(fd))
                 if result["job"]["running"]:
                     return result
@@ -268,6 +270,8 @@ class BackupManager:
             if getattr(self.app, "maintenance_pending", False):
                 raise BackupJobError("Wait until the scheduled maintenance restart completes")
             with self.lock:
+                if self.job["running"]:
+                    raise BackupJobError("A backup job is already running")
                 self.job = {"running": True, "phase": action, "message": "Checking storage"}
             worker = threading.Thread(target=self._work, args=(action, name, secret),
                                       name="usb-backup", daemon=True)
@@ -333,7 +337,8 @@ class BackupManager:
                                         expected_identity["ctime_ns"]):
                         raise BackupJobError("Backup file changed after verification")
             with self.lock:
-                self.verified[(uuid, name)] = {"identity": identity_now, "sha256": checked["ciphertext_sha256"]}
+                self.verified[(uuid, name)] = {"identity": identity_now, "sha256": checked["ciphertext_sha256"],
+                                               "source_manifest_matched": checked["source_manifest_matched"]}
             self._finish(True, "Encrypted backup verified. Download and keep an independent copy.")
         except BackupJobError as exc:
             self._finish(False, str(exc))
