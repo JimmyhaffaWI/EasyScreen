@@ -19,6 +19,7 @@ from easyscreen_pi import backup_verify as verification
 from easyscreen_pi.backup_archive import stream_archive
 from easyscreen_pi.backup_encrypt import _encrypt_to_fd
 from easyscreen_pi.backup_format import make_manifest
+from easyscreen_pi.backup_restore import _StageSink, _verify_tree
 from easyscreen_pi.backup_verify_archive import BackupVerificationError, verify_archive
 
 _SECRET = "synthetic recovery passphrase only"
@@ -180,6 +181,45 @@ class PortableVerificationTests(unittest.TestCase):
         self.assertEqual(result["ciphertext_sha256"],
                          hashlib.sha256(self.backup.read_bytes()).hexdigest())
 
+    def test_restore_stream_authenticates_and_rehashes_complete_tree(self):
+        with tempfile.TemporaryDirectory(dir=self.stage) as folder:
+            target = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            source = os.open(self.backup, os.O_RDONLY)
+            try:
+                deadline = time.monotonic() + 10
+                sink = _StageSink(target, os.fstat(target).st_dev, deadline)
+                result = verification._decrypt_archive(
+                    source, None, bytearray(_SECRET, "utf-8"), deadline=deadline,
+                    prompt_timeout=3, max_bytes=self.backup.stat().st_size,
+                    database_relative=_DB, expected_manifest=self.manifest,
+                    payload_sink=sink, include_manifest=True)
+                sink.finish()
+                _verify_tree(target, result["manifest"], deadline=deadline)
+                verification._check_sqlite(Path(folder) / _DB, deadline, ("events", "learn"))
+                self.assertEqual((Path(folder) / _DB).read_bytes(), self.db.read_bytes())
+                self.assertEqual(len(list((Path(folder) / "easyscreen").iterdir())), 2)
+            finally:
+                os.close(source)
+                os.close(target)
+
+    def test_restore_stream_rejects_late_authentication_failure(self):
+        self.install_cli(exit_code=1)
+        with tempfile.TemporaryDirectory(dir=self.stage) as folder:
+            target = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            source = os.open(self.backup, os.O_RDONLY)
+            try:
+                deadline = time.monotonic() + 10
+                sink = _StageSink(target, os.fstat(target).st_dev, deadline)
+                with self.assertRaises(BackupVerificationError):
+                    verification._decrypt_archive(
+                        source, None, bytearray(_SECRET, "utf-8"), deadline=deadline,
+                        prompt_timeout=3, max_bytes=self.backup.stat().st_size,
+                        database_relative=_DB, expected_manifest=self.manifest,
+                        payload_sink=sink, include_manifest=True)
+            finally:
+                os.close(source)
+                os.close(target)
+
     def test_wrong_passphrase(self):
         with self.assertRaises(BackupVerificationError):
             self.verify(passphrase="wrong synthetic passphrase")
@@ -262,6 +302,26 @@ class RealAgeRoundTripTests(unittest.TestCase):
             self.assertTrue(result["source_manifest_matched"])
             self.assertNotIn(_PAYLOAD, backup.read_bytes())
             self.assertEqual(list(stage.iterdir()), [])
+            # Also exercise actual age decryption through the S8 full-tree sink.
+            with tempfile.TemporaryDirectory(dir=stage) as folder:
+                target = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+                ciphertext = os.open(backup, os.O_RDONLY)
+                try:
+                    deadline = time.monotonic() + 120
+                    sink = _StageSink(target, os.fstat(target).st_dev, deadline)
+                    restored = verification._decrypt_archive(
+                        ciphertext, None, bytearray(_SECRET, "utf-8"),
+                        deadline=deadline, prompt_timeout=15, max_bytes=backup.stat().st_size,
+                        database_relative=_DB, expected_manifest=manifest,
+                        payload_sink=sink, include_manifest=True)
+                    sink.finish()
+                    _verify_tree(target, restored["manifest"], deadline=deadline)
+                    verification._check_sqlite(Path(folder) / _DB, deadline, ("events", "learn"))
+                    self.assertEqual((Path(folder) / _DB).read_bytes(), db_copy.read_bytes())
+                    self.assertEqual((Path(folder) / "easyscreen/map.pmtiles").read_bytes(), _PAYLOAD)
+                finally:
+                    os.close(ciphertext)
+                    os.close(target)
             with self.assertRaises(BackupVerificationError):
                 verification.verify_encrypted_backup(
                     backup, "wrong synthetic recovery passphrase", staging_directory=stage,
@@ -281,3 +341,4 @@ class RealAgeRoundTripTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
