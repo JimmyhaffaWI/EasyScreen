@@ -5,7 +5,10 @@ from select_ci import ALL, select
 
 class SelectionTests(unittest.TestCase):
     def test_pi_only(self):
-        self.assertEqual(select(["pi/install.sh", "test/pi/run.sh"]), [])
+        self.assertEqual(select(["pi/install.sh", "test/pi/run.sh",
+                                 ".github/workflows/pi-storage-validation.yml"]), [])
+        self.assertEqual(select([".github/workflows/pi-storage-validation.yml",
+                                 "src/core/main.cpp"]), ALL)
 
     def test_documentation(self):
         docs = ["README.md", "docs/BOARDS.md", "AGENTS.md", "PROJECT_MAP.md", "DEVELOPMENT_STATUS.md"]
