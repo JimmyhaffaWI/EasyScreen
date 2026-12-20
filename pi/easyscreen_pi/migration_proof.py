@@ -20,7 +20,7 @@ from .backup_jobs import (_backup_volume, _file_identity, _open_archive,
 from .backup_prepare import backup_inventory, snapshot_database
 from .backup_verify import verify_encrypted_backup
 from .migration_identity import (MigrationError, TargetIdentity, _sysfs_number,
-                                 require_service_stopped, revalidate_target)
+                                 exclusive_readonly_target, require_service_stopped, revalidate_target)
 from .storage import BACKUP_MOUNT, BACKUP_COPY_MOUNT, MOUNT
 
 _DATABASE = "easyscreen/drives.db"
@@ -260,4 +260,5 @@ def recheck_migration_evidence(proof, *, timeout=21600):
                 raise MigrationError("Recovery proofs do not agree")
             require_service_stopped()
             revalidate_target(proof.target, "unmounted")
-            yield proof
+            with exclusive_readonly_target(proof.target):
+                yield proof
