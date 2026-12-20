@@ -31,11 +31,11 @@ static crowhorizon::Data makeHorizonData(const View& v,const LiveSnapshot& s,con
   piManualStatus(d.piStatus,sizeof d.piStatus,d.piColor);
  }
  if(v.mode==M_ALERT){
-  d.mode=Mode::Radar;
+  d.mode=crowhorizon::Mode::Radar;
   if(primary<0){snprintf(d.band,sizeof d.band,"ALERT");d.meter=false;return d;}
   const auto& a=s.alerts.alerts[primary];
   const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
-  d.mode=laser?Mode::Laser:Mode::Radar;d.meter=!laser;d.direction=a.dir;d.strength=a.strength;
+  d.mode=laser?crowhorizon::Mode::Laser:crowhorizon::Mode::Radar;d.meter=!laser;d.direction=a.dir;d.strength=a.strength;
   snprintf(d.title,sizeof d.title,"%s",laser?"LASER ALERT":"RADAR ALERT");
   snprintf(d.band,sizeof d.band,"%s",r8::alertLabel(a).c_str());
   if(a.hasFreq)snprintf(d.detail,sizeof d.detail,"%.3f GHz",a.freqGhz);
@@ -56,12 +56,12 @@ static crowhorizon::Data makeHorizonData(const View& v,const LiveSnapshot& s,con
     snprintf(d.lock,sizeof d.lock,"%s",d.locked?"UNLOCK":"LOCK OUT");
   }
  }else if(v.mode==M_CAM){
-  d.mode=Mode::Camera;d.meter=false;
+  d.mode=crowhorizon::Mode::Camera;d.meter=false;
   snprintf(d.title,sizeof d.title,"CAMERA ALERT");snprintf(d.band,sizeof d.band,"%s",r8::camLabel(v.camKind).c_str());
   if(v.camDist>=0)snprintf(d.detail,sizeof d.detail,"%d FT",v.camDist);
   if(gAlertBtns){d.actions=true;snprintf(d.mute,sizeof d.mute,"MUTE");}
  }else if(pv.link==1&&pv.on){
-  d.mode=Mode::Pi;d.strength=pv.str;
+  d.mode=crowhorizon::Mode::Pi;d.strength=pv.str;
   snprintf(d.title,sizeof d.title,"PI ALERT");
   snprintf(d.band,sizeof d.band,"%s",piKindWord(pv.kind));
   snprintf(d.detail,sizeof d.detail,"%s%s",pv.tag,pv.appr?" - APPROACHING":"");
