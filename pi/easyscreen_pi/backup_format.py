@@ -7,6 +7,7 @@ The archive is an uncompressed POSIX tar stream inside age; the manifest
 and all source names, identifiers and hashes are encrypted with the data.
 This module defines the contract only, not an encryption implementation.
 """
+import hmac
 import re
 from pathlib import PurePosixPath
 
@@ -73,3 +74,29 @@ def make_manifest(entries):
         raise ValueError("Exactly one intelligence database snapshot required")
     return {"format": FORMAT, "version": VERSION, "encryption": ENCRYPTION,
             "members": sorted(members, key=lambda m: m["name"])}
+
+
+def confirm_passphrase(passphrase, confirmation, *, unlock_passphrase=None):
+    """Validate matching recovery inputs without logging or persisting them.
+
+    If a LUKS recovery passphrase is available to the caller, reject reuse.
+    The automatic LUKS key must remain separately generated and managed;
+    this helper cannot establish independence from an unavailable secret.
+    """
+    validate_passphrase(passphrase)
+    validate_passphrase(confirmation)
+    try:
+        secret = passphrase.encode("utf-8")
+        repeated = confirmation.encode("utf-8")
+        if len(secret) > 1024 or len(repeated) > 1024:
+            raise ValueError("Recovery passphrase is too long")
+        if not hmac.compare_digest(secret, repeated):
+            raise ValueError("Recovery passphrases do not match")
+        if unlock_passphrase is not None:
+            if not isinstance(unlock_passphrase, str):
+                raise ValueError("Invalid unlock passphrase comparison input")
+            if hmac.compare_digest(secret, unlock_passphrase.encode("utf-8")):
+                raise ValueError("Backup recovery passphrase must differ from the drive unlock passphrase")
+    except UnicodeEncodeError:
+        raise ValueError("Recovery passphrase contains invalid Unicode") from None
+    return passphrase
