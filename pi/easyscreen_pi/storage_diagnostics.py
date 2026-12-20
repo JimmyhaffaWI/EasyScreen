@@ -95,3 +95,58 @@ def system_mounts(mountinfo="/proc/self/mountinfo"):
         return mounts
     except (OSError, ValueError, IndexError) as exc:
         raise StorageDiagnosticError("Unable to identify critical mounts") from exc
+
+
+def physical_disks(device_id, run=subprocess.run):
+    """Resolve a block device major:minor to every physical disk ancestor.
+
+    lsblk can repeat a mapped device under multiple backing devices; collect
+    every parent edge rather than trusting a single PKNAME. Unknown ancestry
+    raises an error. Results are diagnostic, not permission to format.
+    """
+    try:
+        result = run(list(LSBLK_COMMAND), capture_output=True, text=True,
+                     timeout=15, check=True)
+        roots = json.loads(result.stdout)["blockdevices"]
+        if not isinstance(roots, list):
+            raise ValueError("Invalid block-device tree")
+        nodes, parents = {}, {}
+
+        def visit(node, parent=None):
+            ident = node["maj:min"]
+            major, minor = ident.split(":")
+            if not major.isdigit() or not minor.isdigit():
+                raise ValueError("Invalid block identity")
+            kind, path = node["type"], node["path"]
+            if not kind or not path:
+                raise ValueError("Incomplete block identity")
+            if ident in nodes and nodes[ident] != (kind, path):
+                raise ValueError("Conflicting block identity")
+            nodes[ident] = (kind, path)
+            if parent is not None:
+                parents.setdefault(ident, set()).add(parent)
+            for child in node.get("children") or []:
+                visit(child, ident)
+
+        for root in roots:
+            visit(root)
+
+        def resolve(ident, trail):
+            if ident in trail or ident not in nodes:
+                raise ValueError("Unknown or cyclic block ancestry")
+            kind, path = nodes[ident]
+            upstream = parents.get(ident, set())
+            if kind == "disk" and not upstream:
+                return {(ident, path)}
+            if not upstream:
+                raise ValueError("No physical disk ancestor")
+            disks = set()
+            for parent in upstream:
+                disks.update(resolve(parent, trail | {ident}))
+            return disks
+
+        return [{"major_minor": ident, "path": path}
+                for ident, path in sorted(resolve(device_id, set()))]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError,
+            TypeError, AttributeError, RecursionError) as exc:
+        raise StorageDiagnosticError("Unable to resolve physical disk ancestry") from exc
