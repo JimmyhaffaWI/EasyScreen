@@ -15,7 +15,7 @@ class StorageDiagnosticError(RuntimeError):
 
 LSBLK_COMMAND = (
     "lsblk", "--json", "--bytes", "--tree", "--output",
-    "NAME,PATH,TYPE,TRAN,MODEL,SERIAL,WWN,PKNAME,UUID,PARTUUID,MAJ:MIN,FSTYPE,FSVER,SIZE",
+    "NAME,PATH,TYPE,TRAN,MODEL,SERIAL,WWN,PKNAME,UUID,PARTUUID,MAJ:MIN,FSTYPE,FSVER,SIZE,FSSIZE,FSUSED,FSAVAIL",
 )
 
 
@@ -51,6 +51,7 @@ def usb_inventory(run=subprocess.run):
                     "partuuid": part.get("partuuid"),
                     "filesystem": filesystem_info(part),
                     "capacity_bytes": capacity_bytes(part),
+                    "filesystem_space": filesystem_space(part),
                 })
             inventory.append({
                 "path": disk["path"],
@@ -61,6 +62,7 @@ def usb_inventory(run=subprocess.run):
                 "uuid": disk.get("uuid"),
                 "filesystem": filesystem_info(disk),
                 "capacity_bytes": capacity_bytes(disk),
+                "filesystem_space": filesystem_space(disk),
                 "partitions": partitions,
             })
         return inventory
@@ -309,6 +311,7 @@ def filesystem_info(device):
                 "major_minor": child["maj:min"],
                 "filesystem_type": inner_type or None,
                 "capacity_bytes": capacity_bytes(child),
+                "filesystem_space": filesystem_space(child),
                 "filesystem_version": child.get("fsver") or None,
             })
         encryption["state"] = (
@@ -335,3 +338,21 @@ def capacity_bytes(device):
         except ValueError:
             return None
     return None
+
+
+def filesystem_space(device):
+    """Report lsblk filesystem statistics in bytes, when available.
+
+    Unmounted or inaccessible filesystems normally have no statistics.
+    Available space excludes filesystem reservations; do not derive it
+    from block capacity or assume total equals used plus available.
+    """
+    total = capacity_bytes({"size": device.get("fssize")})
+    used = capacity_bytes({"size": device.get("fsused")})
+    available = capacity_bytes({"size": device.get("fsavail")})
+    if (total is None or total == 0 or used is None or available is None
+            or used > total or available > total or used + available > total):
+        return {"total_bytes": None, "used_bytes": None,
+                "available_bytes": None, "status": "unknown"}
+    return {"total_bytes": total, "used_bytes": used,
+            "available_bytes": available, "status": "reported"}
