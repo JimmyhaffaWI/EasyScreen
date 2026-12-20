@@ -121,3 +121,49 @@ Automatic retries, repeated formatting, forced unmounting, and fallback to
 plaintext are not permitted. S7 key provisioning, S8 restore/worker
 integration and S9 consolidated testing are prerequisites for enabling the
 offline conversion engine.
+
+
+## S7 — Automatic unlock (development branch)
+
+The offline migration worker will generate a random 64-byte automatic key
+and planned LUKS2 and EXT4 UUIDs **before** the first destructive write.
+The enrollment is stored only in the Pi's private persistent system
+directory `/etc/easyscreen-pi-secure` (directly under the verified
+read-only SD backing filesystem when OverlayFS is active). The existing
+SD remount lock is used for an atomic, durable initial write. An existing
+enrollment/key is never replaced. A pending record or an invalid/missing
+previously enrolled key blocks data recording on all USB drives. It cannot
+silently switch to plaintext. The S8 verified restore worker must implement
+the pending-to-active transition; this batch cannot activate a new enrollment.
+
+A separate drive recovery passphrase is required for the new LUKS2
+container and must differ from the portable backup passphrase. The offline
+keyslot helper delivers credentials over stdin and an anonymous memory FD,
+checks both independent keyslots, and never initializes a LUKS header or
+deletes a slot. The random automatic key is not a recovery passphrase and
+is not included in the USB archive.
+
+For an active enrollment, the service checks the original USB hardware
+identity, partition UUID, LUKS2 UUID, current kernel disk incarnation,
+device mapper identity and physical ancestry, EXT4 UUID, journal flag,
+mount ownership and restored database. It then mounts the verified mapper
+using ordered journaling, errors=remount-ro, nodev, nosuid and noexec.
+The existing SQLite WAL and FULL synchronous mode remain unchanged.
+The service will retry a missing enrolled USB through its existing
+reconnection ticker; no forced unmount or unrelated mapping closure is
+permitted. Clean service shutdown closes the database before attempting to
+unmount and lock the encrypted volume. Sudden power loss can still lose
+uncommitted writes; no filesystem can promise that a failing flash drive
+will preserve all data.
+
+An automatic key stored on the Pi protects against removal of the data USB
+alone. It does not protect against theft of both the Pi/system drive and
+the USB, or a privileged compromise of the Pi. Retain the independent
+drive recovery passphrase and portable backup passphrase outside the Pi.
+
+Normal plaintext storage is unchanged for an unenrolled supported Pi.
+Ambiguous system mounts, active swap ancestry, unavailable dependencies,
+missing disk sequence, incorrect credentials or an invalid enrollment fail
+closed. Actual age/cryptsetup interoperability, protected SD persistence,
+hot unplug/replug, startup/shutdown and abrupt-power-loss testing remain
+for S9. No migration has been enabled or deployed.

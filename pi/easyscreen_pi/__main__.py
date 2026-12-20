@@ -11,7 +11,7 @@
   Stop the service first for pair, sdr and spotter (sudo systemctl stop easyscreen-pi): only one program can use the
   Spotter's port, the SDR or pairing at a time.
 """
-import argparse, asyncio, json, logging, os, sys, time
+import argparse, asyncio, json, logging, os, signal, sys, threading, time
 
 from . import VERSION, freqs as fq, health, netinfo, sdr as sdrmod, web
 from .persist import Persist
@@ -59,11 +59,21 @@ async def cmd_run(cfg, conf_path):
     # The USB flash drive: the drive log (map + learning), the offline map and the places live there.
     from .eventlog import EventLog
     from .storage import Storage
-    storage = Storage()
+    from .secure_storage import EncryptedStorage
+    storage = Storage(secure=EncryptedStorage(persist))
 
     recovering = False
+    stopping = False
+    storage_work = threading.Lock()
+    stop_event = asyncio.Event()
+    loop.add_signal_handler(signal.SIGTERM, stop_event.set)
 
     def open_storage():
+        with storage_work:
+            if not stopping:
+                _open_storage()
+
+    def _open_storage():
         nonlocal recovering
         # Close failed handles before attempting to unmount or reopen the volume.
         old = hub.events
@@ -131,13 +141,43 @@ async def cmd_run(cfg, conf_path):
                 if boot_update is not None:
                     await loop.run_in_executor(None, persist.confirm_update, update_marker, boot_update)
 
+    server = None
     if cfg.web_port:
         try:
-            web.serve(App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, storage=storage), cfg.web_port)
+            server = web.serve(App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, storage=storage), cfg.web_port)
         except OSError as e:
             logging.warning("phone page not started (port %d: %s)", cfg.web_port, e)
     logging.info("EasyScreen Pi box %s: %s", VERSION, ", ".join("%s: %d bands" % (p[0], len(p[5])) for p in plan(cfg, area.chans)) or "no SDR bands")
-    await asyncio.gather(link.run(), ticker())
+    work = asyncio.gather(link.run(), ticker())
+    stop_task = asyncio.create_task(stop_event.wait())
+    try:
+        done, _ = await asyncio.wait((work, stop_task), return_when=asyncio.FIRST_COMPLETED)
+        if work in done:
+            await work
+    finally:
+        stopping = True
+        work.cancel()
+        stop_task.cancel()
+        await asyncio.gather(work, stop_task, return_exceptions=True)
+        if server is not None:
+            await loop.run_in_executor(None, server.shutdown)
+            server.server_close()
+
+        def close_storage():
+            # Wait for any in-flight storage discovery before detaching DB.
+            with storage_work:
+                old, hub.events = hub.events, None
+                try:
+                    if old is not None:
+                        old.close()
+                finally:
+                    storage.shutdown()
+        try:
+            await loop.run_in_executor(None, close_storage)
+        except Exception:
+            logging.warning("Clean encrypted storage shutdown could not complete; no forced unmount")
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
 
 
 async def cmd_sdr(cfg):

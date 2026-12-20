@@ -310,6 +310,7 @@ def filesystem_info(device):
                 "path": child["path"],
                 "major_minor": child["maj:min"],
                 "filesystem_type": inner_type or None,
+                "uuid": child.get("uuid"),
                 "capacity_bytes": capacity_bytes(child),
                 "filesystem_space": filesystem_space(child),
                 "filesystem_version": child.get("fsver") or None,
