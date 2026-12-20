@@ -95,11 +95,19 @@ static int menuBonds=-2;
 #if CROWPANEL_NATIVE_RADAR
 static bool classicInfoMatch=true,classicClockPanel=false,classicOwnColors=false;
 static int classicFrameColor=5;
+#if CROWPANEL_UNIDEN
+static bool unidenScanBar=true;
+static uint8_t unidenInfoExtra=0; // 1 speed + heading, 2 altitude
+#endif
 static int classicPickerPage=0,classicColorsPage=0;
 static constexpr int CLASSIC_INFO=21,CLASSIC_COLORS=22;
 static const char* classicInfoName(){
  if(classicClockPanel)return "Clock";
  if(classicInfoMatch)return "Match detector";
+#if CROWPANEL_UNIDEN
+ if(unidenInfoExtra==1)return "Speed + heading";
+ if(unidenInfoExtra==2)return "Altitude";
+#endif
  if(gInfo>=0&&gInfo<IB_N)return IB_NAME[gInfo];
 #ifdef HAVE_BRANDS
  if(gInfo>=IB_N&&gInfo<IB_N+NBRANDS)return BRANDS[gInfo-IB_N].name;
@@ -125,27 +133,42 @@ static unsigned classicBand(const r8::DetSettings& d,r8::BandGrp b,char dir,int 
 }
 static unsigned classicAccent(const r8::DetSettings& d){return CROWPANEL_UNIDEN&&gV1Active&&!classicOwnColors?0xFF2A1E:r8::BG_PALETTE[(classicOwnColors?classicFrameColor:d.bgColor)&7];}
 static void classicLoad(){
- classicInfoMatch=CROWPANEL_UNIDEN||prefs.getBool("ibmatch",true);
- classicClockPanel=!CROWPANEL_UNIDEN&&prefs.getBool("clclock",false);
+ classicInfoMatch=prefs.getBool("ibmatch",true);
+ classicClockPanel=prefs.getBool("clclock",false);
+#if CROWPANEL_UNIDEN
+ unidenScanBar=prefs.getBool("uscan",true);
+ unidenInfoExtra=prefs.getUChar("uiboxextra",0);
+ if(unidenInfoExtra>2)unidenInfoExtra=0;
+ if(classicClockPanel||classicInfoMatch)unidenInfoExtra=0;
+#endif
  classicOwnColors=prefs.getUChar("colsrc",0)!=0;
  classicFrameColor=prefs.getUChar("frame",5)&7;
 }
 static int classicChoice(int i){
+#if CROWPANEL_UNIDEN
+ // Common numeric choices first, then the same logo/brand IDs as Classic.
+ const int first[]={-1,IB_SPEED,-3,IB_VOLT,IB_COMPASS,-4,-2};
+ if(i>=0&&i<7)return first[i];
+ return i-7+IB_LOGO1;
+#else
  if(i==0)return -1; // match detector
  if(i==1)return -2; // local clock
  return i-2;
+#endif
 }
 static const char* classicChoiceName(int i){
  const int v=classicChoice(i);
  if(v==-1)return "Match detector";
  if(v==-2)return "Clock";
+ if(v==-3)return "Speed + heading";
+ if(v==-4)return "Altitude";
  if(v>=0&&v<IB_N)return IB_NAME[v];
 #ifdef HAVE_BRANDS
  if(v>=IB_N&&v<IB_N+NBRANDS)return BRANDS[v-IB_N].name;
 #endif
  return "";
 }
-static constexpr int classicChoiceCount=2+IB_N+NBRANDS;
+static constexpr int classicChoiceCount=CROWPANEL_UNIDEN?7+IB_N-IB_LOGO1+NBRANDS:2+IB_N+NBRANDS;
 static void drawClassicPicker(){
  auto& g=*renderer;const unsigned a=classicAccent(snap().det);
  const bool info=menuPage==CLASSIC_INFO;
@@ -159,7 +182,18 @@ static void drawClassicPicker(){
   const int y=36+row*40;
   const char* name=info?classicChoiceName(i):i==0?"Color source":i==1?"Frame color":AB_NAME[i-2];
   const char* val="";
-  if(info){const int v=classicChoice(i);val=(v==-2&&classicClockPanel)||(v==-1&&!classicClockPanel&&classicInfoMatch)||(v>=0&&!classicClockPanel&&!classicInfoMatch&&gInfo==v)?"Selected":">";}
+  if(info){
+    const int v=classicChoice(i);
+    bool selected=(v==-2&&classicClockPanel)||(v==-1&&!classicClockPanel&&classicInfoMatch);
+    if(!classicClockPanel&&!classicInfoMatch){
+#if CROWPANEL_UNIDEN
+     selected=selected||(unidenInfoExtra==1?v==-3:unidenInfoExtra==2?v==-4:v>=0&&gInfo==v);
+#else
+     selected=selected||(v>=0&&gInfo==v);
+#endif
+    }
+    val=selected?"Selected":">";
+  }
   else if(i==0)val=classicOwnColors?"Display only":"Match detector";
   else if(!classicOwnColors)val="Detector";
   else if(i==1)val=r8::BG_NAMES[classicFrameColor];
@@ -181,6 +215,10 @@ static void classicPickerTap(int x,int y){
  const int i=page*4+(y-36)/40;if(i>=total)return;
  if(info){
   const int v=classicChoice(i);classicClockPanel=v==-2;classicInfoMatch=v==-1;
+#if CROWPANEL_UNIDEN
+  unidenInfoExtra=v==-3?1:v==-4?2:0;
+  prefs.putUChar("uiboxextra",unidenInfoExtra);
+#endif
   if(v>=0){gInfo=v;prefs.putUChar("ibox",gInfo);}
   prefs.putBool("clclock",classicClockPanel);prefs.putBool("ibmatch",classicInfoMatch);menuPage=crowmenu::Display;
  }else if(i==0){classicOwnColors=!classicOwnColors;prefs.putUChar("colsrc",classicOwnColors);}
@@ -776,6 +814,9 @@ static void drawMenu(){
   const char* value=">";
   switch(item){
    case I::Brightness:value=brightness;break;
+#if CROWPANEL_UNIDEN
+   case I::ScanBar:value=unidenScanBar?"ON":"OFF";break;
+#endif
    case I::Layout:value=LY_NAME[gLayout>=0&&gLayout<LY_N?gLayout:LY_NORMAL];break;
    case I::InfoPanel:
 #if CROWPANEL_NATIVE_RADAR
@@ -808,7 +849,7 @@ static void drawMenu(){
   const int y=crowmenu::rowY(i);
   constexpr unsigned panel=0x18232D;
   g.rect(crowmenu::rowLeft,y,crowmenu::rowWidth,crowmenu::rowHeight,panel);
-  g.textBg(16,y,148,crowmenu::rowHeight,CROWPANEL_CLASSIC&&item==I::InfoPanel?"Information box":CROWPANEL_NATIVE_RADAR&&item==I::Accent?"Colors":crowmenu::label(item),strata::white,0,panel,true);
+  g.textBg(16,y,148,crowmenu::rowHeight,CROWPANEL_NATIVE_RADAR&&item==I::InfoPanel?"Information box":CROWPANEL_NATIVE_RADAR&&item==I::Accent?"Colors":crowmenu::label(item),strata::white,0,panel,true);
   g.textBg(166,y,138,crowmenu::rowHeight,value,accent,0,panel);
  }
  g.endFrame();
@@ -866,6 +907,11 @@ static void menuTap(int x,int y){
   case I::OpenVehicle:menuPage=crowmenu::Vehicle;break;
   case I::AlertButtons:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
   case I::Brightness:menuPage=15;break;
+  case I::ScanBar:
+#if CROWPANEL_UNIDEN
+   unidenScanBar=!unidenScanBar;prefs.putBool("uscan",unidenScanBar);classicLive.invalidate();
+#endif
+   break;
   case I::Layout:gLayout=(gLayout>=0&&gLayout<LY_N?(gLayout+1)%LY_N:LY_NORMAL);prefs.putUChar("layout",(uint8_t)gLayout);requestRebuild();break;
   case I::InfoPanel:
 #if CROWPANEL_NATIVE_RADAR
@@ -993,11 +1039,21 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
  Data d;d.accent=classicAccent(s.det);d.bandColor=d.accent;
  const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  const auto& t=s.tel;const bool kmh=s.det.kmh;
- const int left=CROWPANEL_UNIDEN&&gV1Active?r8::LD_VOLTAGE:classicInfoMatch?s.det.leftDisplay:gInfo==IB_VOLT?r8::LD_VOLTAGE:gInfo==IB_COMPASS?r8::LD_COMPASS:r8::LD_SPEED;
+ int left=classicInfoMatch?(CROWPANEL_UNIDEN&&gV1Active?r8::LD_VOLTAGE:s.det.leftDisplay):gInfo==IB_VOLT?r8::LD_VOLTAGE:gInfo==IB_COMPASS?r8::LD_COMPASS:r8::LD_SPEED;
+#if CROWPANEL_UNIDEN
+ if(!classicInfoMatch&&!classicClockPanel){
+  if(unidenInfoExtra==1)left=r8::LD_SPEED_COMPASS;
+  else if(unidenInfoExtra==2)left=r8::LD_ALTITUDE;
+ }
+#endif
  if(classicClockPanel){
   strata::Data clock;strata::clockText(clock,time(nullptr),gStrataZone,gStrata12h);
   snprintf(d.info,sizeof d.info,"%s",clock.clock);snprintf(d.infoTop,sizeof d.infoTop,"CLOCK");
- }else if(!classicInfoMatch&&gInfo>=IB_LOGO1){
+ }else if(!classicInfoMatch&&gInfo>=IB_LOGO1
+#if CROWPANEL_UNIDEN
+   &&!unidenInfoExtra
+#endif
+ ){
   snprintf(d.info,sizeof d.info,"%s",classicInfoName());
   d.logoMake=0;d.logoStyle=strata::TEXT_ONLY;
   if(gInfo==IB_LOGO1||gInfo==IB_LOGO2){d.logoMake=8;d.logoStyle=gInfo==IB_LOGO1?strata::CUSTOM_1:strata::CUSTOM_2;}
@@ -1091,11 +1147,12 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   if(fresh&&classicOwnColors){if(gArrowCol[AB_CLEAR]>=AC_N)d.band[0]=0;else d.bandColor=r8::ARROW_PALETTE[gArrowCol[AB_CLEAR]];}
   d.scanning=fresh&&v.linkOn;
 #if CROWPANEL_UNIDEN
-  d.scanning=d.scanning&&s.det.displayMode==r8::DM_SCAN&&!gV1Active&&!gEscActive&&!ds1Now();
+  d.scanning=d.scanning&&unidenScanBar;
   d.bandColor=d.accent;
   if(fresh){
-   if(!d.scanning){const char* sens=gEscActive?esc::sensNameFor(gEscSens,gEscCobra):gV1Active||ds1Now()?"LINKED":r8::CITY_NAMES[s.det.cityMode&3];snprintf(d.band,sizeof d.band,"%s",sens?sens:"LINKED");}
-   snprintf(d.state,sizeof d.state,"%s",d.scanning?"SCANNING":"");
+   const char* sens=gEscActive?esc::sensNameFor(gEscSens,gEscCobra):gV1Active||ds1Now()?"LINKED":r8::CITY_NAMES[s.det.cityMode&3];
+   snprintf(d.band,sizeof d.band,"%s",sens?sens:"LINKED");
+   d.state[0]=0;
   }
 #else
   if(d.scanning)snprintf(d.state,sizeof d.state,"%s",s.det.displayMode==r8::DM_MODE?r8::CITY_NAMES[s.det.cityMode&3]:"SCANNING");
@@ -1123,8 +1180,10 @@ static crowuniden::Data makeUnidenData(const View& v,const LiveSnapshot& s,const
  }
  const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  d.v1=gV1Active;
- d.hideInfo=d.v1||!esc::showSpeedBox(gEscActive,unidenSpeedSeen.update(v.connected,fresh&&s.tel.hasSpeed));
- d.bogeyVisible=d.v1&&fresh&&(d.mode==crowuniden::Mode::Idle||d.mode==crowuniden::Mode::Detector);
+ const bool autoSpeed=esc::showSpeedBox(gEscActive,unidenSpeedSeen.update(v.connected,fresh&&s.tel.hasSpeed));
+ const bool matchInfo=classicInfoMatch&&!classicClockPanel;
+ d.hideInfo=matchInfo&&(d.v1||!autoSpeed);
+ d.bogeyVisible=d.v1&&fresh&&(d.mode==crowuniden::Mode::Detector||(d.mode==crowuniden::Mode::Idle&&matchInfo));
  d.bogey=bogeyImage(gV1Bogey,millis());
  static char lockModel[16]="";
  if(!v.connected||strcmp(lockModel,gModelTxt)){

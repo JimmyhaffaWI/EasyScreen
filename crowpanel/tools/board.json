@@ -8,7 +8,7 @@
     {
       "name": "Strata",
       "by": "Jimmyhaffa",
-      "desc": "Native 480 × 320 Strata dashboard.",
+      "desc": "Native 480 \u00d7 320 Strata dashboard.",
       "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
       "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin",
       "shots": [
@@ -41,7 +41,7 @@
     {
       "name": "Classic",
       "by": "Jimmyhaffa",
-      "desc": "Original Classic look tailored to the 480 × 320 CrowPanel.",
+      "desc": "Original Classic look tailored to the 480 \u00d7 320 CrowPanel.",
       "real": "crowpanel_classic/dist/crowpanel_classic-full-0x0.bin",
       "demo": "crowpanel_classic/dist/crowpanel_classic_demo-full-0x0.bin",
       "optionalUntilPublished": true,
@@ -71,14 +71,14 @@
     {
       "name": "Uniden",
       "by": "Vortex Radar",
-      "desc": "EasyScreen Uniden look tailored to the 480 × 320 CrowPanel.",
+      "desc": "EasyScreen Uniden look tailored to the 480 \u00d7 320 CrowPanel.",
       "real": "crowpanel_uniden/dist/crowpanel_uniden-full-0x0.bin",
       "demo": "crowpanel_uniden/dist/crowpanel_uniden_demo-full-0x0.bin",
       "optionalUntilPublished": true,
       "shots": [
         [
           "docs/images/crowpanel-uniden-theme/idle.png",
-          "Clear / scanning"
+          "Sensitivity with scanning bar"
         ],
         [
           "docs/images/crowpanel-uniden-theme/alert.png",
@@ -107,6 +107,14 @@
         [
           "docs/images/crowpanel-uniden-theme/pi-alert.png",
           "Pi police alert controls"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/scan-off.png",
+          "Scanning bar off"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/voltage.png",
+          "Voltage information box"
         ]
       ]
     }
