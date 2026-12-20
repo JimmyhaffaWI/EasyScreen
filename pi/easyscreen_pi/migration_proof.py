@@ -48,11 +48,19 @@ class MigrationProof:
     secondary: CopyProof
     created_monotonic: float
     payload_bytes: int
+    restore_bytes_required: int
 
     # Never interpret a backup proof as permission to destroy the source.
     @property
     def format_authorized(self):
         return False
+
+
+def estimate_restore_bytes(payload_bytes, member_count, capacity_bytes):
+    """Conservative allocation/metadata estimate, not a filesystem guarantee."""
+    if any(type(n) is not int or n < 0 for n in (payload_bytes, member_count, capacity_bytes)):
+        raise MigrationError("Invalid restore capacity estimates")
+    return payload_bytes + member_count * 8192 + max(64 * 1024 * 1024, capacity_bytes // 20)
 
 
 def _hash_stream(stream, *, deadline):
@@ -105,13 +113,17 @@ def _copy_ciphertext(primary, secondary, name, *, deadline):
             os.close(dir_fd)
 
 
-def _verify_copy(volume, mount_path, name, secret, expected, source_device):
+def _verify_copy(volume, mount_path, name, secret, expected, source_device, *, deadline):
     directory, fd, mount, disk, uuid, encrypted = volume
     sequence = _sysfs_number(disk, "diskseq")
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise MigrationError("Final migration verification timed out")
     with _scratch(directory, encrypted, source_device) as stage:
         result = verify_encrypted_backup(directory / name, secret,
                                          staging_directory=stage,
-                                         expected_manifest=expected, source_device=source_device)
+                                         expected_manifest=expected, source_device=source_device,
+                                         timeout=remaining)
     if not all(result.get(key) is True for key in
                ("authenticated", "sqlite_integrity_ok", "source_manifest_matched", "recovery_verified")):
         raise MigrationError("Independent copy did not verify against frozen source manifest")
@@ -187,9 +199,9 @@ def prepare_migration_backups(target, passphrase, confirmation, *,
                                                   timeout=max(0.001, deadline-time.monotonic()))
                 expected = created["manifest"]
             _copy_ciphertext(first[0], second[0], name, deadline=deadline)
-            primary, payload = _verify_copy(first, BACKUP_MOUNT, name, secret, expected, source_device)
+            primary, payload = _verify_copy(first, BACKUP_MOUNT, name, secret, expected, source_device, deadline=deadline)
             secondary, copied_payload = _verify_copy(second, BACKUP_COPY_MOUNT, name, secret,
-                                                     expected, source_device)
+                                                     expected, source_device, deadline=deadline)
             if (primary.ciphertext_sha256 != secondary.ciphertext_sha256 or
                     primary.manifest_sha256 != secondary.manifest_sha256 or payload != copied_payload):
                 raise MigrationError("Independent verified backup copies do not match")
@@ -197,7 +209,10 @@ def prepare_migration_backups(target, passphrase, confirmation, *,
             revalidate_target(target, "frozen")
             if backup_inventory(source) != original:
                 raise MigrationError("Frozen source inventory changed")
-        return MigrationProof(target, primary, secondary, time.monotonic(), payload)
+        restore_required = estimate_restore_bytes(payload, len(expected["members"]), target.capacity_bytes)
+        if restore_required > target.capacity_bytes:
+            raise MigrationError("Encrypted EXT4 capacity estimate is insufficient")
+        return MigrationProof(target, primary, secondary, time.monotonic(), payload, restore_required)
     except MigrationError:
         raise
     except (OSError, RuntimeError, ValueError):
