@@ -68,6 +68,7 @@ class DisposableLoop:
         self.mount = root / "mounted"
         self.device = None
         self.raw = None
+        self.image_identity = None
         self.enrollment = Enrollment("pending", str(uuid.uuid4()), "ci-loop-fixture", "",
                                      str(uuid.uuid4()), str(uuid.uuid4()), secrets.token_bytes(64))
         self.mapper = storage.mapper_name(self.enrollment)
@@ -82,6 +83,8 @@ class DisposableLoop:
             image.write(MAP_BYTES)
             image.flush()
             os.fsync(image.fileno())
+            info = os.fstat(image.fileno())
+            self.image_identity = (info.st_dev, info.st_ino)
         require(not os.path.lexists(self.mapped), "Mapper name already exists")
         image_path = str(self.image)
         match = re.fullmatch(r"/proc/self/fd/([0-9]+)/[^/]+", image_path)
@@ -99,6 +102,9 @@ class DisposableLoop:
     def check_loop(self):
         require(self.raw is not None and self.device == self.raw.path, "No owned loop handle")
         storage._check_raw(self.raw)
+        image = self.image.stat(follow_symlinks=False)
+        require(stat.S_ISREG(image.st_mode) and (image.st_dev, image.st_ino) == self.image_identity,
+                "Disposable image identity changed")
         sysfs = Path("/sys/dev/block") / self.raw.device
         require(Path((sysfs / "loop/backing_file").read_text().strip()).resolve() == self.image.resolve(),
                 "Loop backing file does not match new image")
@@ -226,6 +232,15 @@ class DisposableLoop:
         self.close()
         self.check_loop()
         command("losetup", "--detach", self.device)
+        # losetup detach can be deferred by the kernel. Verify the owned
+        # backing file is gone, rather than trusting the utility exit code.
+        deadline = time.monotonic() + 15
+        backing = Path("/sys/dev/block") / self.raw.device / "loop/backing_file"
+        while backing.exists() and time.monotonic() < deadline:
+            time.sleep(0.2)
+        require(not backing.exists(), "Loop detach not verified")
+        require(not os.path.lexists(self.mapped), "Encrypted mapping still exists")
+        require(not os.path.ismount(self.mount), "Fixture mount still exists")
 
 
 def fixture_backups(root):
@@ -390,8 +405,14 @@ def run_lifecycle(root, *, image=None):
         # The disposable hosted runner will be discarded.
         raise
     else:
+        # Check all mounts in the private namespace before touching the
+        # fixture scratch tree, including a failed backup tmpfs unmount.
+        require(not any(row["target"] == str(root) or row["target"].startswith(str(root) + "/")
+                        for row in storage._local_mounts()), "Fixture scratch mount remains")
         shutil.rmtree(root)
+        require(not root.exists(), "Fixture scratch cleanup not verified")
     report("S9.2 disposable loop lifecycle passed; physical Pi validation still required")
+    return loop.image_identity
 
 
 if __name__ == "__main__":

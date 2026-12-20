@@ -282,12 +282,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/health":
             return self._send(200, self.app.system_health())
         if path == "/api/hardware-test":
-            return self._send(200, self.app.hardware_test.status(local=self._backup_local()))
+            return self._send(200, self.app.hardware_test.status(local=self._backup_local(), refresh=qs.get("refresh") == "1"))
         if path == "/api/migration-readiness":
             if not self._backup_local():
                 return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
             from .migration_plan import migration_readiness
-            return self._send(200, migration_readiness())
+            report = migration_readiness()
+            manager = getattr(self.app, "hardware_test", None)
+            if manager is not None and hasattr(manager, "validation_blockers"):
+                report["blockers"].extend(manager.validation_blockers())
+            return self._send(200, report)
         if path == "/api/backups":
             return self._send(200, self.app.backups.status(secure=self._backup_local()))
         if path == "/api/backups/job":
@@ -696,20 +700,48 @@ async function startBackup(action){
  catch(e){showBackupJob({running:false,message:e.message})}
  finally{form.passphrase="";form.confirmation=""}
 }
-let hardwareTestState=null,hardwareTestTimer=null;
-function hardwareTestButtons(){const q=hardwareTestState||{},ready=q.ready===true&&q.job?.running!==true;
+let hardwareTestState=null,hardwareTestTimer=null,hardwareTestBusy=false,hardwareTestSubmitting=false;
+function hardwareTestButtons(){const q=hardwareTestState||{},ready=q.ready===true&&!q.recovery_required&&!hardwareTestSubmitting&&q.job?.running!==true;
  $("hardwaretestconfirm").disabled=!ready;$("hardwareteststart").disabled=!ready||$("hardwaretestconfirm").value!==q.confirmation}
-async function loadHardwareTest(){clearTimeout(hardwareTestTimer);
- try{const q=await api("/api/hardware-test");hardwareTestState=q;$("hardwaretestcard").hidden=q.enabled!==true;if(!q.enabled)return;
- const job=q.job||{};$("hardwaretestdeps").hidden=!(q.missing_tools||[]).length;$("hardwareteststatus").textContent=job.running?"Testing isolated USB image…":job.status==="passed"?"Passed: isolated image lifecycle on this Pi.":job.status==="failed"?"Test stopped; retain the spare USB for inspection.":q.reason||"Spare USB ready.";
- $("hardwaretestdetails").innerHTML=q.device?row("Device",q.device)+row("Filesystem",q.filesystem)+row("Capacity",storageSize(q.capacity_bytes))+row("Confirmation",q.confirmation):"";
- $("hardwareteststeps").innerHTML=(job.steps||[]).map(s=>row("Passed",s,"ok")).join("");hardwareTestButtons();
- if(job.running)hardwareTestTimer=setTimeout(loadHardwareTest,3000)
- }catch(e){hardwareTestState=null;hardwareTestButtons();$("hardwareteststatus").textContent="Test status unavailable.";}}
-$("hardwaretestrefresh").onclick=loadHardwareTest;$("hardwaretestconfirm").oninput=hardwareTestButtons;
-$("hardwareteststart").onclick=async()=>{const confirmation=$("hardwaretestconfirm").value;$("hardwareteststart").disabled=true;
- try{await api("/api/hardware-test/start",{confirmation});$("hardwaretestconfirm").value="";await loadHardwareTest()}
- catch(e){$("hardwareteststatus").textContent=e.message;hardwareTestButtons()}};
+function renderHardwareTest(q){
+ hardwareTestState=q;$("hardwaretestcard").hidden=q.enabled!==true;if(!q.enabled)return;
+ const job=q.job||{};$("hardwaretestdeps").hidden=!(q.missing_tools||[]).length;
+ const elapsed=job.elapsed_s==null?"":" · "+Math.round(job.elapsed_s)+" s";
+ $("hardwareteststatus").textContent=job.running?(job.stalled?"Delayed progress — keep power connected; do not unplug or retry.":"Testing isolated USB image…")+elapsed:
+  q.report_error?"Test report unavailable; check system storage.":
+  q.recovery_required?"Recovery required. "+(q.reason||"Safely reboot and inspect the same spare; retain all test files for review."):
+  job.status==="passed"?"Passed: isolated image lifecycle on this Pi."+elapsed:
+  job.status==="failed"||job.status==="interrupted"?"Previous test "+job.status+". "+(q.reason||"Inspect the spare before retrying."):
+  q.reason||"Spare USB ready.";
+ const rows=(q.device?row("Device",q.device)+row("Filesystem",q.filesystem)+row("Capacity",storageSize(q.capacity_bytes))+row("Confirmation",q.confirmation):"");
+ $("hardwaretestdetails").innerHTML=rows+(q.checks||job.final_checks||job.preflight||[]).map(x=>row(x.name,x.message,x.state==="ok"?"ok":x.state==="blocked"?"bad":"warn")).join("")+
+  (job.stage?row("Last operation",job.stage):"")+(job.stage_elapsed_s!=null?row("Stage elapsed",Math.round(job.stage_elapsed_s)+" s"):"")+
+  (job.exit_code!=null?row("Exit code",job.exit_code,job.exit_code===0?"ok":"bad"):"")+
+  (job.error?row("Test error",job.error,"bad"):"")+
+  (job.cleanup_verified===true?row("Test cleanup","Verified","ok"):"")+
+  (job.recovery_verified?row("Recovery inspection","Verified","ok"):"")+
+  (job.stalled?row("Safe recovery","Do not unplug or force-stop a running test. Wait for it to exit; request service diagnostics.","warn"):
+   q.recovery_required?row("Safe recovery","After the test has stopped, use normal shutdown and reboot with the same spare. Inspect again. Retain any leftover files or mappings for review.","warn"):"");
+ $("hardwareteststeps").innerHTML=(job.events||[]).length?job.events.map(e=>row(e.kind==="PASS"?"Passed":e.kind==="FAIL"?"Failed":"Started",e.label+" · "+Math.round(e.elapsed_s)+" s",e.kind==="PASS"?"ok":e.kind==="FAIL"?"bad":"")).join(""):(job.steps||[]).map(s=>row("Passed",s,"ok")).join("");
+ hardwareTestButtons();
+}
+async function loadHardwareTest(refresh=false){
+ if(hardwareTestBusy)return;clearTimeout(hardwareTestTimer);hardwareTestBusy=true;
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+ try{const r=await fetch("/api/hardware-test"+(refresh?"?refresh=1":""),{signal:controller.signal,cache:"no-store"});
+  if(r.status===401){location.reload();return}if(!r.ok)throw new Error("Status request failed");
+  renderHardwareTest(await r.json());
+ }catch(e){if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false};hardwareTestButtons();
+  $("hardwaretestcard").hidden=false;$("hardwareteststatus").textContent="Connection interrupted. Retaining last results; retrying automatically. Do not start another test.";
+ }finally{clearTimeout(timeout);hardwareTestBusy=false;
+  if(!$("t-backups").hidden)hardwareTestTimer=setTimeout(loadHardwareTest,3000)}
+}
+$("hardwaretestrefresh").onclick=()=>loadHardwareTest(true);$("hardwaretestconfirm").oninput=hardwareTestButtons;
+$("hardwareteststart").onclick=async()=>{if(hardwareTestSubmitting)return;const confirmation=$("hardwaretestconfirm").value;
+ hardwareTestSubmitting=true;hardwareTestButtons();$("hardwaretestconfirm").value="";
+ try{await api("/api/hardware-test/start",{confirmation})}
+ catch(e){$("hardwareteststatus").textContent="Start not confirmed. Checking current test state; do not resubmit."}
+ finally{hardwareTestSubmitting=false;if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false};hardwareTestButtons();await loadHardwareTest()}};
 
 $("migrationinspect").onclick=async()=>{
  const button=$("migrationinspect"),status=$("migrationstatus"),rows=$("migrationrows");

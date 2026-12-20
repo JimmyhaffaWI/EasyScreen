@@ -136,6 +136,10 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/easyscreen_pi/eventlog.py`
 - `pi/easyscreen_pi/freqs.py`
 - `pi/easyscreen_pi/gps.py`
+- `pi/easyscreen_pi/hardware_test.py` — isolated USB test supervisor and cached installer status.
+- `pi/easyscreen_pi/hardware_test_fixture.py` — synthetic encrypted loop lifecycle.
+- `pi/easyscreen_pi/hardware_test_health.py` — read-only USB/power preflight and cleanup/recovery checks.
+- `pi/easyscreen_pi/hardware_test_report.py` — atomic system-filesystem test evidence.
 - `pi/easyscreen_pi/health.py`
 - `pi/easyscreen_pi/health_report.py`
 - `pi/easyscreen_pi/hub.py`
@@ -155,6 +159,9 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/guard.sh`
 - `pi/install.sh`
 - `pi/tests/test_health_report.py`
+- `pi/tests/test_hardware_test.py`
+- `pi/tests/test_hardware_test_report.py`
+- `pi/tests/test_hardware_test_reliability.py`
 
 ## Installer, build and release
 

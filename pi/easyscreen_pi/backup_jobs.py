@@ -270,6 +270,8 @@ class BackupManager:
         name = _name(form.get("name")) if action == "verify" else None
         with self.app.op_lock:
             self.app._not_busy()
+            if action == "create" and getattr(getattr(self.app, "hardware_test", None), "recovery_required", False) is True:
+                raise BackupJobError("Spare USB test recovery must be verified before creating backups")
             if getattr(self.app, "maintenance_pending", False):
                 raise BackupJobError("Wait until the scheduled maintenance restart completes")
             with self.lock:
@@ -356,3 +358,4 @@ class BackupManager:
         with _backup_volume() as (directory, *_):
             with _open_archive(directory, name) as stream:
                 yield stream, os.fstat(stream.fileno()).st_size
+
