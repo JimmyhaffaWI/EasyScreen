@@ -424,6 +424,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card"><h2>Spotter</h2><div id="spotrows"></div></div>
 <div class="card"><h2>Radio receivers</h2><div id="sdrows"></div></div>
 <div class="card"><h2>Display Bluetooth</h2><div id="displayrows"></div></div>
+<div class="card wide"><h2>USB storage diagnostics</h2><p class="mu">Read-only inspection. No drive can be formatted or migrated here. System and swap disks are protected; other disks are not authorized for formatting.</p><div class="btns"><button id="storageinspect">Inspect storage</button></div><div id="storageinspectmsg" class="mu" role="status">Select Inspect storage to check connected drives.</div><div id="storageinspectrows"></div></div>
 <div class="card"><h2>Pi system &amp; hardware</h2><div id="hwrows"></div></div>
 <h3 class="sectionlabel">System maintenance</h3>
 <div class="card"><h2>Installed data</h2><div id="hdata"></div><div class="btns"><button id="hprep">Manage state data / retry</button></div></div>
@@ -535,6 +536,17 @@ $("spair").onclick=async()=>{if(!confirm("Put the display in Pair phone mode bef
 $("sfinish").onclick=async()=>{try{$("finishmsg").textContent=(await api("/api/setup/finish",{protect:$("protect").checked})).message;await loadSetup()}catch(e){$("finishmsg").textContent=e.message}};
 async function networkTest(id){$(id).textContent="Checking external services…";try{$(id).innerHTML=(await api("/api/connectivity")).map(x=>row(x.name,x.detail,x.reachable?"ok":"bad")).join("")}catch(e){$(id).textContent=e.message}}
 $("snetwork").onclick=()=>networkTest("setupnet");$("hnet").onclick=()=>networkTest("hnetrows");
+function storageSize(n){return Number.isFinite(n)&&n>=0?(n/1073741824).toFixed(2)+" GiB":"Unknown"}
+function storageSpace(s){return s&&s.status==="reported"?row("Filesystem size",storageSize(s.total_bytes))+row("Used",storageSize(s.used_bytes))+row("Available",storageSize(s.available_bytes)):row("Filesystem space","Unknown / unavailable")}
+function storageDetails(d){const f=d.filesystem||{},e=f.encryption;let out=row("Block capacity",storageSize(d.capacity_bytes))+row("Filesystem",f.type||"Unknown")+storageSpace(d.filesystem_space);
+ if(e){out+=row("Encryption",e.version?"LUKS"+e.version:"LUKS (version unknown)")+row("Lock state",e.state||"Unknown");for(const m of e.mappings||[]){out+=row("Mapping",m.path)+row("Inner filesystem",m.filesystem_type||"Unknown")+row("Mapping capacity",storageSize(m.capacity_bytes))+storageSpace(m.filesystem_space)}}
+ return out}
+async function inspectStorage(){const button=$("storageinspect"),msg=$("storageinspectmsg"),rows=$("storageinspectrows");button.disabled=true;rows.innerHTML="";msg.textContent="Inspecting connected USB storage…";
+ try{const q=await api("/api/storage-diagnostics");if(q.status!=="reported"||q.read_only!==true||q.format_authorized!==false||!Array.isArray(q.devices))throw new Error("Storage diagnostic response unavailable.");
+ msg.textContent=q.devices.length?q.devices.length+" USB disk(s) detected. Formatting remains disabled.":"No USB disks detected.";
+ rows.innerHTML=q.devices.map(d=>'<h3>'+esc(d.path)+' — '+esc(d.model||"USB disk")+'</h3>'+row("System protection",d.system_disk===true?"Protected system / swap disk":d.system_disk===false?"Not identified as system disk":"Unknown",d.system_disk===true?"warn":"")+row("Formatting","Not authorized")+storageDetails(d)+(d.partitions||[]).map(p=>'<h4>'+esc(p.path)+'</h4>'+storageDetails(p)).join("")).join("");
+ }catch(e){msg.textContent="Inspection unavailable: "+e.message;rows.innerHTML=""}finally{button.disabled=false}}
+$("storageinspect").onclick=inspectStorage;
 async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
  $("healthmetrics").innerHTML=readMetrics(s.health);$("healthrows").innerHTML=healthRows(s.health);$("networkrows").innerHTML=row("Drive log",s.logging?"Working":"Not recording",s.logging?"ok":"")+row("SD protection",s.protected?"Enabled":"Disabled",s.protected?"ok":"warn")+row("Wi-Fi",s.net.ssid||"Not connected")+row("IP",s.net.ip||"Unavailable");
  $("spotrows").innerHTML="";$("sdrows").innerHTML="";$("displayrows").innerHTML="";
