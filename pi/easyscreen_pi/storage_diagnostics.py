@@ -283,5 +283,16 @@ def filesystem_info(device):
         category = "encrypted"
     else:
         category = "unsupported" if kind else "unknown"
+    encryption = None
+    if kind == "crypto_luks":
+        reported = str(version).strip() if version is not None else ""
+        luks_version = {"1": 1, "2": 2}.get(reported)
+        encryption = {
+            "format": "LUKS",
+            "version": luks_version,
+            "classification": {1: "luks1", 2: "luks2"}.get(
+                luks_version, "unknown"),
+            "version_source": "lsblk" if luks_version is not None else None,
+        }
     return {"type": kind or None, "version": version or None,
-            "category": category}
+            "category": category, "encryption": encryption}
