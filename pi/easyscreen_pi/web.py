@@ -196,6 +196,67 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 left -= len(chunk)
 
+    def _backup_local(self, *, post=False):
+        # The existing server is HTTP. A recovery passphrase must only cross
+        # the local socket (e.g. SSH forwarding), never the ordinary LAN page.
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return False
+        host = self.headers.get("Host", "")
+        if not re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host):
+            return False
+        if any(self.headers.get(k) for k in ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto")):
+            return False
+        if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            return False
+        return not post or self.headers.get("Origin") == "http://" + host
+
+    def _backup_post(self, path):
+        from .backup_jobs import BackupJobError
+        if not self._backup_local(post=True):
+            return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 8192 or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                return self._send(400, {"error": "Invalid backup request."})
+            form = json.loads(self.rfile.read(length))
+            if not isinstance(form, dict):
+                raise ValueError("Invalid backup request.")
+            result = self.app.backups.start(path.rsplit("/", 1)[1], form)
+            return self._send(202, result)
+        except (ValueError, BackupJobError):
+            return self._send(400, {"error": "Backup request rejected. Check passphrase confirmation, storage readiness and active jobs."})
+        except Exception:
+            return self._send(500, {"error": "Unable to start backup operation."})
+
+    def _backup_download(self, name):
+        if not self._backup_local():
+            return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
+        started = False
+        try:
+            with self.app.backups.download(name) as (stream, size):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", 'attachment; filename="' + name + '"')
+                self.send_header("Content-Length", str(size))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.end_headers()
+                started = True
+                left = size
+                while left:
+                    chunk = stream.read(min(left, 1 << 20))
+                    if not chunk:
+                        self.close_connection = True
+                        return
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except Exception:
+            if started:
+                self.close_connection = True
+                return
+            return self._send(404, {"error": "Backup unavailable."})
+
     def do_GET(self):
         try:
             self._get()
@@ -220,6 +281,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, self.app.setup_info())
         if path == "/api/health":
             return self._send(200, self.app.system_health())
+        if path == "/api/backups":
+            return self._send(200, self.app.backups.status(secure=self._backup_local()))
+        if path == "/api/backups/job":
+            with self.app.backups.lock:
+                return self._send(200, dict(self.app.backups.job))
+        if path == "/api/backups/download":
+            return self._backup_download(qs.get("name", ""))
         if path == "/api/storage-diagnostics":
             from .storage_diagnostics import StorageDiagnosticError, usb_system_exclusion
             try:
@@ -290,7 +358,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, LOGIN.replace("__MSG__", "Wrong password." if stored else self.app.login_note()), "text/html")
         if not self._session() or self.headers.get("X-ES") != "1":
             return self._send(401, {"error": "log in"})
+        if path in ("/api/backups/create", "/api/backups/verify"):
+            return self._backup_post(path)
         f = self._body()
+        with self.app.op_lock:
+            return self._post_authenticated(path, f)
+
+    def _post_authenticated(self, path, f):
         try:
             if path == "/api/settings":
                 return self._send(200, self.app.save_settings(f))
@@ -311,6 +385,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/automatic/review":
                 return self._send(200, self.app.automatic_review(f.get("source",""),f.get("signature",""),f.get("status","")))
             if path == "/api/automatic/clear":
+                self.app._not_busy()
                 return self._send(200, self.app.clear_automatic())
             if path == "/api/action":
                 return self._send(200, self.app.action(f.get("do", "")))
@@ -403,7 +478,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="navgroup"><span class="navlabel">Overview</span><button data-t="status" aria-controls="t-status" aria-current="page" class="on">Dashboard</button><button data-t="health" aria-controls="t-health">System health</button></div>
 <div class="navgroup"><span class="navlabel">Drive &amp; learning</span><button data-t="map" aria-controls="t-map">Drive map</button><button data-t="learn" aria-controls="t-learn">Learning</button><button data-t="acc" aria-controls="t-acc">Accuracy</button></div>
 <div class="navgroup"><span class="navlabel">Configuration</span><button data-t="setup" aria-controls="t-setup">Setup</button><button data-t="settings" aria-controls="t-settings">Settings</button><button data-t="wifi" aria-controls="t-wifi">Wi-Fi networks</button></div>
-<div class="navgroup"><span class="navlabel">Maintenance</span><button data-t="update" aria-controls="t-update">Software updates</button><button data-t="tools" aria-controls="t-tools">Tools &amp; logs</button></div>
+<div class="navgroup"><span class="navlabel">Maintenance</span><button data-t="backups" aria-controls="t-backups">USB backups</button><button data-t="update" aria-controls="t-update">Software updates</button><button data-t="tools" aria-controls="t-tools">Tools &amp; logs</button></div>
 </nav>
 <main><div class="pagehead"><h2 id="pagetitle">Dashboard</h2><p id="pagesub">Live equipment, observations and system status.</p></div>
 <section id="t-setup" hidden>
@@ -461,6 +536,19 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card wide"><h2>By rule and combination</h2><div id="arules" class="mu">No hits logged yet.</div></div>
 <div class="card wide"><h2>By program version</h2><div class="mu">After an update, compare: did "right" go up without catching fewer police marks?</div><div id="avers" class="mu"></div></div></section>
 <section id="t-settings" hidden><div class="card wide"><h2>Configuration</h2><div id="set" class="settingsgrid"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
+<section id="t-backups" hidden>
+<div class="card wide"><h2>Encrypted USB backups</h2><p class="mu">Back up all files on the active EasyScreen USB, including maps and a consistent copy of your intelligence database. Keep the Pi parked and powered, with both USB drives connected. Nothing here formats or restores a drive.</p>
+<div id="backupstatus" role="status" class="mu">Checking backup readiness…</div><div id="backupcapacity"></div>
+<details id="backuphelp"><summary>Connection and storage requirements</summary><p class="mu">For privacy, open this installer through an SSH tunnel from your computer, not the normal Wi-Fi address. In a terminal use:</p><pre>ssh -L 127.0.0.1:8080:127.0.0.1:80 &lt;pi-user&gt;@easyscreen-pi.local</pre><p class="mu">Keep SSH connected, then open <a href="http://127.0.0.1:8080" class="btnl">Local installer</a>. Use the Pi's configured web port instead of 80 if different. A separate EXT4 backup USB must already be mounted by an administrator at /mnt/easyscreen-backups. Unencrypted backup media also requires safe RAM staging with no active swap. Do not unplug either drive during a job.</p></details>
+<div class="btns"><button id="backuprefresh">Refresh</button></div></div>
+<div class="card"><h2>Create backup</h2><p class="mu">Choose an independent recovery passphrase of at least 16 printable characters. Keep it somewhere safe; it is required even if the original Pi is lost.</p>
+<label for="backupsecret">Recovery passphrase</label><input id="backupsecret" type="password" autocomplete="new-password" disabled>
+<label for="backupconfirm">Confirm recovery passphrase</label><input id="backupconfirm" type="password" autocomplete="new-password" disabled>
+<div class="btns"><button id="backupcreate" class="pri" disabled>Create and verify backup</button></div></div>
+<div class="card"><h2>Backup progress</h2><div id="backupjob" role="status" aria-live="polite" class="mu">No backup running.</div><progress id="backupprogress" hidden style="width:100%"></progress><p class="mu">Verification checks the complete archive and the SQLite database. You can close this page; the job continues while the Pi stays powered.</p></div>
+<div class="card wide"><h2>Saved backups</h2><p class="mu">Download a verified encrypted backup to your computer and retain a separate copy. Verification status is session-local to the Pi service; after restart, verify again with your recovery passphrase.</p><div id="backuplist" class="mu">No backups listed.</div>
+<div id="backupverifyform" hidden><label for="backupverifysecret">Recovery passphrase for selected backup</label><input id="backupverifysecret" type="password" autocomplete="off"><div class="btns"><button id="backupverify" class="pri">Verify selected backup</button><button id="backupcancel">Cancel</button></div></div></div>
+</section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
 <div class="btns"><button class="pri" id="check">Check for updates</button></div><div id="upd"></div><pre id="job" hidden></pre></div>
 <div class="card"><h2>Offline map and places</h2><div id="mapst" class="mu"></div><div class="btns"><button id="mapb">Manage state data</button></div>
@@ -476,7 +564,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function api(p,b){const r=await fetch(p,b===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-ES":"1"},body:JSON.stringify(b)});
  if(r.status===401){location.reload();throw new Error("log in")}const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
-const descriptions={status:"Live equipment, observations and system status.",health:"Equipment readiness, connectivity, and individual diagnostic details.",map:"View drive activity and export recorded data.",learn:"Review encounter evidence and manage learned signatures.",acc:"Compare marked observations and system performance.",setup:"Prepare equipment, state data, and initial configuration.",settings:"Hardware, location, radio, learning and update preferences.",wifi:"Manage saved network connections.",update:"Check and install available software and data updates.",tools:"Service maintenance and diagnostics."};
+const descriptions={status:"Live equipment, observations and system status.",health:"Equipment readiness, connectivity, and individual diagnostic details.",map:"View drive activity and export recorded data.",learn:"Review encounter evidence and manage learned signatures.",acc:"Compare marked observations and system performance.",setup:"Prepare equipment, state data, and initial configuration.",settings:"Hardware, location, radio, learning and update preferences.",wifi:"Manage saved network connections.",update:"Check and install available software and data updates.",tools:"Service maintenance and diagnostics.",backups:"Create, verify and download independent encrypted USB backups."};
 function closeNav(){document.body.classList.remove("nav-open");$("navtoggle").setAttribute("aria-expanded","false")}
 $("navtoggle").onclick=()=>{const open=document.body.classList.toggle("nav-open");$("navtoggle").setAttribute("aria-expanded",String(open))};
 function resizeMap(){requestAnimationFrame(()=>{if(lmap&&!$("t-map").hidden)lmap.invalidateSize({pan:false})})}
@@ -486,7 +574,7 @@ document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(document.b
 document.querySelectorAll("nav button[data-t]").forEach(b=>b.onclick=()=>{const t=b.dataset.t;document.querySelectorAll("nav button[data-t]").forEach(x=>{x.classList.toggle("on",x===b);if(x===b)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});
  $("pagetitle").textContent=b.textContent;$("pagesub").textContent=descriptions[t];if(t!=="map"&&document.body.classList.contains("map-expanded"))setMapExpanded(false);closeNav();window.scrollTo(0,0);
  document.querySelectorAll("main>section").forEach(s=>s.hidden=s.id!=="t-"+t);if(t==="status")loadSt();if(t==="settings")loadSet();if(t==="wifi")loadNets();
- if(t==="setup")loadSetup(true);if(t==="health")loadHealth();if(t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(t==="acc")loadAcc();if(t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
+ if(t==="setup")loadSetup(true);if(t==="backups")loadBackups();if(t==="health")loadHealth();if(t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(t==="acc")loadAcc();if(t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
 const nav=t=>document.querySelector('nav button[data-t="'+t+'"]').click();
 const HL={ok:["working","ok"],down:["not working","bad"],wait:["waiting",""],off:["not used",""]};
@@ -547,6 +635,47 @@ async function inspectStorage(){const button=$("storageinspect"),msg=$("storagei
  rows.innerHTML=q.devices.map(d=>'<h3>'+esc(d.path)+' — '+esc(d.model||"USB disk")+'</h3>'+row("System protection",d.system_disk===true?"Protected system / swap disk":d.system_disk===false?"Not identified as system disk":"Unknown",d.system_disk===true?"warn":"")+row("Formatting","Not authorized")+storageDetails(d)+(d.partitions||[]).map(p=>'<h4>'+esc(p.path)+'</h4>'+storageDetails(p)).join("")).join("");
  }catch(e){msg.textContent="Inspection unavailable: "+e.message;rows.innerHTML=""}finally{button.disabled=false}}
 $("storageinspect").onclick=inspectStorage;
+let backupState=null,backupSelected=null,backupTimer=null;
+function backupLocal(){return ["127.0.0.1","localhost","[::1]"].includes(location.hostname)}
+function backupButtons(){
+ const state=backupState||{},running=!!state.job?.running,ready=backupLocal()&&state.secure_connection===true&&state.ready===true&&!running;
+ for(const id of ["backupsecret","backupconfirm","backupcreate"])$(id).disabled=!ready||!state.source_ready;
+ $("backupverify").disabled=!ready||!backupSelected;
+ $("backupverifysecret").disabled=!ready||!backupSelected;
+ $("backupprogress").hidden=!running;
+}
+function showBackupJob(job){
+ if(!backupState)backupState={};backupState.job=job;
+ $("backupjob").textContent=job.message||"No backup running.";
+ backupButtons();
+}
+function pollBackup(){
+ clearTimeout(backupTimer);
+ if(!backupState?.job?.running)return;
+ backupTimer=setTimeout(async()=>{try{const job=await api("/api/backups/job");showBackupJob(job);if(job.running)pollBackup();else loadBackups()}catch(e){$("backupjob").textContent="Status unavailable. Refresh to reconnect."}},2500);
+}
+async function loadBackups(){
+ try{const q=await api("/api/backups");backupState=q;
+  $("backupstatus").textContent=q.job.running?"Backup operation in progress.":q.reason||(q.ready?"Independent backup storage ready.":"Backup storage unavailable.");
+  $("backupcapacity").innerHTML=q.available_bytes==null?"":row("Available backup space",storageSize(q.available_bytes));
+  $("backuphelp").open=!q.ready&&!q.job.running;
+  $("backuplist").innerHTML=q.backups.length?q.backups.map(b=>'<div class="row"><span>'+esc(b.name)+'<br>'+esc(storageSize(b.size_bytes))+' · '+(b.verified?'Verified':'Not verified in this service session')+(b.sha256?'<br>SHA-256: '+esc(b.sha256):'')+'</span><span>'+(q.secure_connection&&backupLocal()?'<a class="btnl" href="/api/backups/download?name='+encodeURIComponent(b.name)+'">Download</a>':'')+' <button data-backup-verify="'+esc(b.name)+'" '+(!q.ready||q.job.running?'disabled':'')+'>Verify</button></span></div>').join(""):"No backups listed.";
+  $("backuplist").querySelectorAll("[data-backup-verify]").forEach(b=>b.onclick=()=>{backupSelected=b.dataset.backupVerify;$("backupverifyform").hidden=false;$("backupverifysecret").value="";backupButtons();$("backupverifysecret").focus()});
+  showBackupJob(q.job);pollBackup();
+ }catch(e){backupState=null;backupButtons();$("backupstatus").textContent="Backup readiness unavailable."}
+}
+async function startBackup(action){
+ if(!backupLocal()||!backupState?.secure_connection||!backupState.ready||backupState.job?.running)return;
+ const form=action==="create"?{passphrase:$("backupsecret").value,confirmation:$("backupconfirm").value}:{passphrase:$("backupverifysecret").value,name:backupSelected};
+ $("backupsecret").value=$("backupconfirm").value=$("backupverifysecret").value="";
+ if(form.passphrase.length<16||(action==="create"&&form.passphrase!==form.confirmation)){$("backupjob").textContent="Enter a matching recovery passphrase of at least 16 characters.";return}
+ showBackupJob({running:true,message:"Starting backup operation…"});
+ try{await api("/api/backups/"+action,form);$("backupverifyform").hidden=true;backupSelected=null;await loadBackups()}
+ catch(e){showBackupJob({running:false,message:e.message})}
+ finally{form.passphrase="";form.confirmation=""}
+}
+$("backuprefresh").onclick=loadBackups;$("backupcreate").onclick=()=>startBackup("create");$("backupverify").onclick=()=>startBackup("verify");
+$("backupcancel").onclick=()=>{backupSelected=null;$("backupverifysecret").value="";$("backupverifyform").hidden=true;backupButtons()};
 async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
  $("healthmetrics").innerHTML=readMetrics(s.health);$("healthrows").innerHTML=healthRows(s.health);$("networkrows").innerHTML=row("Drive log",s.logging?"Working":"Not recording",s.logging?"ok":"")+row("SD protection",s.protected?"Enabled":"Disabled",s.protected?"ok":"warn")+row("Wi-Fi",s.net.ssid||"Not connected")+row("IP",s.net.ip||"Unavailable");
  $("spotrows").innerHTML="";$("sdrows").innerHTML="";$("displayrows").innerHTML="";
