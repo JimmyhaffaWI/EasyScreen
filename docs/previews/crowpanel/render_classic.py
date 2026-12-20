@@ -13,15 +13,16 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = Path(__file__).resolve().parent
 SCENES = {
     "classic": ("idle", "alert", "multi-alert", "compass", "laser"),
-    "uniden": ("idle", "alert", "rear", "multi-alert", "laser", "bogey", "pi-idle", "pi-alert"),
+    "uniden": ("idle", "alert", "rear", "multi-alert", "laser", "bogey", "pi-idle", "pi-alert", "scan-off", "voltage"),
     "strata": ("idle", "compass", "brand", "clock", "alert", "laser"),
 }
 
 
-def render(commands, font_path):
+def render(commands, font_path, bold_path=None):
     image = Image.new("RGB", (480, 320))
     draw = ImageDraw.Draw(image)
     fonts = {n: ImageFont.truetype(str(font_path), n) for n in (48, 40, 32, 24, 18, 14)}
+    bold = ImageFont.truetype(str(bold_path), 64) if bold_path else None
     def color(n):
         return int(n).to_bytes(3, "big")
     def rgb(n):
@@ -48,6 +49,9 @@ def render(commands, font_path):
             if not label:
                 continue
             sizes = (48,40,32,24,18,14)[0 if tier >= 2 else 2 if tier == 1 else 4:]
+            if tier >= 3 and bold and all(c in " 0123456789.-:NESWV" for c in label) and bold.getlength(label) <= w and sum(bold.getmetrics()) <= h:
+                draw.text((x+w/2,y+h/2), label, font=bold, fill=rgb(c), anchor="mm")
+                continue
             for n in sizes:
                 font = fonts[n]
                 if font.getlength(label) <= w and sum(font.getmetrics()) <= h:
@@ -64,9 +68,12 @@ def render(commands, font_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font", required=True, type=Path)
+    parser.add_argument("--bold-font", type=Path)
     parser.add_argument("--theme", choices=SCENES, default="classic")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.theme == "uniden" and args.bold_font is None:
+        parser.error("--bold-font is required for Uniden")
     if args.output is None:
         args.output = HERE.parent.parent / "images" / f"crowpanel-{args.theme}-theme"
     args.output.mkdir(parents=True, exist_ok=True)
@@ -76,7 +83,7 @@ def main():
                         "-o", str(exe)], check=True)
         for scene in SCENES[args.theme]:
             commands = subprocess.check_output([str(exe), scene], text=True)
-            render(commands, args.font).save(args.output / f"{scene}.png", optimize=True)
+            render(commands, args.font, args.bold_font).save(args.output / f"{scene}.png", optimize=True)
 
 
 if __name__ == "__main__":

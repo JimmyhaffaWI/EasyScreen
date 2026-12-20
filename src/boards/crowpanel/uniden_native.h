@@ -27,8 +27,8 @@ struct Data : crowclassic::Data {
 constexpr Rect header(){return {12,6,456,48};}
 constexpr Rect menu(){return {382,6,86,48};}
 constexpr Rect piButton(){return {332,260,136,48};}
-constexpr Rect info(){return {12,68,196,240};}
-constexpr Rect idleArea(bool wide){return wide?Rect{12,68,456,240}:Rect{224,68,244,240};}
+constexpr Rect info(){return {12,84,208,208};}
+constexpr Rect idleArea(bool wide){return wide?Rect{12,68,456,240}:Rect{232,68,236,240};}
 constexpr Rect mute(bool lock){return lock?Rect{12,260,222,48}:Rect{12,260,456,48};}
 constexpr Rect lock(){return {246,260,222,48};}
 inline bool hasArrow(const Data& d){return d.mode==Mode::Detector&&(d.direction=='F'||d.direction=='R'||d.direction=='S');}
@@ -201,24 +201,34 @@ public:
    }else{
    if(!d.hideInfo){
     const auto i=info();
-    snprintf(key,sizeof key,"%u|%s|%s",d.accent,d.infoTop,d.unit);
+    snprintf(key,sizeof key,"%u|%s|%s|%d|%d",d.accent,d.infoTop,d.unit,d.logoMake,d.logoStyle);
     if(g.changed(1,key)){
      g.nativeFrame(i.x,i.y,i.w,i.h,d.accent);
-     text(g,{i.x+12,i.y+15,i.w-24,38},d.infoTop,d.accent,1);
-     text(g,{i.x+12,i.bottom()-55,i.w-24,36},d.unit,d.accent,1);
+     if(d.logoMake<0){
+      text(g,{i.x+10,i.y+10,i.w-20,34},d.infoTop,d.accent,1);
+      text(g,{i.x+10,i.bottom()-43,i.w-20,34},d.unit,d.accent,1);
+     }
      g.changed(2,"");
     }
-    if(g.changed(2,d.info))text(g,{i.x+12,i.y+62,i.w-24,112},d.info,white,2);
+    if(g.changed(2,d.info)){
+     if(d.logoMake>=0){
+      box(g,{i.x+10,i.y+10,i.w-20,i.h-20},black);
+      if(!g.nativeLogo(i.x+10,i.y+10,i.w-20,i.h-20,d.logoMake,d.logoStyle))
+       text(g,{i.x+10,i.y+10,i.w-20,i.h-20},d.info,white,1);
+     }else{
+      text(g,{i.x+10,i.y+(d.infoTop[0]?44:18),i.w-20,d.infoTop[0]?i.h-90:i.h-64},d.info,white,3);
+     }
+    }
    }
    snprintf(key,sizeof key,"%s|%u|%d",d.band,d.bandColor,d.scanning);
-   if(g.changed(3,key))text(g,{a.x,d.scanning?a.y+(showPi(d)?8:24):a.y+(a.h-88)/2,a.w,88},d.scanning?"":d.band,d.bandColor,2);
+   if(g.changed(3,key))text(g,{a.x,d.scanning?a.y+(showPi(d)?8:24):a.y+(a.h-88)/2,a.w,d.scanning?78:88},d.band,d.bandColor,2);
    const int phase=int(now/70%26),head=phase<14?phase:26-phase,dir=phase<14?1:-1;
    const int pitch=a.w/14;
    if(d.scanning)for(int i=0;i<14;i++){
     const int behind=(head-i)*dir;
     const unsigned c=!d.scanning?black:behind==0?d.accent:behind==1?dim(d.accent,65):behind==2?dim(d.accent,38):behind==3?dim(d.accent,20):unlit;
     snprintf(key,sizeof key,"%u",c);
-    if(g.changed(10+i,key))box(g,{a.x+i*pitch+2,a.y+(showPi(d)?94:118),pitch-3,42},c);
+    if(g.changed(10+i,key))box(g,{a.x+i*pitch+2,a.y+(showPi(d)?94:118),pitch-3,34},c);
    }
    if(g.changed(4,d.state))text(g,{a.x,a.y+(showPi(d)?139:174),a.w,showPi(d)?38:52},d.state,grey,1);
    }
