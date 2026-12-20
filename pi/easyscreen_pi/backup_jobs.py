@@ -19,7 +19,7 @@ from .backup_encrypt import _HEADER, create_encrypted_backup
 from .backup_format import confirm_passphrase, validate_passphrase
 from .backup_prepare import backup_inventory, snapshot_database
 from .backup_verify import verify_encrypted_backup
-from .storage import BACKUP_MOUNT, MOUNT
+from .storage import BACKUP_COPY_MOUNT, BACKUP_MOUNT, MOUNT
 from .storage_diagnostics import usb_system_exclusion
 
 BACKUP_DIR = "easyscreen-backups"
@@ -79,10 +79,12 @@ def _mount_identity(path, fd):
 
 
 @contextlib.contextmanager
-def _backup_volume(*, create=False):
-    fd = os.open(BACKUP_MOUNT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+def _backup_volume(*, create=False, mount_path=BACKUP_MOUNT):
+    if mount_path not in (BACKUP_MOUNT, BACKUP_COPY_MOUNT):
+        raise BackupJobError("Unknown backup mount location")
+    fd = os.open(mount_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        mount = _mount_identity(BACKUP_MOUNT, fd)
+        mount = _mount_identity(mount_path, fd)
         if mount[-1] != "ext4" or "rw" not in mount[3].split(","):
             raise BackupJobError("Backup destination must be a mounted writable EXT4 volume")
         disk, uuid, fs, encrypted = _find_usb(usb_system_exclusion(), mount[1])
@@ -107,7 +109,7 @@ def _backup_volume(*, create=False):
                 os.path.ismount(directory)):
             raise BackupJobError("Backup directory must be private and on the selected volume")
         yield directory, fd, mount, disk, uuid, encrypted
-        if _mount_identity(BACKUP_MOUNT, fd) != mount:
+        if _mount_identity(mount_path, fd) != mount:
             raise BackupJobError("Backup destination changed")
     finally:
         os.close(fd)
