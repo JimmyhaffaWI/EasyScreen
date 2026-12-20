@@ -17,7 +17,12 @@ fi
 
 echo "== packages"
 apt-get update -qq
-apt-get install -y -qq python3-venv python3-serial rtl-sdr bluez >/dev/null
+apt-get install -y -qq python3-venv python3-serial rtl-sdr bluez age cryptsetup e2fsprogs util-linux >/dev/null
+# Storage support is installed before SD overlay protection is enabled.
+# Installing dependencies does not authorize USB formatting or encryption migration.
+for tool in age cryptsetup mkfs.ext4 e2fsck dumpe2fs blkid losetup unshare mount umount udevadm; do
+  command -v "$tool" >/dev/null || { echo "Required storage utility missing: $tool"; exit 1; }
+done
 
 echo "== RTL-SDR: keep the TV-tuner driver off the dongle"
 echo "blacklist dvb_usb_rtl28xxu" > /etc/modprobe.d/easyscreen-rtlsdr.conf
