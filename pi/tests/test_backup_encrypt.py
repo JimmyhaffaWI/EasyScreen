@@ -104,6 +104,41 @@ class EncryptedBackupTests(unittest.TestCase):
             self.create()
         self.assert_no_output()
 
+    def test_real_age_confirmation_line_erase(self):
+        # age 1.1.1 clears its previous prompt with these exact ANSI bytes.
+        self.install_cli(_FAKE_CLI.replace(
+            r'tty.write(b"\nConfirm passphrase: ")',
+            r'tty.write(b"\r\n\x1b[F\x1b[KConfirm passphrase: ")'))
+        self.assertTrue(self.create()["encrypted"])
+
+    def test_fragmented_confirmation_line_erase(self):
+        self.install_cli(_FAKE_CLI.replace(
+            r'tty.write(b"\nConfirm passphrase: ")',
+            'tty.write(b"\\r\\n\\x1b[")\n'
+            '    time.sleep(0.03)\n'
+            '    tty.write(b"F\\x1b")\n'
+            '    time.sleep(0.03)\n'
+            '    tty.write(b"[KConfirm passphrase: ")'))
+        self.assertTrue(self.create()["encrypted"])
+
+    def test_unknown_confirmation_escape_rejected(self):
+        self.install_cli(_FAKE_CLI.replace(
+            r'tty.write(b"\nConfirm passphrase: ")',
+            r'tty.write(b"\n\x1b[2JConfirm passphrase: ")'))
+        with self.assertRaises(BackupEncryptionError):
+            self.create()
+        self.writer.assert_not_called()
+        self.assert_no_output()
+
+    def test_unexpected_decoration_before_first_prompt_rejected(self):
+        self.install_cli(_FAKE_CLI.replace(
+            'tty.write(b"Enter passphrase',
+            r'tty.write(b"\x1b[F\x1b[KEnter passphrase'))
+        with self.assertRaises(BackupEncryptionError):
+            self.create()
+        self.writer.assert_not_called()
+        self.assert_no_output()
+
     def test_prompt_timeout(self):
         self.install_cli("#!/usr/bin/python3\nimport time\ntime.sleep(30)\n")
         with self.assertRaises(BackupEncryptionError):

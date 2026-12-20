@@ -25,6 +25,9 @@ _ENTER = b"Enter passphrase (leave empty to autogenerate a secure one):"
 _CONFIRM = b"Confirm passphrase:"
 _HEADER = b"age-encryption.org/v1\n-> scrypt "
 _MAX_PROMPT = 4096
+# age clears its previous prompt with cursor-previous-line and erase-in-line.
+# Accept only this exact terminal decoration, only before confirmation.
+_CLEAR_PREVIOUS_PROMPT = b"\x1b[F\x1b[K"
 
 
 def _remaining(deadline):
@@ -62,7 +65,7 @@ def _write_all(fd, data, process, deadline):
         view.release()
 
 
-def _expect_prompt(master, process, expected, deadline):
+def _expect_prompt(master, process, expected, deadline, *, allow_clear=False):
     # Never return, log, or attach terminal contents to errors.
     received = bytearray()
     while True:
@@ -77,6 +80,12 @@ def _expect_prompt(master, process, expected, deadline):
         if len(received) > _MAX_PROMPT:
             raise BackupEncryptionError("Unexpected age credential prompt")
         candidate = bytes(received).lstrip(b" \r\n\t")
+        if allow_clear:
+            if _CLEAR_PREVIOUS_PROMPT.startswith(candidate):
+                # The escape sequence can arrive across multiple PTY reads.
+                continue
+            if candidate.startswith(_CLEAR_PREVIOUS_PROMPT):
+                candidate = candidate[len(_CLEAR_PREVIOUS_PROMPT):].lstrip(b" \r\n\t")
         if candidate.startswith(expected):
             if candidate[len(expected):].strip(b" \r\n\t"):
                 raise BackupEncryptionError("Unexpected age credential prompt")
@@ -88,7 +97,8 @@ def _expect_prompt(master, process, expected, deadline):
 def _send_credentials(master, slave, process, secret, deadline, *,
                       prompts=(_ENTER, _CONFIRM)):
     for prompt in prompts:
-        _expect_prompt(master, process, prompt, deadline)
+        _expect_prompt(master, process, prompt, deadline,
+                       allow_clear=(prompt == _CONFIRM))
         if termios.tcgetattr(slave)[3] & (termios.ECHO | termios.ECHONL):
             raise BackupEncryptionError("Credential terminal echo is enabled")
         _write_all(master, secret, process, deadline)
