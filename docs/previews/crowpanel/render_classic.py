@@ -1,4 +1,4 @@
-"""Render 480x320 host previews of the published native Classic renderer.
+"""Render 480x320 host previews of the published native Classic and Uniden renderers.
 
 Requires g++, Pillow and a Montserrat Regular TTF. Font rasterization and
 anti-aliasing differ slightly from LVGL; these are not hardware captures.
@@ -11,7 +11,10 @@ import tempfile
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
-SCENES = ("idle", "alert", "multi-alert", "compass", "laser")
+SCENES = {
+    "classic": ("idle", "alert", "multi-alert", "compass", "laser"),
+    "uniden": ("idle", "alert", "rear", "multi-alert", "laser", "bogey"),
+}
 
 
 def render(commands, font_path):
@@ -60,15 +63,17 @@ def render(commands, font_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font", required=True, type=Path)
-    parser.add_argument("--output", type=Path,
-                        default=HERE.parent.parent / "images/crowpanel-classic-theme")
+    parser.add_argument("--theme", choices=SCENES, default="classic")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.output is None:
+        args.output = HERE.parent.parent / "images" / f"crowpanel-{args.theme}-theme"
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        exe = Path(tmp) / "classic"
-        subprocess.run(["g++", "-std=c++14", "-Wall", "-Wextra", str(HERE / "classic.cpp"),
+        exe = Path(tmp) / args.theme
+        subprocess.run(["g++", "-std=c++14", "-Wall", "-Wextra", str(HERE / f"{args.theme}.cpp"),
                         "-o", str(exe)], check=True)
-        for scene in SCENES:
+        for scene in SCENES[args.theme]:
             commands = subprocess.check_output([str(exe), scene], text=True)
             render(commands, args.font).save(args.output / f"{scene}.png", optimize=True)
 
