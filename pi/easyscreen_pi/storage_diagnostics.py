@@ -60,3 +60,38 @@ def usb_inventory(run=subprocess.run):
     except (OSError, subprocess.SubprocessError, ValueError, KeyError,
             TypeError, AttributeError) as exc:
         raise StorageDiagnosticError("Unable to inspect USB devices") from exc
+
+
+def system_mounts(mountinfo="/proc/self/mountinfo"):
+    """Read critical mount identities without mounting or writing anything.
+
+    Returns all matching entries (including stacked mounts). Physical disk
+    ancestry and swap protection must be resolved separately before migration.
+    """
+    critical = {"/", "/boot", "/boot/firmware", "/media/root-ro",
+                "/usr", "/var", "/etc", "/home", "/opt"}
+    mounts = []
+    try:
+        with open(mountinfo, encoding="utf-8") as stream:
+            for line in stream:
+                left, right = line.rstrip("\n").split(" - ", 1)
+                fields, fs = left.split(), right.split()
+                if len(fields) < 6 or len(fs) < 3:
+                    raise ValueError("Incomplete mountinfo entry")
+                target = fields[4]
+                if target not in critical:
+                    continue
+                major, minor = fields[2].split(":")
+                if not major.isdigit() or not minor.isdigit():
+                    raise ValueError("Invalid mount device identity")
+                mounts.append({"target": target, "major_minor": fields[2],
+                               "filesystem": fs[0], "source": fs[1]})
+        roots = [m for m in mounts if m["target"] == "/"]
+        if not roots:
+            raise ValueError("Root mount not found")
+        if any(m["filesystem"] in ("overlay", "overlayfs") for m in roots):
+            if not any(m["target"] == "/media/root-ro" for m in mounts):
+                raise ValueError("Overlay backing mount not found")
+        return mounts
+    except (OSError, ValueError, IndexError) as exc:
+        raise StorageDiagnosticError("Unable to identify critical mounts") from exc
