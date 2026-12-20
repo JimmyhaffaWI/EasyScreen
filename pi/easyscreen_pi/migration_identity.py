@@ -4,6 +4,7 @@ Only a directly attached USB disk with one existing plaintext partition is
 eligible. All ambiguity, mounted siblings, unsupported topology, missing
 disk sequence or system/swap ancestry must fail closed.
 """
+import contextlib
 import os
 import re
 import stat
@@ -235,3 +236,28 @@ def require_service_stopped(*, run=subprocess.run):
             raise MigrationError("Stop the EasyScreen service before final migration preparation")
     except (OSError, ValueError, subprocess.SubprocessError):
         raise MigrationError("Unable to verify the service is stopped") from None
+
+
+@contextlib.contextmanager
+def exclusive_readonly_target(target):
+    """Use Linux block-device exclusion to probe an unmounted target.
+
+    Hold a read-only FD across the final evidence check. It is not a write
+    claim: the future formatter must perform its own guarded exclusive
+    acquisition/transition. No ordinary open by path is a substitute.
+    """
+    fd = None
+    try:
+        revalidate_target(target, "unmounted")
+        fd = os.open(target.partition_path, os.O_RDONLY | os.O_EXCL |
+                     os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        info = os.fstat(fd)
+        if not stat.S_ISBLK(info.st_mode) or _dev_id(info.st_rdev) != target.partition_device:
+            raise MigrationError("Exclusive device handle does not match the target")
+        revalidate_target(target, "unmounted")
+        yield fd
+    except OSError:
+        raise MigrationError("Unable to acquire exclusive read-only block device handle") from None
+    finally:
+        if fd is not None:
+            os.close(fd)
