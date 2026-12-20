@@ -19,7 +19,7 @@ import threading
 from pathlib import Path
 
 from .hardware_test_report import TestReportStore
-from .hardware_test_health import boot_id, target_digest, health_checks, clean_artifacts, blocked, recovery_allowed
+from .hardware_test_health import boot_id, target_digest, health_checks, clean_artifacts, blocked, recovery_allowed, fixture_image_names
 from .migration_identity import _dev_id, _read_mountinfo, identify_target
 from .migration_plan import CONVERSION_ENABLED
 from .storage import MOUNT
@@ -27,6 +27,8 @@ from .storage_diagnostics import usb_system_exclusion
 
 FIXTURE = Path(__file__).with_name("hardware_test_fixture.py")
 MIN_FREE = 512 * 1024 * 1024
+IMAGE_SIZE = 320 * 1024 * 1024
+IMAGE_NAME = re.compile(r"\.easyscreen-hardware-test-[0-9a-f]{32}\.img")
 TOOLS = ("age", "cryptsetup", "mkfs.ext4", "e2fsck", "dumpe2fs", "blkid",
          "losetup", "unshare", "mount", "umount", "udevadm")
 log = logging.getLogger("hardware_test")
@@ -37,7 +39,9 @@ STAGE_LIMITS = {
     "create encrypted fixture backups": 480,
     "overwrite and read back loop": 600,
     "format LUKS2 and verify keyslots": 900,
-    "restore data and verify both unlock keys": 900,
+    "restore and verify fixture data": 900,
+    "reopen with drive recovery passphrase": 300,
+    "reopen with automatic key": 300,
 }
 DEFAULT_STAGE_LIMIT = 180
 
@@ -95,7 +99,9 @@ STAGES = (
     "inspect spare USB", "create encrypted fixture backups", "attach disposable loop",
     "verify production selector rejects loop", "overwrite and read back loop",
     "format LUKS2 and verify keyslots", "format and mount journaled EXT4",
-    "restore data and verify both unlock keys", "close fixture mount and mapping",
+    "restore and verify fixture data", "close restored volume for recovery unlock",
+    "reopen with drive recovery passphrase", "close restored volume for automatic unlock",
+    "reopen with automatic key", "close fixture mount and mapping",
     "scan locked image for plaintext", "remove disposable image",
 )
 PASSES = (
@@ -104,13 +110,16 @@ PASSES = (
     "exclusive disposable loop overwrite and full readback",
     "pinned LUKS2 format, independent keyslots and wrong-key rejection",
     "pinned journaled EXT4 mkfs/fsck and protected mount",
-    "interrupted-stage protection, real restoration, lock/reopen with both keys",
+    "interrupted-stage protection and real restoration",
+    "drive recovery passphrase reopened restored data",
+    "automatic key reopened restored data",
     "no plaintext marker found in locked disposable image",
     "disposable image removed and USB directory synced",
 )
 FAILURE = re.compile(r"(?:fixture error|I/O error|operation timed out|identity or validation error|"
                      r"(?:age|cryptsetup|mkfs\.ext4|e2fsck|dumpe2fs|blkid|losetup|mount|umount|udevadm) "
-                     r"(?:exit -?[0-9]{1,3}|timed out))")
+                     r"(?:exit -?[0-9]{1,3}|timed out)|cryptsetup exit -?[0-9]{1,3} "
+                     r"\((?:key rejected|device busy|device unavailable|permission denied|memory unavailable|other cryptsetup failure)\))")
 
 
 def failure_code(exc):
@@ -153,6 +162,7 @@ class HardwareTestManager:
         self.report_error = False
         self._started = self._stage_started = None
         self._active = False
+        self._recovering_image = False
         self._probe = None
         self._unresolved_artifacts = False
         self._probe_started = None
@@ -245,14 +255,27 @@ class HardwareTestManager:
             fd = open_target()
             target = inspect_target(fd)
             current_boot = boot_id()
+            with self.lock:
+                previous = copy.deepcopy(self.job)
             if not clean_artifacts(fd):
                 with self.lock:
                     self._unresolved_artifacts = True
                 result["reason"] = "Recovery required: previous test artifacts remain. Do not delete or detach blindly."
                 result["recovery_required"] = True
+                result["leftover_images"] = fixture_image_names(fd)
+                name = previous.get("image_name")
+                if (name and IMAGE_NAME.fullmatch(name) and result["leftover_images"] == [name]
+                        and previous.get("status") in ("failed", "interrupted")
+                        and previous.get("boot_id") != current_boot
+                        and recovery_allowed(previous, target, current_boot)
+                        and clean_artifacts(fd, ignore_image=name)):
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    if (stat.S_ISREG(info.st_mode) and info.st_size == IMAGE_SIZE and info.st_nlink == 1
+                            and info.st_dev == os.fstat(fd).st_dev):
+                        result.update(recovery_confirmation="REMOVE TEST IMAGE " + name,
+                                      target_digest=target_digest(target), boot_id=current_boot,
+                                      image_identity=(info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns))
                 return
-            with self.lock:
-                previous = copy.deepcopy(self.job)
             if not recovery_allowed(previous, target, current_boot):
                 result["reason"] = "Recovery required: safely reboot, reconnect the same spare and verify cleanup."
                 result["recovery_required"] = True
@@ -287,10 +310,12 @@ class HardwareTestManager:
         with self.lock:
             result = {"enabled": True, "ready": False}
             if not local:
-                result["reason"] = "Open the installer via the SSH tunnel."
+                result["reason"] = "Open http://127.0.0.1:8080 using an active SSH tunnel; the ordinary Pi LAN address cannot run this test."
+                result["local_required"] = True
                 return result
             result["job"] = copy.deepcopy(self.job)
             result["job"]["running"] = self.running
+            result["recovering_image"] = self._recovering_image
             result["report_error"] = self.report_error
             result["recovery_required"] = self.recovery_required
             now = time.monotonic()
@@ -326,7 +351,8 @@ class HardwareTestManager:
                                     if now - self._probe_started > PROBE_SLOW else "Checking spare USB and hardware health…")
                 return result
             if self._probe:
-                result.update({k: v for k, v in self._probe.items() if k not in ("target_digest", "boot_id")})
+                result.update({k: v for k, v in self._probe.items() if k not in ("target_digest", "boot_id", "image_identity")})
+                result["inspection_age_s"] = round(now - self._probe_finished, 1)
                 result["recovery_required"] = self.recovery_required or self._probe.get("recovery_required", False)
             return result
 
@@ -350,7 +376,8 @@ class HardwareTestManager:
                         "steps": [], "events": [], "started_at": time.time(),
                         "stage": "verify spare USB and hardware health",
                         "boot_id": probe["boot_id"], "target_digest": probe["target_digest"],
-                        "recovery_required": False}
+                        "recovery_required": False,
+                        "image_name": ".easyscreen-hardware-test-" + secrets.token_hex(16) + ".img"}
             self._probe = None
             try:
                 threading.Thread(target=self._work, args=(form["confirmation"],),
@@ -360,6 +387,71 @@ class HardwareTestManager:
                 self.job = previous
                 raise
         return {"started": True}
+
+    def recover(self, form):
+        """Only a durable report-bound synthetic image, never legacy/unknown files."""
+        if not enabled() or not isinstance(form, dict) or set(form) != {"confirmation"}:
+            raise ValueError("Recovery unavailable")
+        with self.app.op_lock, self.lock:
+            self.app._not_busy()
+            probe = self._probe
+            if (self.app.maintenance_pending or self.running or self.report_error
+                    or self._probe_started is not None or not probe
+                    or time.monotonic() - self._probe_finished > PROBE_TTL
+                    or not probe.get("recovery_confirmation")
+                    or form["confirmation"] != probe["recovery_confirmation"]):
+                raise ValueError("Inspect and confirm recovery again")
+            self._active = True
+            self._recovering_image = True
+            self._started = self._stage_started = time.monotonic()
+            self._probe = None
+            try:
+                threading.Thread(target=self._recover_image, args=(copy.deepcopy(probe),),
+                                 name="usb-image-recovery", daemon=True).start()
+            except BaseException:
+                self._active = self._recovering_image = False
+                raise
+        return {"started": True}
+
+    def _recover_image(self, probe):
+        fd = None
+        try:
+            fd = open_target()
+            target = inspect_target(fd, check_space=False)
+            current_boot = boot_id()
+            name = self.job.get("image_name", "")
+            if (not IMAGE_NAME.fullmatch(name) or
+                    probe["recovery_confirmation"] != "REMOVE TEST IMAGE " + name
+                    or probe["boot_id"] != current_boot or probe["target_digest"] != target_digest(target)
+                    or self.job.get("status") not in ("failed", "interrupted")
+                    or self.job.get("boot_id") == current_boot
+                    or not recovery_allowed(self.job, target, current_boot)
+                    or blocked(health_checks()) or not clean_artifacts(fd, ignore_image=name)):
+                raise ValueError("Recovery identity changed")
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != IMAGE_SIZE
+                    or info.st_dev != os.fstat(fd).st_dev
+                    or (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) != probe["image_identity"]
+                    or inspect_target(fd, check_space=False) != target):
+                raise ValueError("Recovery file identity changed")
+            os.unlink(name, dir_fd=fd)
+            os.fsync(fd)
+            if not clean_artifacts(fd):
+                raise ValueError("Recovery cleanup not verified")
+            with self.lock:
+                self._unresolved_artifacts = False
+                self.job.update(recovery_required=False, recovery_verified=True)
+            self._save()
+        except Exception:
+            log.warning("Hardware test image recovery did not verify; inspect again")
+        finally:
+            try:
+                if fd is not None:
+                    os.close(fd)
+            finally:
+                with self.lock:
+                    self._active = self._recovering_image = False
+                    self._probe = None
 
     def _watch(self, stop):
         """Advisory watchdog. Never kill a process or detach a device on timeout."""
@@ -412,12 +504,13 @@ class HardwareTestManager:
             # Durable recovery marker before the child can touch the image.
             with self.lock:
                 self.job["recovery_required"] = True
+                self.job.setdefault("image_name", ".easyscreen-hardware-test-" + secrets.token_hex(16) + ".img")
             if not self._save():
                 raise ValueError("Reporting unavailable")
             base = Path(__file__).resolve().parent.parent
             cmd = ["/usr/bin/unshare", "--mount", "--propagation", "private",
                    sys.executable, "-m", "easyscreen_pi.hardware_test",
-                   "--child", str(fd), expected]
+                   "--child", str(fd), expected, self.job["image_name"]]
             launched = True
             outcome = "failed"
             with subprocess.Popen(cmd, cwd=base, pass_fds=(fd,), stdin=subprocess.DEVNULL,
@@ -472,8 +565,8 @@ class HardwareTestManager:
                 log.info("Hardware test finished: %s (exit %s)", self.job["status"], code)
 
 
-def child(fd, expected):
-    if os.geteuid() != 0 or not enabled():
+def child(fd, expected, name):
+    if os.geteuid() != 0 or not enabled() or not IMAGE_NAME.fullmatch(name):
         raise RuntimeError("Trusted Pi hardware test package required")
     if os.stat("/proc/self/ns/mnt").st_ino == os.stat("/proc/1/ns/mnt").st_ino:
         raise RuntimeError("Private mount namespace required")
@@ -483,7 +576,7 @@ def child(fd, expected):
         raise RuntimeError("USB identity changed")
     # The image lives on the opened USB mount, not a pathname which might
     # silently fall back to SD if the spare USB is removed.
-    image = Path("/proc/self/fd") / str(fd) / (".easyscreen-hardware-test-" + secrets.token_hex(16) + ".img")
+    image = Path("/proc/self/fd") / str(fd) / name
     from .hardware_test_fixture import run_lifecycle
     root = Path(tempfile.mkdtemp(prefix="easyscreen-hardware-test-", dir="/run"))
     image_identity = run_lifecycle(root, image=image)
@@ -503,10 +596,10 @@ def child(fd, expected):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[1] != "--child" or not re.fullmatch(r"[0-9]+", sys.argv[2]):
+    if len(sys.argv) != 5 or sys.argv[1] != "--child" or not re.fullmatch(r"[0-9]+", sys.argv[2]):
         raise SystemExit("Hardware-test child is internal to the development installer.")
     try:
-        child(int(sys.argv[2]), sys.argv[3])
+        child(int(sys.argv[2]), sys.argv[3], sys.argv[4])
     except Exception as exc:
         print("FAIL: " + failure_code(exc), flush=True)
         raise SystemExit(1) from None

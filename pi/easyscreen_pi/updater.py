@@ -121,6 +121,41 @@ class Updater:
             raise IOError("%s didn't download correctly (hash mismatch)" % path)
         return data
 
+    def storage_dependency_notice(self):
+        from .hardware_test import missing_tools
+        missing = missing_tools()
+        if not missing:
+            return ""
+        names = ", ".join(missing)
+        if self.persist.active:
+            return ("Storage test dependencies missing: " + names +
+                    ". SD overlay is active; install persistently with protection disabled, then re-enable it.")
+        # Only install on the actual writable EXT4 root; an overlay, RAM root,
+        # inaccessible mount inventory or non-root process must never install.
+        from .storage_diagnostics import system_mounts
+        try:
+            roots = [row for row in system_mounts() if row["target"] == "/"]
+            persistent = (len(roots) == 1 and roots[0]["filesystem"] == "ext4"
+                          and "rw" in roots[0]["mount_options"].split(",")
+                          and os.geteuid() == 0)
+        except (OSError, ValueError, RuntimeError):
+            persistent = False
+        if persistent:
+            env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C",
+                   "DEBIAN_FRONTEND": "noninteractive"}
+            try:
+                for command in (["/usr/bin/apt-get", "update"],
+                                ["/usr/bin/apt-get", "install", "-y", "age", "cryptsetup",
+                                 "e2fsprogs", "util-linux", "udev"]):
+                    subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                                   timeout=300, check=True)
+                if not missing_tools():
+                    return "Storage test dependencies installed persistently."
+            except (OSError, subprocess.SubprocessError):
+                log.warning("Persistent storage dependency installation failed; manual setup required")
+        return ("Storage test dependencies missing: " + names +
+                ". Install the packages listed in the Backups tab before testing.")
+
     def install_pi(self):
         """The program and its guard script. Returns how many files changed (0: already current)."""
         if self.last is None:
