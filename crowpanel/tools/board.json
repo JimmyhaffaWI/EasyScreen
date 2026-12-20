@@ -10,7 +10,33 @@
       "by": "Jimmyhaffa",
       "desc": "Native 480 × 320 Strata dashboard.",
       "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
-      "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin"
+      "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin",
+      "shots": [
+        [
+          "docs/images/crowpanel-strata-theme/idle.png",
+          "Arc speedometer"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/compass.png",
+          "Compass"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/brand.png",
+          "Vehicle logo and compass"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/clock.png",
+          "Clock"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/alert.png",
+          "Front Ka alert"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/laser.png",
+          "Laser alert"
+        ]
+      ]
     },
     {
       "name": "Classic",
@@ -18,7 +44,29 @@
       "desc": "Original Classic look tailored to the 480 × 320 CrowPanel.",
       "real": "crowpanel_classic/dist/crowpanel_classic-full-0x0.bin",
       "demo": "crowpanel_classic/dist/crowpanel_classic_demo-full-0x0.bin",
-      "optionalUntilPublished": true
+      "optionalUntilPublished": true,
+      "shots": [
+        [
+          "docs/images/crowpanel-classic-theme/idle.png",
+          "Clear / scanning"
+        ],
+        [
+          "docs/images/crowpanel-classic-theme/alert.png",
+          "Front Ka alert"
+        ],
+        [
+          "docs/images/crowpanel-classic-theme/multi-alert.png",
+          "Multiple radar alerts"
+        ],
+        [
+          "docs/images/crowpanel-classic-theme/compass.png",
+          "Compass information box"
+        ],
+        [
+          "docs/images/crowpanel-classic-theme/laser.png",
+          "Laser alert"
+        ]
+      ]
     },
     {
       "name": "Uniden",
@@ -26,7 +74,33 @@
       "desc": "EasyScreen Uniden look tailored to the 480 × 320 CrowPanel.",
       "real": "crowpanel_uniden/dist/crowpanel_uniden-full-0x0.bin",
       "demo": "crowpanel_uniden/dist/crowpanel_uniden_demo-full-0x0.bin",
-      "optionalUntilPublished": true
+      "optionalUntilPublished": true,
+      "shots": [
+        [
+          "docs/images/crowpanel-uniden-theme/idle.png",
+          "Clear / scanning"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/alert.png",
+          "Front Ka alert"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/rear.png",
+          "Rear K alert with lockout"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/multi-alert.png",
+          "Multiple radar alerts"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/laser.png",
+          "Laser alert"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/bogey.png",
+          "V1 bogey counter"
+        ]
+      ]
     }
   ]
 }
