@@ -1,0 +1,77 @@
+"""Render 480x320 host previews of the published native Classic renderer.
+
+Requires g++, Pillow and a Montserrat Regular TTF. Font rasterization and
+anti-aliasing differ slightly from LVGL; these are not hardware captures.
+"""
+import argparse
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = Path(__file__).resolve().parent
+SCENES = ("idle", "alert", "multi-alert", "compass", "laser")
+
+
+def render(commands, font_path):
+    image = Image.new("RGB", (480, 320))
+    draw = ImageDraw.Draw(image)
+    fonts = {n: ImageFont.truetype(str(font_path), n) for n in (48, 40, 32, 24, 18, 14)}
+    def color(n):
+        return int(n).to_bytes(3, "big")
+    def rgb(n):
+        return tuple(color(n))
+    for line in commands.splitlines():
+        op, *args = shlex.split(line)
+        if op in ("rect", "frame"):
+            x, y, w, h, c = map(int, args)
+            area = (x, y, x+w-1, y+h-1)
+            if op == "rect":
+                draw.rectangle(area, fill=rgb(c))
+            else:
+                draw.rounded_rectangle(area, radius=16, fill="black", outline=rgb(c), width=4)
+        elif op == "circle":
+            x, y, r, c = map(int, args)
+            draw.ellipse((x-r, y-r, x+r, y+r), fill=rgb(c))
+        elif op == "triangle":
+            x, y, a, b, c, d, col = map(int, args)
+            draw.polygon(((x,y), (a,b), (c,d)), fill=rgb(col))
+        elif op == "text":
+            x, y, w, h, c, tier, bg = map(int, args[:-1])
+            label = args[-1]
+            draw.rectangle((x,y,x+w-1,y+h-1), fill=rgb(bg))
+            if not label:
+                continue
+            sizes = (48,40,32,24,18,14)[0 if tier >= 2 else 2 if tier == 1 else 4:]
+            for n in sizes:
+                font = fonts[n]
+                if font.getlength(label) <= w and sum(font.getmetrics()) <= h:
+                    break
+            else:
+                # Fail preview generation rather than silently show truncated labels.
+                raise ValueError(f"Text does not fit: {label!r} in {w}x{h}")
+            draw.text((x+w/2,y+h/2), label, font=font, fill=rgb(c), anchor="mm")
+        else:
+            raise ValueError(op)
+    return image
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--font", required=True, type=Path)
+    parser.add_argument("--output", type=Path,
+                        default=HERE.parent.parent / "images/crowpanel-classic-theme")
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / "classic"
+        subprocess.run(["g++", "-std=c++14", "-Wall", "-Wextra", str(HERE / "classic.cpp"),
+                        "-o", str(exe)], check=True)
+        for scene in SCENES:
+            commands = subprocess.check_output([str(exe), scene], text=True)
+            render(commands, args.font).save(args.output / f"{scene}.png", optimize=True)
+
+
+if __name__ == "__main__":
+    main()
