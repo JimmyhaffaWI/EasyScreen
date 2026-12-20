@@ -66,7 +66,9 @@ class Storage:
             return self._find()
 
     def _find(self):
-        if self.root and os.path.isdir(self.root) and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and not _reserved_backup_mount(self.mounted(self.dev)) and self._same_volume(self.dev):
+        current_mount = self.mounted(self.dev) if self.dev else None
+        if (self.root and os.path.isdir(self.root) and self.dev and self.dev in self.partitions() and
+                current_mount and not _reserved_backup_mount(current_mount) and self._same_volume(self.dev)):
             return self.root
         previous = self.dev
         if previous and previous not in self.partitions() and self.mounted(previous) == self.mount_dir:
@@ -112,7 +114,9 @@ class Storage:
 
     def usb(self):
         with self.lock:
-            return bool(self.root and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and not _reserved_backup_mount(self.mounted(self.dev)) and os.path.isdir(self.root) and self._same_volume(self.dev))
+            current_mount = self.mounted(self.dev) if self.dev else None
+            return bool(self.root and self.dev and self.dev in self.partitions() and current_mount and
+                        not _reserved_backup_mount(current_mount) and os.path.isdir(self.root) and self._same_volume(self.dev))
 
     def free_mb(self):
         try:
