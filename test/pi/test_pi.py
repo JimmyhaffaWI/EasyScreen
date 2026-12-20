@@ -558,6 +558,7 @@ class AuditFixes(unittest.TestCase):
 
         class FakeApp:
             sessions = {}
+            op_lock = threading.RLock()
             cfg = types.SimpleNamespace(web_password=web.hash_password("hunter22", iters=1000))
             def login_note(self): return ""
             def status(self): return {"version": "x"}
@@ -703,7 +704,9 @@ class AuditFixes(unittest.TestCase):
     def test_f13_saves_wait_for_update_and_one_job(self):
         from easyscreen_pi import control
         app = control.App.__new__(control.App)
-        app.job = {"running": True}; app.op_lock = threading.Lock()
+        app.job = {"running": True}; app.op_lock = threading.RLock()
+        app.backups = types.SimpleNamespace(running=False)
+        app.hardware_test = types.SimpleNamespace(running=False)
         self.assertRaises(ValueError, app.save_settings, {})
         self.assertRaises(ValueError, app.action, "restart")
         self.assertRaises(ValueError, app.start_job, "pi")
@@ -1258,7 +1261,8 @@ class WebTest(unittest.TestCase):
         page.feed(web.PAGE)
         self.assertEqual(len(page.ids), len(set(page.ids)))
         self.assertEqual({target for _, target in page.tabs}, set(page.sections))
-        self.assertEqual(len(page.tabs), 10)
+        self.assertEqual(len(page.tabs), 11)
+        self.assertIn(("backups", "t-backups"), page.tabs)
         self.assertEqual(page.active, ["status"])
         for key in ("healthrows", "networkrows", "spotrows", "sdrows", "displayrows",
                     "hwrows", "healthmetrics", "overviewmetrics", "set", "navtoggle", "mapexpand"):
@@ -1296,6 +1300,7 @@ class WebTest(unittest.TestCase):
 
         class FakeApp:
             sessions = {}
+            op_lock = threading.RLock()
             cfg = types.SimpleNamespace(web_password=web.hash_password("hunter22", iters=1000))
             job = {"kind": "", "running": False, "lines": []}
             saved = []
@@ -1759,7 +1764,9 @@ class SetupRecovery(unittest.TestCase):
         app.setup.select(["WI", "MN"], [])
         app.storage = types.SimpleNamespace(find=lambda: d, usb=lambda: True, root=d)
         app.job = {"running": False, "lines": [], "error": "", "note": ""}
-        app.op_lock = threading.Lock()
+        app.op_lock = threading.RLock()
+        app.backups = types.SimpleNamespace(running=False)
+        app.hardware_test = types.SimpleNamespace(running=False)
         app.hub = types.SimpleNamespace(events=None)
         app.call = lambda fn: fn()
         self.app = app
@@ -2026,17 +2033,22 @@ class RecoveryRegression(unittest.TestCase):
         from easyscreen_pi.eventlog import EventLog
         with open(os.path.join(ROOT, "pi/easyscreen_pi/__main__.py")) as source:
             tree = ast.parse(source.read())
-        callback = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "open_storage")
-        wrapper = ast.parse("def factory():\n    recovering = False\n    return open_storage")
-        wrapper.body[0].body.insert(1, callback)
+        callbacks = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                     and n.name in ("open_storage", "_open_storage")}
+        wrapper = ast.parse("def factory():\n    recovering = False\n    stopping = False\n"
+                            "    storage_work = threading.Lock()\n"
+                            "    def stop():\n        nonlocal stopping\n        stopping = True\n"
+                            "    return open_storage, stop")
+        wrapper.body[0].body[-1:-1] = [callbacks["open_storage"], callbacks["_open_storage"]]
         with tempfile.TemporaryDirectory() as d:
             state = types.SimpleNamespace(connected=True)
             storage = types.SimpleNamespace(usb=lambda: state.connected, find=lambda: d)
             hub = types.SimpleNamespace(events=None, places=[])
             cfg = types.SimpleNamespace(auto_learning=False, auto_strength=5, auto_k_tol=5)
-            ns = dict(storage=storage, hub=hub, cfg=cfg, EventLog=EventLog, os=os, json=json, logging=logging)
+            ns = dict(storage=storage, hub=hub, cfg=cfg, EventLog=EventLog, os=os, json=json, logging=logging,
+                      threading=threading)
             exec(compile(ast.fix_missing_locations(wrapper), "<storage recovery>", "exec"), ns)
-            reopen = ns["factory"]()
+            reopen, stop = ns["factory"]()
             reopen()
             self.assertIsNotNone(hub.events)
             self.assertTrue(hub.events.add("test"))
@@ -2074,7 +2086,12 @@ class RecoveryRegression(unittest.TestCase):
             self.assertEqual(power_status(lambda *a, **k: types.SimpleNamespace(
                 returncode=0, stdout="throttled=0x50000")), 0x50000)
             self.assertEqual(hub.events.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
-            hub.events.close()
+            stop()
+            existing = hub.events
+            state.connected = False
+            reopen()
+            self.assertIs(hub.events, existing)  # shutdown prevents a new storage operation
+            existing.close()
 
     def test_abrupt_process_exit_preserves_committed_database(self):
         import subprocess
