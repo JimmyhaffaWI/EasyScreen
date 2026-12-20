@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 
 from .hardware_test_report import TestReportStore
+from .hardware_test_health import boot_id, target_digest, health_checks, clean_artifacts, blocked, recovery_allowed
 from .migration_identity import _dev_id, _read_mountinfo, identify_target
 from .migration_plan import CONVERSION_ENABLED
 from .storage import MOUNT
@@ -30,6 +31,16 @@ TOOLS = ("age", "cryptsetup", "mkfs.ext4", "e2fsck", "dumpe2fs", "blkid",
          "losetup", "unshare", "mount", "umount", "udevadm")
 log = logging.getLogger("hardware_test")
 TOOL_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+PROBE_TTL = 45
+PROBE_SLOW = 20
+STAGE_LIMITS = {
+    "create encrypted fixture backups": 480,
+    "overwrite and read back loop": 600,
+    "format LUKS2 and verify keyslots": 900,
+    "restore data and verify both unlock keys": 900,
+}
+DEFAULT_STAGE_LIMIT = 180
+
 
 
 def enabled():
@@ -112,6 +123,27 @@ def failure_code(exc):
     return "fixture error"
 
 
+def process_waiting_on_io(pid):
+    """Check the owned subprocess tree via procfs; PID races are harmless."""
+    pending = [pid]
+    seen = set()
+    while pending and len(seen) < 128:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        try:
+            root = Path("/proc") / str(current)
+            info = (root / "stat").read_text().rsplit(")", 1)[1].split()
+            if info[0] == "D":
+                return True
+            pending.extend(int(p) for p in
+                           (root / "task" / str(current) / "children").read_text().split())
+        except (OSError, ValueError, IndexError):
+            continue
+    return False
+
+
 class HardwareTestManager:
     def __init__(self, app, report_store=None):
         self.app = app
@@ -120,6 +152,13 @@ class HardwareTestManager:
         self.report_store = report_store or TestReportStore(getattr(app, "persist", None))
         self.report_error = False
         self._started = self._stage_started = None
+        self._active = False
+        self._probe = None
+        self._unresolved_artifacts = False
+        self._probe_started = None
+        self._probe_finished = 0
+        self._child_pid = None
+        self._blocked_since = None
         # Unit-test constructors without an App need not inspect real system storage.
         if app is not None or report_store is not None:
             try:
@@ -127,7 +166,7 @@ class HardwareTestManager:
                 if saved is not None:
                     self.job = saved
                     if saved["running"]:
-                        self.job.update(running=False, status="interrupted", finished_at=time.time())
+                        self.job.update(running=False, status="interrupted", recovery_required=True, finished_at=time.time())
                         self._save()
             except Exception:
                 self.report_error = True
@@ -135,9 +174,12 @@ class HardwareTestManager:
 
     def _save(self):
         try:
-            self.report_store.save(self.job)
+            with self.lock:
+                snapshot = copy.deepcopy(self.job)
+            self.report_store.save(snapshot)
         except Exception:
-            self.report_error = True
+            with self.lock:
+                self.report_error = True
             log.error("Hardware test report could not be persisted; check system storage and SD protection")
             return False
         return True
@@ -163,14 +205,83 @@ class HardwareTestManager:
                 self.job.setdefault("error", label)
             self.job["events"] = self.job["events"] + [event]
             log.info("Hardware test %s: %s (%.2fs)", kind, label, event["elapsed_s"])
-            self._save()
+        # No SD remount or fsync while holding the HTTP status lock.
+        self._save()
 
     @property
     def running(self):
         with self.lock:
-            return self.job["running"]
+            return self._active or self.job["running"]
 
-    def status(self, local=False):
+    @property
+    def recovery_required(self):
+        with self.lock:
+            return (self.report_error or self.job.get("recovery_required", False)
+                    or (self.job["status"] in ("failed", "interrupted")
+                        and not self.job.get("recovery_verified"))
+                    or self._unresolved_artifacts)
+
+    def validation_blockers(self):
+        # Diagnostic evidence is not an authorization token. The production
+        # conversion gate remains independently disabled.
+        with self.lock:
+            reasons = []
+            if self.running or self.recovery_required:
+                reasons.append("Hardware test or recovery is unfinished.")
+            if (self.job["status"] != "passed" or not self.job.get("cleanup_verified")
+                    or self.job["steps"] != list(PASSES) or self.report_error):
+                reasons.append("Complete isolated hardware test with verified cleanup required.")
+            return reasons
+
+    def _inspect(self):
+        result = {"ready": False}
+        fd = None
+        try:
+            checks = health_checks()
+            result["checks"] = checks
+            if blocked(checks):
+                result["reason"] = "Hardware stability checks blocked the test."
+                return
+            fd = open_target()
+            target = inspect_target(fd)
+            current_boot = boot_id()
+            if not clean_artifacts(fd):
+                with self.lock:
+                    self._unresolved_artifacts = True
+                result["reason"] = "Recovery required: previous test artifacts remain. Do not delete or detach blindly."
+                result["recovery_required"] = True
+                return
+            with self.lock:
+                previous = copy.deepcopy(self.job)
+            if not recovery_allowed(previous, target, current_boot):
+                result["reason"] = "Recovery required: safely reboot, reconnect the same spare and verify cleanup."
+                result["recovery_required"] = True
+                return
+            with self.lock:
+                self._unresolved_artifacts = False
+                recovering = self.recovery_required
+                if recovering:
+                    self.job.update(recovery_required=False, recovery_verified=True)
+            if recovering and not self._save():
+                result["reason"] = "Recovery evidence could not be saved."
+                return
+            result.update(ready=True, device=target.partition_path, filesystem=target.filesystem,
+                          capacity_bytes=target.capacity_bytes, confirmation=confirmation(target),
+                          target_digest=target_digest(target), boot_id=current_boot)
+        except Exception:
+            result["reason"] = "Spare USB identity, capacity or cleanup could not be verified."
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    result = {"ready": False, "reason": "USB inspection handle could not be closed."}
+            with self.lock:
+                self._probe = result
+                self._probe_started = None
+                self._probe_finished = time.monotonic()
+
+    def status(self, local=False, refresh=False):
         if not enabled():
             return {"enabled": False}
         with self.lock:
@@ -179,102 +290,186 @@ class HardwareTestManager:
                 result["reason"] = "Open the installer via the SSH tunnel."
                 return result
             result["job"] = copy.deepcopy(self.job)
+            result["job"]["running"] = self.running
             result["report_error"] = self.report_error
+            result["recovery_required"] = self.recovery_required
+            now = time.monotonic()
+            if self.running:
+                if self._started is not None:
+                    result["job"]["elapsed_s"] = round(now - self._started, 1)
+                age = now - (self._stage_started or self._started or now)
+                result["job"]["stage_elapsed_s"] = round(age, 1)
+                result["job"]["stalled"] = (age > STAGE_LIMITS.get(self.job.get("stage"), DEFAULT_STAGE_LIMIT)
+                                            or self._blocked_since is not None and now - self._blocked_since > 15)
+                result["job"]["blocked_io"] = self._blocked_since is not None and now - self._blocked_since > 15
+                return result
             if self.report_error:
                 result["reason"] = "Test report unavailable; check system storage before another test."
                 return result
-            if self.job["status"] == "interrupted":
-                result["reason"] = "Previous test was interrupted; verify cleanup before retrying."
+            missing = missing_tools()
+            if missing:
+                result["missing_tools"] = missing
+                result["reason"] = "Required test utilities are missing. Install them before testing."
                 return result
-            if self.running:
+            if self._probe_started is None and (refresh or self._probe is None or now - self._probe_finished > PROBE_TTL):
+                self._probe_started = now
+                self._probe = None
+                try:
+                    threading.Thread(target=self._inspect, name="usb-image-inspect", daemon=True).start()
+                except Exception:
+                    self._probe_started = None
+                    result["reason"] = "Could not start inspection."
+                    return result
+            if self._probe_started is not None:
+                result["inspecting"] = True
+                result["reason"] = ("USB inspection is stalled; keep power connected, do not rerun."
+                                    if now - self._probe_started > PROBE_SLOW else "Checking spare USB and hardware health…")
                 return result
-        missing = missing_tools()
-        if missing:
-            result["missing_tools"] = missing
-            result["reason"] = "Required test utilities are missing. Install them before testing."
+            if self._probe:
+                result.update({k: v for k, v in self._probe.items() if k not in ("target_digest", "boot_id")})
+                result["recovery_required"] = self.recovery_required or self._probe.get("recovery_required", False)
             return result
-        fd = None
-        try:
-            fd = open_target()
-            target = inspect_target(fd)
-            result.update(ready=True, device=target.partition_path,
-                          filesystem=target.filesystem, capacity_bytes=target.capacity_bytes,
-                          confirmation=confirmation(target))
-        except (OSError, RuntimeError, ValueError, KeyError):
-            result["reason"] = "Connect one unambiguous spare USB with a supported filesystem and 512 MiB free."
-        finally:
-            if fd is not None:
-                os.close(fd)
-        return result
 
     def start(self, form):
         if not enabled() or missing_tools() or not isinstance(form, dict) or set(form) != {"confirmation"}:
             raise ValueError("Hardware image test is unavailable.")
         with self.app.op_lock, self.lock:
             self.app._not_busy()
-            if (self.app.maintenance_pending or self.running or self.report_error
-                    or self.job["status"] == "interrupted"):
-                raise ValueError("Maintenance is already running.")
-            fd = open_target()
+            if self.app.maintenance_pending or self.running or self.recovery_required:
+                raise ValueError("Maintenance or recovery is already required.")
+            probe = self._probe
+            if (self._probe_started is not None or not probe or not probe["ready"]
+                    or time.monotonic() - self._probe_finished > PROBE_TTL
+                    or form["confirmation"] != probe["confirmation"]):
+                raise ValueError("Inspect the spare USB and confirm again.")
+            self._started = self._stage_started = time.monotonic()
+            self._blocked_since = None
+            self._active = True
+            previous = self.job
+            self.job = {"version": 1, "running": True, "status": "running",
+                        "steps": [], "events": [], "started_at": time.time(),
+                        "stage": "verify spare USB and hardware health",
+                        "boot_id": probe["boot_id"], "target_digest": probe["target_digest"],
+                        "recovery_required": False}
+            self._probe = None
             try:
-                target = inspect_target(fd)
-                if form["confirmation"] != confirmation(target):
-                    raise ValueError("The exact spare USB confirmation is required.")
-                self._started = time.monotonic()
-                self._stage_started = None
-                self.job = {"version": 1, "running": True, "status": "running",
-                            "steps": [], "events": [], "started_at": time.time()}
-                if not self._save():
-                    raise ValueError("Durable test reporting unavailable.")
-                worker = threading.Thread(target=self._work, args=(fd, confirmation(target)),
-                                          name="usb-image-test", daemon=True)
-                worker.start()
+                threading.Thread(target=self._work, args=(form["confirmation"],),
+                                 name="usb-image-test", daemon=True).start()
             except BaseException:
-                os.close(fd)
-                if self.job.get("running"):
-                    self.job.update(running=False, status="rejected", finished_at=time.time())
-                    self._save()
+                self._active = False
+                self.job = previous
                 raise
         return {"started": True}
 
-    def _work(self, fd, expected):
+    def _watch(self, stop):
+        """Advisory watchdog. Never kill a process or detach a device on timeout."""
+        warned = False
+        while not stop.wait(2):
+            with self.lock:
+                pid = self._child_pid
+                age = time.monotonic() - (self._stage_started or self._started)
+                limit = STAGE_LIMITS.get(self.job.get("stage"), DEFAULT_STAGE_LIMIT)
+            waiting = process_waiting_on_io(pid) if pid else False
+            with self.lock:
+                if waiting:
+                    self._blocked_since = self._blocked_since or time.monotonic()
+                else:
+                    self._blocked_since = None
+                stalled = age > limit or (self._blocked_since is not None and
+                                           time.monotonic() - self._blocked_since > 15)
+                if stalled and not warned:
+                    self.job["stall_observed"] = True
+                    log.warning("Hardware test has delayed progress; no forced cleanup will be attempted")
+                warned = stalled
+
+    def _work(self, expected):
+        fd = None
+        launched = False
+        code = None
+        outcome = "rejected"
+        error = None
+        cleanup = False
+        stop = threading.Event()
         try:
+            threading.Thread(target=self._watch, args=(stop,), name="usb-image-watch", daemon=True).start()
+            if not self._save():
+                raise ValueError("Reporting unavailable")
+            fd = open_target()
+            target = inspect_target(fd)
+            if (expected != confirmation(target) or target_digest(target) != self.job["target_digest"]
+                    or boot_id() != self.job["boot_id"]):
+                raise ValueError("Spare identity changed")
+            if not clean_artifacts(fd):
+                with self.lock:
+                    self._unresolved_artifacts = True
+                raise ValueError("Previous test artifacts remain")
+            checks = health_checks()
+            with self.lock:
+                self.job["preflight"] = checks
+            if blocked(checks):
+                error = "Hardware stability checks blocked the test"
+                return
+            # Durable recovery marker before the child can touch the image.
+            with self.lock:
+                self.job["recovery_required"] = True
+            if not self._save():
+                raise ValueError("Reporting unavailable")
             base = Path(__file__).resolve().parent.parent
             cmd = ["/usr/bin/unshare", "--mount", "--propagation", "private",
                    sys.executable, "-m", "easyscreen_pi.hardware_test",
                    "--child", str(fd), expected]
+            launched = True
+            outcome = "failed"
             with subprocess.Popen(cmd, cwd=base, pass_fds=(fd,), stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                  text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C",
+                                  text=True, env={"PATH": TOOL_PATH, "LC_ALL": "C",
                                                   "PYTHONUNBUFFERED": "1"}) as child:
+                with self.lock:
+                    self._child_pid = child.pid
                 for line in child.stdout:
                     self._event(line)
                 code = child.wait()
             with self.lock:
-                self.job["exit_code"] = code
-                self.job["status"] = ("passed" if code == 0 and
-                                      self.job["steps"] == list(PASSES) and
-                                      not self.job.get("error") else "failed")
-                if self.job["status"] == "failed" and not self.job.get("error"):
-                    self.job["error"] = "Child exited without complete test evidence"
-        except Exception as exc:
+                self._child_pid = None
+                self.job["stage"] = "verify final cleanup and hardware stability"
+                self._stage_started = time.monotonic()
+            cleanup = (inspect_target(fd, check_space=False) == target and clean_artifacts(fd))
+            final_checks = health_checks(since=self.job["started_at"])
             with self.lock:
-                self.job.update(status="failed", error=failure_code(exc))
+                self.job["final_checks"] = final_checks
+                if (code == 0 and self.job["steps"] == list(PASSES)
+                        and not self.job.get("error") and cleanup and not blocked(final_checks)
+                        and not self.report_error):
+                    outcome = "passed"
+                else:
+                    error = ("Cleanup could not be verified" if not cleanup else
+                             "Hardware stability changed during the test" if blocked(final_checks) else
+                             "Child exited without complete test evidence")
+        except Exception as exc:
+            error = failure_code(exc)
         finally:
-            try:
-                os.close(fd)
-            finally:
+            stop.set()
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    if launched:
+                        outcome, cleanup = "failed", False
+                    error = "I/O error"
+            with self.lock:
+                self._child_pid = None
+                self.job.update(running=False, status=outcome, exit_code=code,
+                                cleanup_verified=cleanup, recovery_required=launched and outcome != "passed",
+                                finished_at=time.time(), elapsed_s=round(time.monotonic() - self._started, 2))
+                if error:
+                    self.job.setdefault("error", error)
+            if not self._save():
                 with self.lock:
-                    self.job.update(running=False, finished_at=time.time(),
-                                    elapsed_s=round(time.monotonic() - self._started, 2))
-                    if self.report_error and self.job["status"] == "passed":
-                        self.job["status"] = "failed"
-                        self.job["error"] = "Test report persistence failed"
-                    if not self._save() and self.job["status"] == "passed":
-                        self.job["status"] = "failed"
-                        self.job["error"] = "Test report persistence failed"
-                    log.info("Hardware test finished: %s (exit %s)", self.job["status"],
-                             self.job.get("exit_code", "unavailable"))
+                    self.job.update(status="failed", recovery_required=True, error="Test report persistence failed")
+            with self.lock:
+                self._active = False
+                self._blocked_since = None
+                log.info("Hardware test finished: %s (exit %s)", self.job["status"], code)
 
 
 def child(fd, expected):
@@ -291,14 +486,19 @@ def child(fd, expected):
     image = Path("/proc/self/fd") / str(fd) / (".easyscreen-hardware-test-" + secrets.token_hex(16) + ".img")
     from .hardware_test_fixture import run_lifecycle
     root = Path(tempfile.mkdtemp(prefix="easyscreen-hardware-test-", dir="/run"))
-    run_lifecycle(root, image=image)
+    image_identity = run_lifecycle(root, image=image)
     # Successful loop cleanup has already verified the image/mapping. Remove
     # only this exclusive, random test file on the same still-mounted USB.
     print("START: remove disposable image", flush=True)
     if inspect_target(fd, check_space=False) != target:
         raise RuntimeError("USB identity changed after test")
+    info = image.stat(follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) != image_identity:
+        raise RuntimeError("Disposable image identity changed")
     image.unlink()
     os.fsync(fd)
+    if os.path.lexists(image):
+        raise RuntimeError("Disposable image removal not verified")
     print("PASS: disposable image removed and USB directory synced", flush=True)
 
 

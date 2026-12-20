@@ -27,3 +27,12 @@ Resume normal product development using PROJECT_MAP.md and docs/ARCHITECTURE.md.
 
 ## O7 validation
 Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; selector regression, host tests and Pi tests passed; firmware build and candidate packaging skipped. Release, retention and Pages workflows succeeded. No hardware test performed. This checkpoint update itself has not been CI-verified.
+
+## Pi USB reliability R1–R7 (development branch)
+
+- Branch: `pi-hardware-test-reliability`; R1 commit `107d62585cf399b24aca52556de743a69635f0fd`.
+- R2–R6: source changes implemented: asynchronous single-flight inspection/status, reconnecting installer UI, quiet-window USB/kernel and power checks, advisory stalled I/O detection, same-spare/reboot recovery gating, owned loop/mount/image cleanup verification, and continued disabled physical conversion.
+- Reports are stored atomically on the real EXT4 system filesystem, not on the tested USB. Only fixed stage labels and sanitized error categories are recorded.
+- Recovery never detaches or deletes unknown artifacts, even if kernel I/O is stalled. A residual test image requires manual identity/cleanup review; no automatic purge.
+- R7: local storage suite: 149 tests run, 148 passed, 1 skipped (real age utility unavailable). Installer JavaScript syntax checked. Broader legacy Pi suite incomplete in scratch environment due missing pmtiles, serial, and other repository/runtime dependencies; the bundled-logo fixture was retrieved with an extra newline. Hosted Pi CI and real-tool loop lifecycle must pass before release.
+- Next: verify hosted Pi-only checks; correct any failures, then release the updated Pi package for an isolated spare-USB test. Persistent SD enrollment and true sudden-power-loss behavior remain unverified on physical hardware. Never enable production conversion until those tests and the independent-backup interlocks are satisfied.
