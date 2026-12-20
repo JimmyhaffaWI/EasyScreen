@@ -12,11 +12,10 @@ import subprocess
 from dataclasses import dataclass
 
 from .migration_identity import MigrationError, TargetIdentity, active_target
-from .migration_proof import MigrationProof
+from .migration_proof import MigrationProof, estimate_restore_bytes
 
 # Do not make this an environment flag, configuration option or web field.
 CONVERSION_ENABLED = False
-_MIB = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -86,18 +85,6 @@ def check_conversion_dependencies(*, run=subprocess.run):
         raise
     except (OSError, ValueError, subprocess.SubprocessError):
         raise MigrationError("Migration dependency inspection failed") from None
-
-
-def estimate_restore_bytes(payload_bytes, member_count, capacity_bytes):
-    """Conservative space estimate, not a substitute for actual EXT4 capacity.
-
-    Reserve 5% (at least 64 MiB) for LUKS/EXT4 overhead and up to two 4 KiB
-    blocks per member for allocation/metadata. Actual inode and space checks
-    on the new filesystem are mandatory before restoration.
-    """
-    if any(type(n) is not int or n < 0 for n in (payload_bytes, member_count, capacity_bytes)):
-        raise MigrationError("Invalid restore capacity estimates")
-    return payload_bytes + member_count * 8192 + max(64 * _MIB, capacity_bytes // 20)
 
 
 def plan_conversion(target, proof, dependencies):
