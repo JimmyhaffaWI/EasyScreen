@@ -8,7 +8,7 @@
     {
       "name": "Strata",
       "by": "Jimmyhaffa",
-      "desc": "Native 480 × 320 Strata dashboard.",
+      "desc": "Native 480 \u00d7 320 Strata dashboard.",
       "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
       "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin",
       "shots": [
@@ -41,7 +41,7 @@
     {
       "name": "Classic",
       "by": "Jimmyhaffa",
-      "desc": "Original Classic look tailored to the 480 × 320 CrowPanel.",
+      "desc": "Original Classic look tailored to the 480 \u00d7 320 CrowPanel.",
       "real": "crowpanel_classic/dist/crowpanel_classic-full-0x0.bin",
       "demo": "crowpanel_classic/dist/crowpanel_classic_demo-full-0x0.bin",
       "optionalUntilPublished": true,
@@ -71,7 +71,7 @@
     {
       "name": "Uniden",
       "by": "Vortex Radar",
-      "desc": "EasyScreen Uniden look tailored to the 480 × 320 CrowPanel.",
+      "desc": "EasyScreen Uniden look tailored to the 480 \u00d7 320 CrowPanel.",
       "real": "crowpanel_uniden/dist/crowpanel_uniden-full-0x0.bin",
       "demo": "crowpanel_uniden/dist/crowpanel_uniden_demo-full-0x0.bin",
       "optionalUntilPublished": true,
@@ -99,6 +99,56 @@
         [
           "docs/images/crowpanel-uniden-theme/bogey.png",
           "V1 bogey counter"
+        ]
+      ]
+    },
+    {
+      "name": "Horizon",
+      "by": "Jimmyhaffa",
+      "desc": "Native 480 \u00d7 320 landscape dashboard with four scenes and optional Pi controls.",
+      "real": "crowpanel_horizon/dist/crowpanel_horizon-full-0x0.bin",
+      "demo": "crowpanel_horizon/dist/crowpanel_horizon_demo-full-0x0.bin",
+      "optionalUntilPublished": true,
+      "shots": [
+        [
+          "docs/images/crowpanel-horizon-theme/idle.png",
+          "Twilight dashboard"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/desert.png",
+          "Desert landscape"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/forest.png",
+          "Forest landscape"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/midnight.png",
+          "Midnight landscape"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/alert.png",
+          "Front Ka alert"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/multi-alert.png",
+          "Combined radar and Pi alerts"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/laser.png",
+          "Laser alert"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/camera.png",
+          "Camera alert"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/pi-idle.png",
+          "Connected Pi manual report"
+        ],
+        [
+          "docs/images/crowpanel-horizon-theme/pi-alert.png",
+          "Pi police alert controls"
         ]
       ]
     }

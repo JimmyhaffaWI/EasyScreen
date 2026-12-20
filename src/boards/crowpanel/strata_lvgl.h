@@ -1,12 +1,21 @@
 #pragma once
 #include <lvgl.h>
 #include <string>
+#include <cstring>
+#if defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
+#include <esp_heap_caps.h>
+#include "horizon_native.h"
+#endif
 #include "dirty_regions.h"
 #include "../strata_logo.h"
 
 // Persistent canvas; LVGL owns display invalidation and partial flushing.
 class StrataLvgl {
  lv_obj_t* canvas_;
+#if defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
+ lv_color_t* horizonCache_=nullptr;
+ int horizonCacheKey_=-1;
+#endif
  crowrender::DirtyRegions dirty_;
  void mark(int x,int y,int w,int h){dirty_.mark(x,y,w,h);}
  std::string keys_[32];
@@ -127,6 +136,46 @@ public:
   const int yy=y+(h-lv_font_get_line_height(d.font))/2;
   lv_canvas_draw_text(canvas_,x,yy,w,&d,safe);mark(x,y,w,h);
  }
+#if defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
+ // Restore scene areas from a single PSRAM cache; never repaint the whole
+ // screen just because the speed or connection status changed.
+ void horizonScene(int x,int y,int w,int h,unsigned scene,bool road){
+  const int key=int(scene&3)*2+int(road);
+  if(!horizonCache_)horizonCache_=static_cast<lv_color_t*>(heap_caps_malloc(480*320*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+  if(horizonCache_&&horizonCacheKey_!=key){
+   for(int yy=0;yy<320;yy++)for(int xx=0;xx<480;xx++)
+    horizonCache_[yy*480+xx]=lv_color_hex(crowhorizon::scenePixel(scene,road,xx,yy));
+   horizonCacheKey_=key;
+  }
+  auto* target=reinterpret_cast<lv_color_t*>(const_cast<uint8_t*>(lv_canvas_get_img(canvas_)->data));
+  for(int yy=y;yy<y+h;yy++){
+   if(horizonCache_)std::memcpy(target+yy*480+x,horizonCache_+yy*480+x,w*sizeof(lv_color_t));
+   else for(int xx=x;xx<x+w;xx++)target[yy*480+xx]=lv_color_hex(crowhorizon::scenePixel(scene,road,xx,yy));
+  }
+  mark(x,y,w,h);
+ }
+ void horizonPanel(int x,int y,int w,int h,int radius,unsigned color,unsigned border){
+  lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
+  d.bg_color=lv_color_hex(color);d.bg_opa=LV_OPA_COVER;d.radius=radius;
+  if(border){d.border_width=2;d.border_color=lv_color_hex(border);d.border_opa=LV_OPA_COVER;}
+  lv_canvas_draw_rect(canvas_,x,y,w,h,&d);mark(x,y,w,h);
+ }
+ void horizonText(int x,int y,int w,int h,const char* s,unsigned color,int size){
+  lv_draw_label_dsc_t d;lv_draw_label_dsc_init(&d);d.color=lv_color_hex(color);
+  const lv_font_t* fonts[]={&lv_font_montserrat_48,&lv_font_montserrat_40,&lv_font_montserrat_32,&lv_font_montserrat_24,&lv_font_montserrat_18,LV_FONT_DEFAULT};
+  char safe[160];snprintf(safe,sizeof safe,"%s",s);
+  lv_point_t measured{};
+  for(int i=size>=2?0:size==1?2:4;i<6;i++){
+   d.font=fonts[i];lv_txt_get_size(&measured,safe,d.font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+   if(measured.x<=w&&measured.y<=h)break;
+  }
+  while(safe[0]&&measured.x>w){safe[strlen(safe)-1]=0;lv_txt_get_size(&measured,safe,d.font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);}
+  if(!safe[0]||lv_font_get_line_height(d.font)>h)return;
+  d.align=LV_TEXT_ALIGN_CENTER;
+  const int yy=y+(h-lv_font_get_line_height(d.font))/2;
+  lv_canvas_draw_text(canvas_,x,yy,w,&d,safe);mark(x,y,w,h);
+ }
+#endif
  bool nativeLogo(int x,int y,int w,int h,int make,int style){
   const auto l=style==strata::LOGO_STYLE_COUNT?strata::imageByIndex(make):strata::image(make,style);if(!l.px)return false;
   int dw=w,dh=h;strata::fit(l,dw,dh);

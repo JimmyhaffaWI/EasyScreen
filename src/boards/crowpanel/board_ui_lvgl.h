@@ -15,6 +15,12 @@
 #ifndef CROWPANEL_UNIDEN
 #define CROWPANEL_UNIDEN 0
 #endif
+#ifndef CROWPANEL_HORIZON
+#define CROWPANEL_HORIZON 0
+#endif
+#if CROWPANEL_HORIZON
+#include "horizon_native.h"
+#endif
 #define CROWPANEL_NATIVE_RADAR (CROWPANEL_CLASSIC || CROWPANEL_UNIDEN)
 #if CROWPANEL_NATIVE_RADAR
 #include "classic_native.h"
@@ -41,8 +47,12 @@ static int gStAccent=0,gStPiMode=0;
 static bool gStrata12h=true;
 static crowrtc::Status rtcStatus=crowrtc::Status::Unavailable;
 static bool gAlertBtns=true;
+#if CROWPANEL_HORIZON
+static crowhorizon::Live horizonLive;
+static unsigned horizonScene=0;
+#endif
 static char gStrataModel[24]="";
-#if !CROWPANEL_NATIVE_RADAR
+#if !CROWPANEL_NATIVE_RADAR && !CROWPANEL_HORIZON
 #include "../strata_data.h"
 #endif
 // Copy telemetry under the core lock; render only after releasing it.
@@ -55,12 +65,18 @@ static void cfgExtra(){Serial.print(" ui=lvgl-experimental");}
 static bool command(const char*){return false;}
 static void setBrightness(uint8_t duty){ledcWrite(0,duty);}
 static void requestRebuild(){live.invalidate();
+#if CROWPANEL_HORIZON
+ horizonLive.invalidate();
+#endif
 #if CROWPANEL_NATIVE_RADAR
  classicLive.invalidate();
 #endif
 }
 static void setLayout(int){requestRebuild();}
 static void begin(){
+#if CROWPANEL_HORIZON
+ horizonScene=prefs.getUChar("hzscene",0)&3;
+#endif
 #if CROWPANEL_NATIVE_RADAR
  classicLoad();
 #endif
@@ -191,7 +207,9 @@ static void classicPickerTap(int x,int y){
 #endif
 
 static unsigned menuAccent(){
-#if CROWPANEL_NATIVE_RADAR
+#if CROWPANEL_HORIZON
+ return HZ_ENV[horizonScene][3];
+#elif CROWPANEL_NATIVE_RADAR
  return classicAccent(snap().det);
 #else
  return strata::palette[gStAccent];
@@ -766,7 +784,7 @@ static void drawMenu(){
  g.rect(0,0,320,240,strata::bg);
  g.text(8,0,240,32,crowmenu::title(menuPage),strata::white,1);
  g.textBg(260,0,60,32,menuPage==crowmenu::Root?"CLOSE":"BACK",strata::contrast(accent),0,accent);
- const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN);
+ const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
  const bool wifiConfigured=menuPage==crowmenu::Connections&&prefs.getString("ssid","").length()>0;
@@ -776,6 +794,10 @@ static void drawMenu(){
   const char* value=">";
   switch(item){
    case I::Brightness:value=brightness;break;
+#if CROWPANEL_HORIZON
+   case I::HorizonScene:value=crowhorizon::sceneNames[horizonScene];break;
+   case I::PiStatus:value=piView().down?"Needs attention":"Connected";break;
+#endif
    case I::Layout:value=LY_NAME[gLayout>=0&&gLayout<LY_N?gLayout:LY_NORMAL];break;
    case I::InfoPanel:
 #if CROWPANEL_NATIVE_RADAR
@@ -857,7 +879,7 @@ static void menuTap(int x,int y){
   menuPage=crowmenu::parent(menuPage);menuDirty=true;return;
  }
  using I=crowmenu::Item;
- const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN).hit(x,y);
+ const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON).hit(x,y);
  switch(item){
   case I::OpenDisplay:menuPage=crowmenu::Display;break;
   case I::OpenClock:menuPage=crowmenu::Clock;break;
@@ -866,6 +888,10 @@ static void menuTap(int x,int y){
   case I::OpenVehicle:menuPage=crowmenu::Vehicle;break;
   case I::AlertButtons:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
   case I::Brightness:menuPage=15;break;
+#if CROWPANEL_HORIZON
+  case I::HorizonScene:horizonScene=(horizonScene+1)&3;prefs.putUChar("hzscene",horizonScene);horizonLive.invalidate();break;
+#endif
+  case I::PiStatus:return;
   case I::Layout:gLayout=(gLayout>=0&&gLayout<LY_N?(gLayout+1)%LY_N:LY_NORMAL);prefs.putUChar("layout",(uint8_t)gLayout);requestRebuild();break;
   case I::InfoPanel:
 #if CROWPANEL_NATIVE_RADAR
@@ -987,6 +1013,9 @@ static std::string alertBandLabel(const r8::Alert& a){
  if(r8::bandGroup(a.band)==r8::BG_GATSO)return "GATSO "+a.band;
  return r8::prettyBand(a.band);
 }
+#if CROWPANEL_HORIZON
+#include "horizon_data.h"
+#endif
 #if CROWPANEL_NATIVE_RADAR
 static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,const PiView& pv,int primary,bool multi){
  using namespace crowclassic;
@@ -1271,6 +1300,10 @@ static void loop(const View& v){
  static crowtouch::Tap tap;
  if(pollWifiScan()&&tap.tracking)tap.canceled=true;
  const bool piConnected=pv.link==1;
+#if CROWPANEL_HORIZON
+ static unsigned lastPiDown=0;
+ if(lastPiDown!=pv.down){lastPiDown=pv.down;if(menuOpen&&menuPage==crowmenu::Display)menuDirty=true;}
+#endif
  if(menuPiConnected!=piConnected){
   menuPiConnected=piConnected;
   if(menuOpen&&menuPage==crowmenu::Display){menuDirty=true;if(tap.tracking)tap.canceled=true;}
@@ -1307,6 +1340,21 @@ static void loop(const View& v){
  static bool previousJamming=false;
  if(previousJamming!=classicData.jamming){if(tap.tracking)tap.canceled=true;previousJamming=classicData.jamming;}
 #endif
+#if CROWPANEL_HORIZON
+ const auto horizonData=makeHorizonData(v,snapshot,pv,primary,multi);
+ static bool horizonPiButton=false;
+ static char horizonAlert[96]="";
+ char horizonAlertNow[96]="";
+ if(presentation==Presentation::Detector&&primary>=0){
+  const auto& a=snapshot.alerts.alerts[primary];
+  snprintf(horizonAlertNow,sizeof horizonAlertNow,"%s|%s|%c",a.band.c_str(),a.freqStr.c_str(),a.dir);
+ }
+ if(strcmp(horizonAlert,horizonAlertNow)||horizonPiButton!=crowhorizon::showPi(horizonData)){
+  if(tap.tracking)tap.canceled=true;
+  strlcpy(horizonAlert,horizonAlertNow,sizeof horizonAlert);
+  horizonPiButton=crowhorizon::showPi(horizonData);
+ }
+#endif
  static uint32_t lastTouch=0;
  if(millis()-lastTouch>=10){
   lastTouch=millis();
@@ -1324,7 +1372,25 @@ static void loop(const View& v){
 #endif
   if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,menuOpen?1+menuPage:alert?(multi?110:100+static_cast<int>(presentation)):0,touchRotation)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
-#if CROWPANEL_NATIVE_RADAR
+#if CROWPANEL_HORIZON
+   if(menuOpen)menuTap(ux,uy);
+   else{
+    const auto action=crowhorizon::hit(horizonData,tap.x,tap.y);
+    using A=crowhorizon::Action;
+    const auto currentPi=piView();
+    const bool samePi=currentPi.link==1&&currentPi.on&&currentPi.proto==pv.proto&&currentPi.kind==pv.kind&&strcmp(currentPi.id,pv.id)==0;
+    if(action==A::Menu){menuOpen=true;menuPage=crowmenu::Root;menuDirty=true;}
+    else if(action==A::ManualPi){
+     if(crowhorizon::piUsable(currentPi.link,currentPi.down)&&(presentation!=Presentation::Pi||samePi))piManualMark(currentPi);
+    }else if(presentation==Presentation::Detector&&!multi){
+     if(action==A::Mute)alertTap(v,80,220);
+     else if(action==A::Lock)alertTap(v,200,220);
+    }else if(presentation==Presentation::Camera&&action==A::Mute)queueDetectorCommand("BTreqMUTE:1");
+    else if(presentation==Presentation::Pi&&samePi){
+     if(action==A::Lock)piLockOut(currentPi);else if(action==A::Mute)piMute(currentPi);
+    }
+   }
+#elif CROWPANEL_NATIVE_RADAR
    if(menuOpen)menuTap(ux,uy);
    else{
 #if CROWPANEL_UNIDEN
@@ -1372,12 +1438,17 @@ static void loop(const View& v){
  runtime.orient(croworientation::forLayout(gLayout,menuOpen));
 #endif
  if(menuOpen){
+#if CROWPANEL_HORIZON
+  horizonLive.invalidate();
+#endif
 #if CROWPANEL_NATIVE_RADAR
   classicLive.invalidate();
 #endif
   if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;
  }
-#if CROWPANEL_NATIVE_RADAR
+#if CROWPANEL_HORIZON
+ horizonLive.render(*renderer,horizonData);runtime.service();return;
+#elif CROWPANEL_NATIVE_RADAR
  classicLive.render(*renderer,classicData,millis());runtime.service();return;
 #else
  const auto data=strataData(v,snapshot,pv);

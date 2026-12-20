@@ -53,10 +53,10 @@ class CatalogTest(unittest.TestCase):
                 demo = root / theme["demo"]; demo.write_bytes(b"fixture")
             result = build()
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(looks(), ["Strata", "Classic", "Uniden"])
+            self.assertEqual(looks(), ["Strata", "Classic", "Uniden", "Horizon"])
             raw = (root / "out.html").read_text()
             galleries = re.findall(r'<div class="thmset" data-bd="crowpanel" data-th="(\d+)" hidden>(.*?)</div></div></div>', raw)
-            self.assertEqual([int(index) for index, _ in galleries], [0, 1, 2])
+            self.assertEqual([int(index) for index, _ in galleries], [0, 1, 2, 3])
             for theme, (_, gallery) in zip(cfg["themes"], galleries):
                 self.assertIn("How it looks", gallery)
                 self.assertGreaterEqual(len(theme["shots"]), 4)
