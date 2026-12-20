@@ -2,6 +2,9 @@
 #include <lvgl.h>
 #include <string>
 #include <cstring>
+#if defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN
+extern "C" const lv_font_t uniden_b64;
+#endif
 #if defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
 #include <esp_heap_caps.h>
 #include "horizon_native.h"
@@ -126,7 +129,14 @@ public:
   const lv_font_t* fonts[]={&lv_font_montserrat_48,&lv_font_montserrat_40,&lv_font_montserrat_32,&lv_font_montserrat_24,&lv_font_montserrat_18,LV_FONT_DEFAULT};
   char safe[160];snprintf(safe,sizeof safe,"%s",s);
   lv_point_t measured{};
-  for(int i=size>=2?0:size==1?2:4;i<6;i++){
+  bool fitted=false;
+#if defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN
+  if(size>=3&&safe[0]&&std::strspn(safe," 0123456789.-:NESWV")==std::strlen(safe)){
+   d.font=&uniden_b64;lv_txt_get_size(&measured,safe,d.font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+   fitted=measured.x<=w&&measured.y<=h;
+  }
+#endif
+  for(int i=size>=2?0:size==1?2:4;!fitted&&i<6;i++){
    d.font=fonts[i];lv_txt_get_size(&measured,safe,d.font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
    if(measured.x<=w&&measured.y<=h)break;
   }

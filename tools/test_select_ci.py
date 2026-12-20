@@ -19,6 +19,10 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(select(paths + ["src/core/commands.h"]), ALL)
         self.assertEqual(select(["dist/EasyScreen-1.05.10.bin"]), ALL)
 
+    def test_uniden_native_regression_only(self):
+        self.assertEqual(select(["test/crowpanel_uniden/test_uniden.cpp"]),
+                         ["crowpanel_uniden", "crowpanel_uniden_demo"])
+
     def test_spotter(self):
         self.assertEqual(select(["src/spotter/main.cpp"]), ["spotter_esp32"])
 
