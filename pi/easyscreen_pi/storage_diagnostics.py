@@ -294,5 +294,24 @@ def filesystem_info(device):
                 luks_version, "unknown"),
             "version_source": "lsblk" if luks_version is not None else None,
         }
+        children = device.get("children") or []
+        mappings = []
+        for child in children:
+            if child.get("type") != "crypt":
+                continue
+            if not child.get("path") or not child.get("maj:min"):
+                raise StorageDiagnosticError("Incomplete encrypted mapping identity")
+            inner_type = child.get("fstype")
+            mappings.append({
+                "path": child["path"],
+                "major_minor": child["maj:min"],
+                "filesystem_type": inner_type or None,
+                "filesystem_version": child.get("fsver") or None,
+            })
+        encryption["state"] = (
+            "unlocked" if mappings else "unknown" if children else "locked"
+        )
+        encryption["state_source"] = "lsblk"
+        encryption["mappings"] = mappings
     return {"type": kind or None, "version": version or None,
             "category": category, "encryption": encryption}
