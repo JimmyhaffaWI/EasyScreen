@@ -281,6 +281,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, self.app.setup_info())
         if path == "/api/health":
             return self._send(200, self.app.system_health())
+        if path == "/api/migration-readiness":
+            if not self._backup_local():
+                return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
+            from .migration_plan import migration_readiness
+            return self._send(200, migration_readiness())
         if path == "/api/backups":
             return self._send(200, self.app.backups.status(secure=self._backup_local()))
         if path == "/api/backups/job":
@@ -550,6 +555,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card"><h2>Backup progress</h2><div id="backupjob" role="status" aria-live="polite" class="mu">No backup running.</div><progress id="backupprogress" hidden style="width:100%"></progress><p class="mu">Verification checks the complete archive and the SQLite database. You can close this page; the job continues while the Pi stays powered.</p></div>
 <div class="card wide"><h2>Saved backups</h2><p class="mu">Download a verified encrypted backup to your computer and retain a separate copy. Verification status is session-local to the Pi service; after restart, verify again with your recovery passphrase.</p><div id="backuplist" class="mu">No backups listed.</div>
 <div id="backupverifyform" hidden><label for="backupverifysecret">Recovery passphrase for selected backup</label><input id="backupverifysecret" type="password" autocomplete="off"><div class="btns"><button id="backupverify" class="pri">Verify selected backup</button><button id="backupcancel">Cancel</button></div></div></div>
+<div class="card wide"><h2>USB encryption conversion</h2><p class="mu">The planned conversion preserves the existing partition table, replaces the original filesystem with LUKS2 encryption and journaled EXT4, and restores from independent encrypted backups. A final offline backup and two separately verified recovery copies are required. Formatting is not available in this development stage.</p><div class="btns"><button id="migrationinspect">Check conversion readiness</button></div><div id="migrationstatus" class="mu" role="status">No destructive action is available.</div><div id="migrationrows"></div></div>
 </section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
 <div class="btns"><button class="pri" id="check">Check for updates</button></div><div id="upd"></div><pre id="job" hidden></pre></div>
@@ -676,6 +682,16 @@ async function startBackup(action){
  catch(e){showBackupJob({running:false,message:e.message})}
  finally{form.passphrase="";form.confirmation=""}
 }
+$("migrationinspect").onclick=async()=>{
+ const button=$("migrationinspect"),status=$("migrationstatus"),rows=$("migrationrows");
+ button.disabled=true;rows.innerHTML="";status.textContent="Checking storage identity and conversion prerequisites…";
+ try{const q=await api("/api/migration-readiness");if(q.format_authorized!==false||q.execution_enabled!==false)throw new Error("Invalid readiness response");
+  status.textContent="Read-only inspection. Conversion remains disabled.";
+  const t=q.target;rows.innerHTML=(t?row("Target partition",t.path)+row("Current filesystem",t.filesystem)+row("Partition capacity",storageSize(t.capacity_bytes))+row("Partition table","Preserved"):row("Target partition","Not verified","warn"))+
+  (q.dependencies?Object.entries(q.dependencies).map(([k,v])=>row(k,v)).join(""):row("Conversion utilities","Not verified","warn"))+
+  (q.blockers||[]).map(v=>row("Required",v,"warn")).join("");
+ }catch(e){status.textContent=e.message}finally{button.disabled=false}
+};
 $("backuprefresh").onclick=loadBackups;$("backupcreate").onclick=()=>startBackup("create");$("backupverify").onclick=()=>startBackup("verify");
 $("backupcancel").onclick=()=>{backupSelected=null;$("backupverifysecret").value="";$("backupverifyform").hidden=true;backupButtons()};
 async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
