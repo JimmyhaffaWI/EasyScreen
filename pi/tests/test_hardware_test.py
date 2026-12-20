@@ -6,8 +6,8 @@ from easyscreen_pi import hardware_test as hw
 from easyscreen_pi.web import Handler
 
 class HardwareModeTests(unittest.TestCase):
-    def test_production_package_disabled(self):
-        with patch.object(hw, "MARKER", hw.Path("/nonexistent-test-build")):
+    def test_missing_fixture_disabled(self):
+        with patch.object(hw, "FIXTURE", hw.Path("/nonexistent-test-build")):
             manager = hw.HardwareTestManager(None)
             self.assertEqual(manager.status(local=True), {"enabled": False})
             with self.assertRaises(ValueError):
@@ -27,6 +27,16 @@ class HardwareModeTests(unittest.TestCase):
     def test_production_conversion_gate_prevents_test_build_enable(self):
         with patch.object(hw, "CONVERSION_ENABLED", True):
             self.assertFalse(hw.enabled())
+
+    def test_missing_tool_stops_before_device_inspection(self):
+        manager = hw.HardwareTestManager(None)
+        with patch.object(hw, "enabled", return_value=True), patch.object(hw, "missing_tools", return_value=["age"]), patch.object(hw, "open_target") as target:
+            result = manager.status(local=True)
+            self.assertFalse(result["ready"])
+            self.assertEqual(result["missing_tools"], ["age"])
+            with self.assertRaises(ValueError):
+                manager.start({"confirmation": "TEST IMAGE"})
+            target.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

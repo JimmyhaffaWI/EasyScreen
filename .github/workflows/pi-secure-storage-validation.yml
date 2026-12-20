@@ -2,9 +2,15 @@ name: Pi secure storage validation
 
 on:
   push:
-    branches: [pi-secure-storage]
+    branches: [pi-secure-storage, main]
     paths:
-      - 'pi/**'
+      - 'pi/easyscreen_pi/hardware_test*.py'
+      - 'pi/easyscreen_pi/backup_*.py'
+      - 'pi/easyscreen_pi/migration_*.py'
+      - 'pi/easyscreen_pi/secure_*.py'
+      - 'pi/easyscreen_pi/storage*.py'
+      - 'pi/tests/test_hardware_test.py'
+      - 'pi/tests/integration/secure_storage_loop.py'
       - '.github/workflows/pi-secure-storage-validation.yml'
   workflow_dispatch:
 
@@ -13,7 +19,7 @@ permissions:
 
 jobs:
   secure-storage:
-    if: github.ref == 'refs/heads/pi-secure-storage'
+    if: github.ref == 'refs/heads/pi-secure-storage' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -32,11 +38,11 @@ jobs:
         run: |
           sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" PYTHONPATH="$PWD/pi" unshare --mount --propagation private python3 pi/tests/integration/secure_storage_loop.py
       - name: Package opt-in Pi development hardware test kit
+        if: github.ref == 'refs/heads/pi-secure-storage'
         run: |
           mkdir -p "$RUNNER_TEMP/pi-dev-kit"
           cp -r pi/easyscreen_pi "$RUNNER_TEMP/pi-dev-kit/"
           find "$RUNNER_TEMP/pi-dev-kit" -type d -name __pycache__ -prune -exec rm -rf '{}' +
-          cp pi/tests/integration/secure_storage_loop.py "$RUNNER_TEMP/pi-dev-kit/easyscreen_pi/hardware_test_fixture.py"
           printf '%s\n' pi-secure-storage-hardware-test > "$RUNNER_TEMP/pi-dev-kit/easyscreen_pi/HARDWARE_TEST_BUILD"
           cp pi/install-dev-test.sh "$RUNNER_TEMP/pi-dev-kit/"
           mkdir -p "$RUNNER_TEMP/pi-dev-output"
@@ -44,6 +50,7 @@ jobs:
           cd "$RUNNER_TEMP/pi-dev-output"
           sha256sum easyscreen-pi-secure-storage-test.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/pi-secure-storage'
         with:
           name: easyscreen-pi-secure-storage-test
           path: ${{ runner.temp }}/pi-dev-output/

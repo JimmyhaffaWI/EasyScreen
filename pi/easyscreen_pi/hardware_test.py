@@ -1,11 +1,13 @@
-"""Development-build-only hardware validation using an isolated USB disk image.
+"""Opt-in hardware validation using an isolated USB disk image.
 
 Never formats a physical disk, enrolls a production key, or enables migration.
-Enabled only by the separately packaged, explicitly installed development kit.
+The normal Pi update includes the synthetic fixture; authenticated local
+confirmation is required for every test. Raw conversion stays disabled.
 """
 import os
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
@@ -18,28 +20,33 @@ from .migration_plan import CONVERSION_ENABLED
 from .storage import MOUNT
 from .storage_diagnostics import usb_system_exclusion
 
-MARKER = Path(__file__).with_name("HARDWARE_TEST_BUILD")
 FIXTURE = Path(__file__).with_name("hardware_test_fixture.py")
 MIN_FREE = 512 * 1024 * 1024
+TOOLS = ("age", "cryptsetup", "mkfs.ext4", "e2fsck", "dumpe2fs", "blkid",
+         "losetup", "unshare", "mount", "umount", "udevadm")
+TOOL_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 def enabled():
     if CONVERSION_ENABLED is not False:
         return False
     try:
-        for path in (MARKER, FIXTURE):
-            info = path.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-                return False
-        return MARKER.read_text(encoding="ascii").strip() == "pi-secure-storage-hardware-test"
-    except (OSError, ValueError):
+        info = FIXTURE.lstat()
+        parent = FIXTURE.parent.stat()
+        return (stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
+                and stat.S_ISDIR(parent.st_mode) and parent.st_uid == 0 and not parent.st_mode & 0o022)
+    except OSError:
         return False
+
+
+def missing_tools():
+    return [name for name in TOOLS if not shutil.which(name, path=TOOL_PATH)]
 
 
 def inspect_target(fd, *, check_space=True):
     """Only one unambiguous, mounted, plaintext USB partition at MOUNT."""
     if not enabled():
-        raise ValueError("Development hardware test is not enabled.")
+        raise ValueError("Hardware image test is not enabled.")
     info = os.fstat(fd)
     if not stat.S_ISDIR(info.st_mode) or not os.path.samestat(info, os.stat(MOUNT)):
         raise ValueError("USB mount identity changed.")
@@ -87,6 +94,11 @@ class HardwareTestManager:
                 return result
             if self.running:
                 return result
+        missing = missing_tools()
+        if missing:
+            result["missing_tools"] = missing
+            result["reason"] = "Required test utilities are missing. Install them before testing."
+            return result
         fd = None
         try:
             fd = open_target()
@@ -102,8 +114,8 @@ class HardwareTestManager:
         return result
 
     def start(self, form):
-        if not enabled() or not isinstance(form, dict) or set(form) != {"confirmation"}:
-            raise ValueError("Development hardware test is unavailable.")
+        if not enabled() or missing_tools() or not isinstance(form, dict) or set(form) != {"confirmation"}:
+            raise ValueError("Hardware image test is unavailable.")
         with self.app.op_lock, self.lock:
             self.app._not_busy()
             if self.app.maintenance_pending or self.running:
@@ -151,7 +163,7 @@ class HardwareTestManager:
 
 def child(fd, expected):
     if os.geteuid() != 0 or not enabled():
-        raise RuntimeError("Explicit development install required")
+        raise RuntimeError("Trusted Pi hardware test package required")
     if os.stat("/proc/self/ns/mnt").st_ino == os.stat("/proc/1/ns/mnt").st_ino:
         raise RuntimeError("Private mount namespace required")
     target = inspect_target(fd)
