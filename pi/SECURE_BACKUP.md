@@ -229,3 +229,24 @@ enrollment, independent-copy reauthentication, automatic unlock and
 recovery after interruptions. Never test destructive conversion on the
 existing intelligence USB. The format/restore execution gate remains
 disabled; no live migration authorization follows from unit-test success.
+
+
+## S9.2 — Hosted, disposable LUKS2 / EXT4 integration
+
+The existing branch-only hosted Linux workflow runs a privileged integration
+fixture after the automated regressions. It creates a new private 320 MiB
+image and allocates its own loop device, confirms backing-file identity,
+kernel device incarnation and mapper ancestry, and never accepts an external
+device or enables production migration. The fixture verifies the production
+target selector rejects the loop. It exercises exclusive logical overwrite
+and readback, pinned-FD LUKS2 format, the production keyslot helper with a
+mocked USB enrollment boundary, wrong-key rejection, pinned-FD journaled
+EXT4 format/fsck, protected mount, actual age restoration, rejection of a
+nonempty interrupted staging directory, retained copies, clean lock/reopen
+with both keys and a plaintext fixture marker check on the locked image.
+
+The fixture copies are on the hosted runner, not independent physical
+backup drives. Physical USB identity, persistent SD enrollment, true abrupt
+power loss, complete offline conversion worker and actual Pi startup/shutdown
+remain unvalidated. No production gate is changed. The local environment
+cannot execute privileged disk tests; the GitHub job result must be checked.
