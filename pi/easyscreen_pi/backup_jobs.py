@@ -19,10 +19,9 @@ from .backup_encrypt import create_encrypted_backup
 from .backup_format import confirm_passphrase, validate_passphrase
 from .backup_prepare import backup_inventory, snapshot_database
 from .backup_verify import verify_encrypted_backup
-from .storage import MOUNT
+from .storage import BACKUP_MOUNT, MOUNT
 from .storage_diagnostics import usb_system_exclusion
 
-BACKUP_MOUNT = "/mnt/easyscreen-backups"
 BACKUP_DIR = "easyscreen-backups"
 _NAME = re.compile(r"easyscreen-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.tar\.age")
 _DATABASE = "easyscreen/drives.db"
@@ -124,7 +123,11 @@ def _source(app, destination_disk):
         root = Path(MOUNT)
         info = root.stat()
         mount = _mount(MOUNT)
-        if _block_identity(info) != mount[1]:
+        active = os.stat(storage.dev)
+        data_root = Path(storage.root).lstat()
+        if (_block_identity(info) != mount[1] or not stat.S_ISBLK(active.st_mode) or
+                active.st_rdev != info.st_dev or not stat.S_ISDIR(data_root.st_mode) or
+                data_root.st_dev != info.st_dev):
             raise BackupJobError("Source mount identity changed")
         disk, uuid, fs, _ = _find_usb(usb_system_exclusion(), mount[1])
         if disk == destination_disk or not fs in ("exfat", "vfat", "ext4"):
@@ -210,6 +213,9 @@ class BackupManager:
             result = {"job": dict(self.job), "backups": [], "ready": False,
                       "secure_connection": secure, "format_authorized": False}
             verified = dict(self.verified)
+        if not secure:
+            result["reason"] = "Open the installer through a local SSH tunnel to enter a recovery passphrase."
+            return result
         try:
             with _backup_volume() as (directory, fd, mount, disk, uuid, encrypted):
                 for path in sorted(directory.glob("*.tar.age"), reverse=True):
@@ -239,9 +245,7 @@ class BackupManager:
                         if len(stream.read().splitlines()) != 1:
                             raise BackupJobError("Use encrypted backup storage when swap is active")
                 result["ready"] = secure
-                if not secure:
-                    result["reason"] = "Open the installer through a local SSH tunnel to enter a recovery passphrase."
-                elif not result["source_ready"]:
+                if not result["source_ready"]:
                     result["reason"] = "Connect the active EasyScreen data USB to create a new backup."
         except BackupJobError as exc:
             result["reason"] = str(exc)
