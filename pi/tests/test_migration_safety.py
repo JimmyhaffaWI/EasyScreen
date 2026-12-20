@@ -285,6 +285,14 @@ class ConversionPlanTests(unittest.TestCase):
             self.assertEqual(storage.find(), str(Path(directory)/"easyscreen"))
             self.assertEqual(storage.dev, "/dev/sda1")
 
+    def test_cached_backup_volume_is_not_active(self):
+        with tempfile.TemporaryDirectory() as directory:
+            storage = Storage(run=Mock(), partitions=lambda: ["/dev/sdb1", "/dev/sda1"],
+                              mounted=lambda dev: BACKUP_COPY_MOUNT if dev == "/dev/sdb1" else directory,
+                              identity=lambda dev: dev)
+            storage.root, storage.dev, storage.volume_id = directory, "/dev/sdb1", "/dev/sdb1"
+            self.assertFalse(storage.usb())
+
     def test_readiness_endpoint_rejects_remote_connection(self):
         h = object.__new__(Handler)
         h.path = "/api/migration-readiness"
