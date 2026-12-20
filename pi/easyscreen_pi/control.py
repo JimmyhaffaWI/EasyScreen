@@ -324,7 +324,9 @@ class App:
 
     # ---- Update (one job at a time, in a thread; the page polls /api/job)
     def _not_busy(self):
-        """Settings, Wi-Fi and restarts wait until an update job is done (they would restart or save under it)."""
+        """Do not change or restart the service while a storage job is active."""
+        if self.backups.running:
+            raise ValueError("A USB backup is running; wait until it finishes")
         if self.job["running"]:
             raise ValueError("an update is running; try again when it's done")
 
