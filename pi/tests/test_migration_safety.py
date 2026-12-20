@@ -122,6 +122,14 @@ class TargetTests(unittest.TestCase):
         with self.assertRaises(identity.MigrationError):
             identity.assert_mount_state(_TARGET, "unmounted", namespaces=[[], [mount()]])
 
+    def test_exclusive_claim_busy_fails_closed(self):
+        with patch.object(identity, "revalidate_target"), patch.object(
+                identity.os, "open", side_effect=OSError("busy")) as opening:
+            with self.assertRaises(identity.MigrationError):
+                with identity.exclusive_readonly_target(_TARGET):
+                    self.fail("Busy block target accepted")
+        self.assertTrue(opening.call_args.args[1] & identity.os.O_EXCL)
+
     def test_service_must_be_inactive(self):
         inactive = SimpleNamespace(stdout="LoadState=loaded\nActiveState=inactive\nSubState=dead\nMainPID=0\n")
         identity.require_service_stopped(run=Mock(return_value=inactive))
@@ -231,6 +239,11 @@ class ConversionPlanTests(unittest.TestCase):
             plan.plan_conversion(_TARGET, dataclasses.replace(receipt(),
                                  restore_bytes_required=_TARGET.capacity_bytes+1), self.deps)
 
+    def test_exact_typed_confirmation_required(self):
+        self.assertTrue(plan.validate_confirmation(_TARGET, "CONVERT partition-id"))
+        with self.assertRaises(identity.MigrationError):
+            plan.validate_confirmation(_TARGET, "CONVERT /dev/sda1")
+
     def test_stage_order_rejects_skipping_backups(self):
         state = plan.ConversionState()
         with self.assertRaises(identity.MigrationError):
@@ -238,7 +251,7 @@ class ConversionPlanTests(unittest.TestCase):
 
     def test_interrupted_overwrite_requires_recovery_and_no_retry(self):
         state = plan.ConversionState()
-        for step in plan.STEPS[:3]:
+        for step in plan.STEPS[:4]:
             state.begin(step.name)
             state.complete(step.name)
         state.begin("logical_overwrite")
