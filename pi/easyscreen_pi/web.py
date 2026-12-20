@@ -220,6 +220,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, self.app.setup_info())
         if path == "/api/health":
             return self._send(200, self.app.system_health())
+        if path == "/api/storage-diagnostics":
+            from .storage_diagnostics import StorageDiagnosticError, usb_system_exclusion
+            try:
+                devices = usb_system_exclusion()
+            except StorageDiagnosticError:
+                return self._send(503, {"status": "unavailable",
+                                        "read_only": True, "format_authorized": False,
+                                        "error": "Storage identity could not be verified safely."})
+            return self._send(200, {"status": "reported", "read_only": True,
+                                    "format_authorized": False, "devices": devices})
         if path == "/api/diagnostic-report":
             return self._send(200, self.app.diagnostic_report(), headers={"Content-Disposition": "attachment; filename=easyscreen-health.json"})
         if path == "/api/connectivity":
