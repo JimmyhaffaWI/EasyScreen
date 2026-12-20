@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 
 from .backup_crypto import check_age
-from .backup_encrypt import create_encrypted_backup
+from .backup_encrypt import _HEADER, create_encrypted_backup
 from .backup_format import confirm_passphrase, validate_passphrase
 from .backup_prepare import backup_inventory, snapshot_database
 from .backup_verify import verify_encrypted_backup
@@ -188,8 +188,9 @@ def _open_archive(directory, name):
     fd = os.open(directory / _name(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
-            raise BackupJobError("Invalid backup file")
+        if (not stat.S_ISREG(info.st_mode) or info.st_size <= len(_HEADER) or
+                os.pread(fd, len(_HEADER), 0) != _HEADER):
+            raise BackupJobError("Invalid encrypted backup file")
         return os.fdopen(fd, "rb")
     except BaseException:
         os.close(fd)
