@@ -85,13 +85,31 @@ def system_mounts(mountinfo="/proc/self/mountinfo"):
                 if not major.isdigit() or not minor.isdigit():
                     raise ValueError("Invalid mount device identity")
                 mounts.append({"target": target, "major_minor": fields[2],
-                               "filesystem": fs[0], "source": fs[1]})
+                               "filesystem": fs[0], "source": fs[1],
+                               "mount_options": fields[5],
+                               "super_options": fs[2]})
         roots = [m for m in mounts if m["target"] == "/"]
         if not roots:
             raise ValueError("Root mount not found")
-        if any(m["filesystem"] in ("overlay", "overlayfs") for m in roots):
-            if not any(m["target"] == "/media/root-ro" for m in mounts):
-                raise ValueError("Overlay backing mount not found")
+        for root in roots:
+            if root["filesystem"] not in ("overlay", "overlayfs"):
+                continue
+            backing = [m for m in mounts if m["target"] == "/media/root-ro"]
+            if len(backing) != 1:
+                raise ValueError("Missing or ambiguous overlay backing mount")
+            lower = backing[0]
+            if (lower["filesystem"] in ("overlay", "overlayfs") or
+                    lower["major_minor"].split(":")[0] == "0"):
+                raise ValueError("Overlay backing mount is not a block filesystem")
+            options = root["super_options"].split(",")
+            lowerdirs = [o.split("=", 1)[1] for o in options
+                         if o.startswith("lowerdir=")]
+            # Support the Raspberry Pi OS layout only. Other overlay layouts
+            # must fail closed until their backing devices can be resolved.
+            if lowerdirs != ["/media/root-ro"]:
+                raise ValueError("Unsupported or ambiguous overlay lowerdir")
+            if "ro" not in lower["mount_options"].split(","):
+                raise ValueError("Overlay backing mount is not read-only")
         return mounts
     except (OSError, ValueError, IndexError) as exc:
         raise StorageDiagnosticError("Unable to identify critical mounts") from exc
@@ -158,7 +176,7 @@ def usb_system_exclusion(run=subprocess.run, mountinfo="/proc/self/mountinfo"):
     A single lsblk snapshot is shared across all ancestry lookups. Failure
     to resolve any critical block mount aborts the entire diagnostic.
     This is not formatting authorization: swap, other mounts, overlay
-    backing validation and fresh identity checks are still required.
+    layout coverage and fresh identity checks are still required.
     """
     mounts = system_mounts(mountinfo)
     try:
@@ -174,8 +192,8 @@ def usb_system_exclusion(run=subprocess.run, mountinfo="/proc/self/mountinfo"):
     for mount in mounts:
         if (mount["target"] == "/" and
                 mount["filesystem"] in ("overlay", "overlayfs")):
-            # The backing mount is required by system_mounts; its actual
-            # relationship to overlay lowerdir is validated separately.
+            # system_mounts verifies the supported read-only lowerdir;
+            # its block device is resolved by the following mount entries.
             continue
         for disk in physical_disks(mount["major_minor"], run=cached_run):
             protected.add(disk["major_minor"])
