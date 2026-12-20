@@ -281,6 +281,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, self.app.setup_info())
         if path == "/api/health":
             return self._send(200, self.app.system_health())
+        if path == "/api/hardware-test":
+            return self._send(200, self.app.hardware_test.status(local=self._backup_local()))
         if path == "/api/migration-readiness":
             if not self._backup_local():
                 return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
@@ -365,6 +367,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, LOGIN.replace("__MSG__", "Wrong password." if stored else self.app.login_note()), "text/html")
         if not self._session() or self.headers.get("X-ES") != "1":
             return self._send(401, {"error": "log in"})
+        if path == "/api/hardware-test/start":
+            if not self._backup_local(post=True):
+                return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 512 or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                    return self._send(400, {"error": "Invalid test request."})
+                form = json.loads(self.rfile.read(length))
+                return self._send(202, self.app.hardware_test.start(form))
+            except (ValueError, RuntimeError, OSError, KeyError):
+                return self._send(400, {"error": "Spare USB test rejected. Inspect storage and confirm again."})
         if path in ("/api/backups/create", "/api/backups/verify"):
             return self._backup_post(path)
         f = self._body()
@@ -555,6 +568,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card"><h2>Backup progress</h2><div id="backupjob" role="status" aria-live="polite" class="mu">No backup running.</div><progress id="backupprogress" hidden style="width:100%"></progress><p class="mu">Verification checks the complete archive and the SQLite database. You can close this page; the job continues while the Pi stays powered.</p></div>
 <div class="card wide"><h2>Saved backups</h2><p class="mu">Download a verified encrypted backup to your computer and retain a separate copy. Verification status is session-local to the Pi service; after restart, verify again with your recovery passphrase.</p><div id="backuplist" class="mu">No backups listed.</div>
 <div id="backupverifyform" hidden><label for="backupverifysecret">Recovery passphrase for selected backup</label><input id="backupverifysecret" type="password" autocomplete="off"><div class="btns"><button id="backupverify" class="pri">Verify selected backup</button><button id="backupcancel">Cancel</button></div></div></div>
+<div class="card wide" id="hardwaretestcard" hidden><h2>Spare USB hardware test</h2><p class="mu">Development build only. Disconnect your original USB. This test creates an isolated 320 MiB encrypted disk image on the spare USB using synthetic data. It does not format the physical USB or change your production key. Keep the Pi powered during testing. Open this installer via the SSH tunnel described above.</p><div id="hardwareteststatus" role="status" class="mu">Not inspected.</div><div id="hardwaretestdetails"></div><label for="hardwaretestconfirm">Type the displayed test confirmation</label><input id="hardwaretestconfirm" autocomplete="off" disabled><div class="btns"><button id="hardwaretestrefresh">Inspect spare USB</button><button id="hardwareteststart" class="pri" disabled>Run isolated hardware test</button></div><div id="hardwareteststeps"></div><p class="mu">Physical partition conversion, persistent SD enrollment and true power-cut recovery are not tested by this mode.</p></div>
 <div class="card wide"><h2>USB encryption conversion</h2><p class="mu">The planned conversion preserves the existing partition table, replaces the original filesystem with LUKS2 encryption and journaled EXT4, and restores from independent encrypted backups. A final offline backup and two separately verified recovery copies are required. Formatting is not available in this development stage.</p><div class="btns"><button id="migrationinspect">Check conversion readiness</button></div><div id="migrationstatus" class="mu" role="status">No destructive action is available.</div><div id="migrationrows"></div></div>
 </section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
@@ -582,7 +596,7 @@ document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(document.b
 document.querySelectorAll("nav button[data-t]").forEach(b=>b.onclick=()=>{const t=b.dataset.t;document.querySelectorAll("nav button[data-t]").forEach(x=>{x.classList.toggle("on",x===b);if(x===b)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});
  $("pagetitle").textContent=b.textContent;$("pagesub").textContent=descriptions[t];if(t!=="map"&&document.body.classList.contains("map-expanded"))setMapExpanded(false);closeNav();window.scrollTo(0,0);
  document.querySelectorAll("main>section").forEach(s=>s.hidden=s.id!=="t-"+t);if(t==="status")loadSt();if(t==="settings")loadSet();if(t==="wifi")loadNets();
- if(t==="setup")loadSetup(true);if(t==="backups")loadBackups();if(t==="health")loadHealth();if(t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(t==="acc")loadAcc();if(t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
+ if(t==="setup")loadSetup(true);if(t==="backups"){loadBackups();loadHardwareTest()}if(t==="health")loadHealth();if(t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(t==="acc")loadAcc();if(t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
 const nav=t=>document.querySelector('nav button[data-t="'+t+'"]').click();
 const HL={ok:["working","ok"],down:["not working","bad"],wait:["waiting",""],off:["not used",""]};
@@ -682,6 +696,21 @@ async function startBackup(action){
  catch(e){showBackupJob({running:false,message:e.message})}
  finally{form.passphrase="";form.confirmation=""}
 }
+let hardwareTestState=null,hardwareTestTimer=null;
+function hardwareTestButtons(){const q=hardwareTestState||{},ready=q.ready===true&&q.job?.running!==true;
+ $("hardwaretestconfirm").disabled=!ready;$("hardwareteststart").disabled=!ready||$("hardwaretestconfirm").value!==q.confirmation}
+async function loadHardwareTest(){clearTimeout(hardwareTestTimer);
+ try{const q=await api("/api/hardware-test");hardwareTestState=q;$("hardwaretestcard").hidden=q.enabled!==true;if(!q.enabled)return;
+ const job=q.job||{};$("hardwareteststatus").textContent=job.running?"Testing isolated USB image…":job.status==="passed"?"Passed: isolated image lifecycle on this Pi.":job.status==="failed"?"Test stopped; retain the spare USB for inspection.":q.reason||"Spare USB ready.";
+ $("hardwaretestdetails").innerHTML=q.device?row("Device",q.device)+row("Filesystem",q.filesystem)+row("Capacity",storageSize(q.capacity_bytes))+row("Confirmation",q.confirmation):"";
+ $("hardwareteststeps").innerHTML=(job.steps||[]).map(s=>row("Passed",s,"ok")).join("");hardwareTestButtons();
+ if(job.running)hardwareTestTimer=setTimeout(loadHardwareTest,3000)
+ }catch(e){hardwareTestState=null;hardwareTestButtons();$("hardwareteststatus").textContent="Test status unavailable.";}}
+$("hardwaretestrefresh").onclick=loadHardwareTest;$("hardwaretestconfirm").oninput=hardwareTestButtons;
+$("hardwareteststart").onclick=async()=>{const confirmation=$("hardwaretestconfirm").value;$("hardwareteststart").disabled=true;
+ try{await api("/api/hardware-test/start",{confirmation});$("hardwaretestconfirm").value="";await loadHardwareTest()}
+ catch(e){$("hardwareteststatus").textContent=e.message;hardwareTestButtons()}};
+
 $("migrationinspect").onclick=async()=>{
  const button=$("migrationinspect"),status=$("migrationstatus"),rows=$("migrationrows");
  button.disabled=true;rows.innerHTML="";status.textContent="Checking storage identity and conversion prerequisites…";

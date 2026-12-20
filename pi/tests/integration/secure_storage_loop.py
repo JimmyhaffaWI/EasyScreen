@@ -78,7 +78,10 @@ class DisposableLoop:
             image.flush()
             os.fsync(image.fileno())
         require(not os.path.lexists(self.mapped), "Mapper name already exists")
-        path = command("losetup", "--find", "--show", "--nooverlap", str(self.image))
+        image_path = str(self.image)
+        match = re.fullmatch(r"/proc/self/fd/([0-9]+)/[^/]+", image_path)
+        inherited = (int(match.group(1)),) if match else ()
+        path = command("losetup", "--find", "--show", "--nooverlap", image_path, fds=inherited)
         require(re.fullmatch(r"/dev/loop[0-9]+", path), "Not a loop device")
         self.device = path
         info = os.stat(path, follow_symlinks=False)
@@ -327,8 +330,14 @@ def main():
     require(os.stat('/proc/self/ns/mnt').st_ino != os.stat('/proc/1/ns/mnt').st_ino,
             "Private mount namespace required")
     root = Path(tempfile.mkdtemp(prefix="easyscreen-s92-"))
+    run_lifecycle(root)
+
+
+def run_lifecycle(root, *, image=None):
     try:
         loop = DisposableLoop(root)
+        if image is not None:
+            loop.image = image
         try:
             backup, second, result = fixture_backups(root)
             report("PASS: real age archive + two matching fixture copies")
@@ -370,3 +379,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
