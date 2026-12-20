@@ -37,9 +37,14 @@ def private_terminal():
 
 def _launch_age():
     """Executed in a fresh session by Popen, never via preexec_fn."""
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         return 125
-    executable, descriptor = sys.argv[1:]
+    executable, descriptor = sys.argv[1:3]
+    operation = sys.argv[3] if len(sys.argv) == 4 else "encrypt"
+    if operation not in ("encrypt", "decrypt"):
+        return 125
+    arguments = (["--encrypt", "--passphrase"] if operation == "encrypt"
+                 else ["--decrypt"])
     try:
         slave = int(descriptor)
         if os.getsid(0) != os.getpid() or not os.isatty(slave):
@@ -49,7 +54,7 @@ def _launch_age():
             return 125
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         os.close(slave)
-        os.execve(executable, [executable, "--encrypt", "--passphrase"],
+        os.execve(executable, [executable] + arguments,
                   {"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
     except (OSError, ValueError):
         return 125
