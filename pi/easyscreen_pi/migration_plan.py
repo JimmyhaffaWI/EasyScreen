@@ -192,7 +192,7 @@ def migration_readiness():
     report = {"format_authorized": False, "execution_enabled": False,
               "target": None, "dependencies": None, "blockers": [
                   "Offline final backup preparation and independent recovery copies required.",
-                  "Encrypted restoration is staged; conversion stays disabled pending S9 consolidated validation."
+                  "Physical conversion stays disabled pending a complete Pi hardware test, verified cleanup, stable USB/power, persistent SD enrollment validation and real power-cut recovery."
               ]}
     try:
         target = active_target()
@@ -206,3 +206,4 @@ def migration_readiness():
     except MigrationError as exc:
         report["blockers"].append(str(exc))
     return report
+
