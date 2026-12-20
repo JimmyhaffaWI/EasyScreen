@@ -34,6 +34,8 @@ Uniden images are in `docs/images/crowpanel-uniden-theme/`:
 | multi-alert.png | Multiple radar alerts |
 | laser.png | Laser alert |
 | bogey.png | V1 bogey counter |
+| pi-idle.png | Connected Pi manual report |
+| pi-alert.png | Pi police alert controls |
 
 Strata images are in `docs/images/crowpanel-strata-theme/`:
 

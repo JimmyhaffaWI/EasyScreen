@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = Path(__file__).resolve().parent
 SCENES = {
     "classic": ("idle", "alert", "multi-alert", "compass", "laser"),
-    "uniden": ("idle", "alert", "rear", "multi-alert", "laser", "bogey"),
+    "uniden": ("idle", "alert", "rear", "multi-alert", "laser", "bogey", "pi-idle", "pi-alert"),
     "strata": ("idle", "compass", "brand", "clock", "alert", "laser"),
 }
 
