@@ -7,7 +7,7 @@ means age completed and ciphertext was synced, NOT that recovery was verified.
 import math
 import os
 import secrets
-import select
+import selectors
 import stat
 import subprocess
 import sys
@@ -35,14 +35,13 @@ def _remaining(deadline):
 
 
 def _wait_ready(fd, process, deadline, *, writing=False):
-    while True:
-        if process.poll() is not None:
-            raise BackupEncryptionError("age exited before completing the operation")
-        delay = min(0.25, _remaining(deadline))
-        readable, writable, _ = select.select(
-            [] if writing else [fd], [fd] if writing else [], [], delay)
-        if readable or writable:
-            return
+    with selectors.DefaultSelector() as selector:
+        selector.register(fd, selectors.EVENT_WRITE if writing else selectors.EVENT_READ)
+        while True:
+            if process.poll() is not None:
+                raise BackupEncryptionError("age exited before completing the operation")
+            if selector.select(min(0.25, _remaining(deadline))):
+                return
 
 
 def _write_all(fd, data, process, deadline):
@@ -86,8 +85,9 @@ def _expect_prompt(master, process, expected, deadline):
             raise BackupEncryptionError("Unexpected age credential prompt")
 
 
-def _send_credentials(master, slave, process, secret, deadline):
-    for prompt in (_ENTER, _CONFIRM):
+def _send_credentials(master, slave, process, secret, deadline, *,
+                      prompts=(_ENTER, _CONFIRM)):
+    for prompt in prompts:
         _expect_prompt(master, process, prompt, deadline)
         if termios.tcgetattr(slave)[3] & (termios.ECHO | termios.ECHONL):
             raise BackupEncryptionError("Credential terminal echo is enabled")
@@ -114,6 +114,8 @@ def _abort(process):
     try:
         if process.stdin is not None:
             process.stdin.close()
+        if process.stdout is not None:
+            process.stdout.close()
     finally:
         process.wait()
 
