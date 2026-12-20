@@ -13,6 +13,11 @@ BACKUP_COPY_MOUNT = "/mnt/easyscreen-backups-copy"
 FALLBACK = "/run/easyscreen-pi"
 
 
+def _reserved_backup_mount(path):
+    return bool(path and any(path == reserved or path.startswith(reserved + "/")
+                             for reserved in (BACKUP_MOUNT, BACKUP_COPY_MOUNT)))
+
+
 def _partitions(proc="/proc/partitions"):
     try:
         names = [l.split()[-1] for l in open(proc).read().splitlines()[2:] if l.strip()]
@@ -61,7 +66,7 @@ class Storage:
             return self._find()
 
     def _find(self):
-        if self.root and os.path.isdir(self.root) and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and self._same_volume(self.dev):
+        if self.root and os.path.isdir(self.root) and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and not _reserved_backup_mount(self.mounted(self.dev)) and self._same_volume(self.dev):
             return self.root
         previous = self.dev
         if previous and previous not in self.partitions() and self.mounted(previous) == self.mount_dir:
@@ -75,8 +80,7 @@ class Storage:
             if not self._same_volume(dev):
                 continue
             mp = self.mounted(dev)
-            if mp and any(mp == reserved or mp.startswith(reserved + "/")
-                          for reserved in (BACKUP_MOUNT, BACKUP_COPY_MOUNT)):
+            if _reserved_backup_mount(mp):
                 continue  # dedicated backup media must never become the active data drive
             if not mp:
                 os.makedirs(self.mount_dir, exist_ok=True)
@@ -108,7 +112,7 @@ class Storage:
 
     def usb(self):
         with self.lock:
-            return bool(self.root and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and os.path.isdir(self.root) and self._same_volume(self.dev))
+            return bool(self.root and self.dev and self.dev in self.partitions() and self.mounted(self.dev) and not _reserved_backup_mount(self.mounted(self.dev)) and os.path.isdir(self.root) and self._same_volume(self.dev))
 
     def free_mb(self):
         try:
