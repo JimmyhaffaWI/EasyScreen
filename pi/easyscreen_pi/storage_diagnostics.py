@@ -15,7 +15,7 @@ class StorageDiagnosticError(RuntimeError):
 
 LSBLK_COMMAND = (
     "lsblk", "--json", "--bytes", "--tree", "--output",
-    "NAME,PATH,TYPE,TRAN,MODEL,SERIAL,WWN,PKNAME,UUID,PARTUUID,MAJ:MIN,FSTYPE,FSVER",
+    "NAME,PATH,TYPE,TRAN,MODEL,SERIAL,WWN,PKNAME,UUID,PARTUUID,MAJ:MIN,FSTYPE,FSVER,SIZE",
 )
 
 
@@ -50,6 +50,7 @@ def usb_inventory(run=subprocess.run):
                     "uuid": part.get("uuid"),
                     "partuuid": part.get("partuuid"),
                     "filesystem": filesystem_info(part),
+                    "capacity_bytes": capacity_bytes(part),
                 })
             inventory.append({
                 "path": disk["path"],
@@ -59,6 +60,7 @@ def usb_inventory(run=subprocess.run):
                 "wwn": disk.get("wwn"),
                 "uuid": disk.get("uuid"),
                 "filesystem": filesystem_info(disk),
+                "capacity_bytes": capacity_bytes(disk),
                 "partitions": partitions,
             })
         return inventory
@@ -306,6 +308,7 @@ def filesystem_info(device):
                 "path": child["path"],
                 "major_minor": child["maj:min"],
                 "filesystem_type": inner_type or None,
+                "capacity_bytes": capacity_bytes(child),
                 "filesystem_version": child.get("fsver") or None,
             })
         encryption["state"] = (
@@ -315,3 +318,20 @@ def filesystem_info(device):
         encryption["mappings"] = mappings
     return {"type": kind or None, "version": version or None,
             "category": category, "encryption": encryption}
+
+
+def capacity_bytes(device):
+    """Return reported block capacity in bytes, not usable filesystem space.
+
+    Missing or malformed values remain unknown rather than becoming zero.
+    lsblk --bytes supplies integer sizes; accept decimal strings as well.
+    """
+    size = device.get("size")
+    if type(size) is int:
+        return size if size >= 0 else None
+    if isinstance(size, str) and size.isascii() and size.isdecimal():
+        try:
+            return int(size)
+        except ValueError:
+            return None
+    return None
