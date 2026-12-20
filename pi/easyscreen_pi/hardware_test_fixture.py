@@ -43,13 +43,18 @@ def require(condition, message):
 
 
 def command(*args, secret=None, fds=(), expected=0, timeout=180):
-    result = subprocess.run(args, input=secret, stdin=subprocess.DEVNULL if secret is None else None,
-                            pass_fds=fds, capture_output=True, env=ENV, timeout=timeout)
+    try:
+        result = subprocess.run(args, input=secret, stdin=subprocess.DEVNULL if secret is None else None,
+                                pass_fds=fds, capture_output=True, env=ENV, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        report(f"FAIL: {args[0]} timed out")
+        raise
     if expected == "failure":
         require(result.returncode != 0, f"{args[0]} unexpectedly accepted invalid credentials")
     elif result.returncode != expected:
         # Synthetic-only fixture; never print credential values or raw utility output.
-        raise RuntimeError(f"{args[0]} {args[1] if len(args) > 1 else ''} returned {result.returncode}")
+        report(f"FAIL: {args[0]} exit {result.returncode}")
+        raise RuntimeError(f"{args[0]} returned {result.returncode}")
     return result.stdout.decode("utf-8", errors="strict").strip()
 
 
@@ -339,29 +344,41 @@ def run_lifecycle(root, *, image=None):
         if image is not None:
             loop.image = image
         try:
+            report("START: create encrypted fixture backups")
             backup, second, result = fixture_backups(root)
             report("PASS: real age archive + two matching fixture copies")
+            report("START: attach disposable loop")
             loop.attach()
+            report("START: verify production selector rejects loop")
             try:
                 identify_target(loop.raw.device)
             except MigrationError:
                 report("PASS: production target selector rejects the disposable loop")
             else:
                 raise RuntimeError("Production selector accepted a non-USB loop")
+            report("START: overwrite and read back loop")
             loop.overwrite()
             report("PASS: exclusive disposable loop overwrite and full readback")
+            report("START: format LUKS2 and verify keyslots")
             loop.format_luks()
             loop.keyslots()
             report("PASS: pinned LUKS2 format, independent keyslots and wrong-key rejection")
+            report("START: format and mount journaled EXT4")
             loop.open(loop.enrollment.key)
             loop.format_ext4()
             loop.mount_ext4()
             report("PASS: pinned journaled EXT4 mkfs/fsck and protected mount")
+            report("START: restore data and verify both unlock keys")
             restore_and_check(loop, backup, second, result)
             report("PASS: interrupted-stage protection, real restoration, lock/reopen with both keys")
+        except Exception:
+            report("FAIL: fixture error")
+            raise
         finally:
+            report("START: close fixture mount and mapping")
             loop.cleanup()
         # No plaintext fixture marker should remain in the locked disk image.
+        report("START: scan locked image for plaintext")
         with loop.image.open("rb") as image:
             tail = b""
             while block := image.read(CHUNK):
