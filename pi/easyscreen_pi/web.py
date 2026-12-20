@@ -371,7 +371,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, LOGIN.replace("__MSG__", "Wrong password." if stored else self.app.login_note()), "text/html")
         if not self._session() or self.headers.get("X-ES") != "1":
             return self._send(401, {"error": "log in"})
-        if path == "/api/hardware-test/start":
+        if path in ("/api/hardware-test/start", "/api/hardware-test/recover"):
             if not self._backup_local(post=True):
                 return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
             try:
@@ -379,7 +379,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not 0 < length <= 512 or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                     return self._send(400, {"error": "Invalid test request."})
                 form = json.loads(self.rfile.read(length))
-                return self._send(202, self.app.hardware_test.start(form))
+                return self._send(202, self.app.hardware_test.recover(form) if path.endswith("/recover") else self.app.hardware_test.start(form))
             except (ValueError, RuntimeError, OSError, KeyError):
                 return self._send(400, {"error": "Spare USB test rejected. Inspect storage and confirm again."})
         if path in ("/api/backups/create", "/api/backups/verify"):
@@ -572,7 +572,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card"><h2>Backup progress</h2><div id="backupjob" role="status" aria-live="polite" class="mu">No backup running.</div><progress id="backupprogress" hidden style="width:100%"></progress><p class="mu">Verification checks the complete archive and the SQLite database. You can close this page; the job continues while the Pi stays powered.</p></div>
 <div class="card wide"><h2>Saved backups</h2><p class="mu">Download a verified encrypted backup to your computer and retain a separate copy. Verification status is session-local to the Pi service; after restart, verify again with your recovery passphrase.</p><div id="backuplist" class="mu">No backups listed.</div>
 <div id="backupverifyform" hidden><label for="backupverifysecret">Recovery passphrase for selected backup</label><input id="backupverifysecret" type="password" autocomplete="off"><div class="btns"><button id="backupverify" class="pri">Verify selected backup</button><button id="backupcancel">Cancel</button></div></div></div>
-<div class="card wide" id="hardwaretestcard" hidden><h2>Spare USB hardware test</h2><p class="mu">Optional testing only. Disconnect your original USB. This test creates an isolated 320 MiB encrypted disk image on the spare USB using synthetic data. It does not format the physical USB or change your production key. Keep the Pi powered during testing. Open this installer via the SSH tunnel described above.</p><div id="hardwaretestdeps" hidden><p class="mu">If tools are missing, temporarily disable SD overlay protection and reboot, then use SSH with stable power and Internet access:</p><pre>sudo apt-get update &amp;&amp; sudo apt-get install -y age cryptsetup e2fsprogs util-linux</pre><p class="mu">Re-enable SD protection after installing and rebooting. Refresh this panel.</p></div><div id="hardwareteststatus" role="status" class="mu">Not inspected.</div><div id="hardwaretestdetails"></div><label for="hardwaretestconfirm">Type the displayed test confirmation</label><input id="hardwaretestconfirm" autocomplete="off" disabled><div class="btns"><button id="hardwaretestrefresh">Inspect spare USB</button><button id="hardwareteststart" class="pri" disabled>Run isolated hardware test</button></div><div id="hardwareteststeps"></div><p class="mu">Physical partition conversion, persistent SD enrollment and true power-cut recovery are not tested by this mode.</p></div>
+<div class="card wide" id="hardwaretestcard" hidden><h2>Spare USB hardware test</h2><p class="mu">Optional testing only. Disconnect your original USB. This test creates an isolated 320 MiB encrypted disk image on the spare USB using synthetic data. It does not format the physical USB or change your production key. Keep the Pi powered during testing. Open this installer via the SSH tunnel described above.</p><div id="hardwaretestconnection" hidden><p class="mu">Keep the SSH session open. Open <a href="http://127.0.0.1:8080">http://127.0.0.1:8080</a> and log in there, not at the Pi's LAN address. See Connection and storage requirements above.</p></div><div id="hardwaretestdeps" hidden><p class="mu">If tools are missing, temporarily disable SD overlay protection and reboot, then use SSH with stable power and Internet access:</p><pre>sudo apt-get update &amp;&amp; sudo apt-get install -y age cryptsetup e2fsprogs util-linux</pre><p class="mu">Re-enable SD protection after installing and rebooting. Refresh this panel.</p></div><div id="hardwareteststatus" role="status" class="mu">Not inspected.</div><div id="hardwaretestdetails"></div><label for="hardwaretestconfirm">Type the displayed test confirmation</label><input id="hardwaretestconfirm" autocomplete="off" disabled><div class="btns"><button id="hardwaretestrefresh">Inspect spare USB</button><button id="hardwareteststart" class="pri" disabled>Run isolated hardware test</button></div><div id="hardwaretestrecovery" hidden><p class="mu">Only the synthetic image recorded by this test can be removed here. Legacy or unverified artifacts are retained for manual review.</p><label for="hardwaretestrecoverconfirm">Type the displayed recovery confirmation</label><input id="hardwaretestrecoverconfirm" autocomplete="off"><button id="hardwaretestrecover" disabled>Remove verified test image</button></div><div id="hardwareteststeps"></div><p class="mu">Physical partition conversion, persistent SD enrollment and true power-cut recovery are not tested by this mode.</p></div>
 <div class="card wide"><h2>USB encryption conversion</h2><p class="mu">The planned conversion preserves the existing partition table, replaces the original filesystem with LUKS2 encryption and journaled EXT4, and restores from independent encrypted backups. A final offline backup and two separately verified recovery copies are required. Formatting is not available in this development stage.</p><div class="btns"><button id="migrationinspect">Check conversion readiness</button></div><div id="migrationstatus" class="mu" role="status">No destructive action is available.</div><div id="migrationrows"></div></div>
 </section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
@@ -700,14 +700,17 @@ async function startBackup(action){
  catch(e){showBackupJob({running:false,message:e.message})}
  finally{form.passphrase="";form.confirmation=""}
 }
-let hardwareTestState=null,hardwareTestTimer=null,hardwareTestBusy=false,hardwareTestSubmitting=false;
+let hardwareTestState=null,hardwareTestTimer=null,hardwareTestBusy=false,hardwareTestSubmitting=false,hardwareTestRefreshPending=false;
 function hardwareTestButtons(){const q=hardwareTestState||{},ready=q.ready===true&&!q.recovery_required&&!hardwareTestSubmitting&&q.job?.running!==true;
- $("hardwaretestconfirm").disabled=!ready;$("hardwareteststart").disabled=!ready||$("hardwaretestconfirm").value!==q.confirmation}
+ $("hardwaretestconfirm").disabled=!ready;$("hardwareteststart").disabled=!ready||$("hardwaretestconfirm").value!==q.confirmation;
+ const recover=!!q.recovery_confirmation&&!hardwareTestSubmitting&&q.job?.running!==true;
+ $("hardwaretestrecovery").hidden=!recover;$("hardwaretestrecover").disabled=!recover||$("hardwaretestrecoverconfirm").value!==q.recovery_confirmation}
 function renderHardwareTest(q){
  hardwareTestState=q;$("hardwaretestcard").hidden=q.enabled!==true;if(!q.enabled)return;
- const job=q.job||{};$("hardwaretestdeps").hidden=!(q.missing_tools||[]).length;
+ const job=q.job||{};$("hardwaretestrefresh").disabled=q.local_required===true;
+ $("hardwaretestconnection").hidden=q.local_required!==true;$("hardwaretestdeps").hidden=!(q.missing_tools||[]).length;
  const elapsed=job.elapsed_s==null?"":" · "+Math.round(job.elapsed_s)+" s";
- $("hardwareteststatus").textContent=job.running?(job.stalled?"Delayed progress — keep power connected; do not unplug or retry.":"Testing isolated USB image…")+elapsed:
+ $("hardwareteststatus").textContent=q.recovering_image?"Verifying and removing the recorded synthetic image; keep power connected.":job.running?(job.stalled?"Delayed progress — keep power connected; do not unplug or retry.":"Testing isolated USB image…")+elapsed:
   q.report_error?"Test report unavailable; check system storage.":
   q.recovery_required?"Recovery required. "+(q.reason||"Safely reboot and inspect the same spare; retain all test files for review."):
   job.status==="passed"?"Passed: isolated image lifecycle on this Pi."+elapsed:
@@ -715,6 +718,9 @@ function renderHardwareTest(q){
   q.reason||"Spare USB ready.";
  const rows=(q.device?row("Device",q.device)+row("Filesystem",q.filesystem)+row("Capacity",storageSize(q.capacity_bytes))+row("Confirmation",q.confirmation):"");
  $("hardwaretestdetails").innerHTML=rows+(q.checks||job.final_checks||job.preflight||[]).map(x=>row(x.name,x.message,x.state==="ok"?"ok":x.state==="blocked"?"bad":"warn")).join("")+
+  (q.inspection_age_s!=null?row("Inspection age",Math.round(q.inspection_age_s)+" s"):"")+
+  (q.leftover_images||[]).map(name=>row("Retained test image",name,"warn")).join("")+
+  (q.recovery_confirmation?row("Recovery confirmation",q.recovery_confirmation,"warn"):"")+
   (job.stage?row("Last operation",job.stage):"")+(job.stage_elapsed_s!=null?row("Stage elapsed",Math.round(job.stage_elapsed_s)+" s"):"")+
   (job.exit_code!=null?row("Exit code",job.exit_code,job.exit_code===0?"ok":"bad"):"")+
   (job.error?row("Test error",job.error,"bad"):"")+
@@ -726,22 +732,31 @@ function renderHardwareTest(q){
  hardwareTestButtons();
 }
 async function loadHardwareTest(refresh=false){
- if(hardwareTestBusy)return;clearTimeout(hardwareTestTimer);hardwareTestBusy=true;
+ if(hardwareTestBusy){if(refresh)hardwareTestRefreshPending=true;return}
+ clearTimeout(hardwareTestTimer);hardwareTestBusy=true;
+ if(refresh){if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false,recovery_confirmation:null};$("hardwaretestconfirm").value="";hardwareTestButtons();$("hardwareteststatus").textContent="Refreshing spare USB inspection…"}
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
  try{const r=await fetch("/api/hardware-test"+(refresh?"?refresh=1":""),{signal:controller.signal,cache:"no-store"});
   if(r.status===401){location.reload();return}if(!r.ok)throw new Error("Status request failed");
   renderHardwareTest(await r.json());
- }catch(e){if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false};hardwareTestButtons();
+ }catch(e){if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false,recovery_confirmation:null};hardwareTestButtons();
   $("hardwaretestcard").hidden=false;$("hardwareteststatus").textContent="Connection interrupted. Retaining last results; retrying automatically. Do not start another test.";
  }finally{clearTimeout(timeout);hardwareTestBusy=false;
-  if(!$("t-backups").hidden)hardwareTestTimer=setTimeout(loadHardwareTest,3000)}
+  if(hardwareTestRefreshPending){hardwareTestRefreshPending=false;loadHardwareTest(true)}
+  else if(!$("t-backups").hidden)hardwareTestTimer=setTimeout(loadHardwareTest,3000)}
 }
 $("hardwaretestrefresh").onclick=()=>loadHardwareTest(true);$("hardwaretestconfirm").oninput=hardwareTestButtons;
+$("hardwaretestrecoverconfirm").oninput=hardwareTestButtons;
+$("hardwaretestrecover").onclick=async()=>{if(hardwareTestSubmitting)return;
+ const confirmation=$("hardwaretestrecoverconfirm").value;hardwareTestSubmitting=true;hardwareTestButtons();$("hardwaretestrecoverconfirm").value="";
+ try{await api("/api/hardware-test/recover",{confirmation})}
+ catch(e){$("hardwareteststatus").textContent="Recovery not confirmed. Checking current status; do not resubmit."}
+ finally{hardwareTestSubmitting=false;if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false,recovery_confirmation:null};hardwareTestButtons();await loadHardwareTest()}};
 $("hardwareteststart").onclick=async()=>{if(hardwareTestSubmitting)return;const confirmation=$("hardwaretestconfirm").value;
  hardwareTestSubmitting=true;hardwareTestButtons();$("hardwaretestconfirm").value="";
  try{await api("/api/hardware-test/start",{confirmation})}
  catch(e){$("hardwareteststatus").textContent="Start not confirmed. Checking current test state; do not resubmit."}
- finally{hardwareTestSubmitting=false;if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false};hardwareTestButtons();await loadHardwareTest()}};
+ finally{hardwareTestSubmitting=false;if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false,recovery_confirmation:null};hardwareTestButtons();await loadHardwareTest()}};
 
 $("migrationinspect").onclick=async()=>{
  const button=$("migrationinspect"),status=$("migrationstatus"),rows=$("migrationrows");

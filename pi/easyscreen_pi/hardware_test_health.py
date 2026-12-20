@@ -72,9 +72,15 @@ def health_checks(*, since=None, run=None, power=None):
     return [{"name": name, "state": state, "message": message} for name, state, message in checks]
 
 
-def clean_artifacts(fd):
+def fixture_image_names(fd):
+    """Only the bounded, fixed-format diagnostic image names, never user paths."""
+    pattern = re.compile(re.escape(IMAGE_PREFIX) + r"[0-9a-f]{32}\.img")
+    return sorted(name for name in os.listdir(fd) if pattern.fullmatch(name))[:16]
+
+
+def clean_artifacts(fd, *, ignore_image=None):
     """Read-only check. Never detach, remove, or traverse an unrelated mount."""
-    if any(name.startswith(IMAGE_PREFIX) for name in os.listdir(fd)):
+    if any(name.startswith(IMAGE_PREFIX) and name != ignore_image for name in os.listdir(fd)):
         return False
     if any(p.name.startswith(SCRATCH_PREFIX) for p in Path("/run").iterdir()):
         return False

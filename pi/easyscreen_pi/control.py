@@ -555,6 +555,9 @@ class App:
                     self._say("Pi program...")
                     n = self.updater.install_pi()
                     self._say("  %d file(s) installed; the previous version is kept in case this one fails." % n)
+                    notice = self.updater.storage_dependency_notice() if hasattr(self.updater, "storage_dependency_notice") else ""
+                    if notice:
+                        self._say(notice)
                     restart = True
                 if restart:
                     if self.persist.active:

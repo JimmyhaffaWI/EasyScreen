@@ -132,7 +132,10 @@ async def cmd_run(cfg, conf_path):
                 except Exception as e:
                     logging.debug("health: %s", e)
             if n % 6 == 0:                         # every 30 s: a USB drive plugged in or pulled out
-                await loop.run_in_executor(None, open_storage)
+                # No auto-remount or database reopen while the isolated image
+                # test owns this spare. Existing health checks still report faults.
+                if app is None or not app.hardware_test.running:
+                    await loop.run_in_executor(None, open_storage)
             if n == 12:                            # a minute up: this version works (guard.sh stops watching)
                 try:
                     os.remove("/run/easyscreen-pi.starts")
@@ -142,9 +145,11 @@ async def cmd_run(cfg, conf_path):
                     await loop.run_in_executor(None, persist.confirm_update, update_marker, boot_update)
 
     server = None
+    app = None
     if cfg.web_port:
         try:
-            server = web.serve(App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, storage=storage), cfg.web_port)
+            app = App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, storage=storage)
+            server = web.serve(app, cfg.web_port)
         except OSError as e:
             logging.warning("phone page not started (port %d: %s)", cfg.web_port, e)
     logging.info("EasyScreen Pi box %s: %s", VERSION, ", ".join("%s: %d bands" % (p[0], len(p[5])) for p in plan(cfg, area.chans)) or "no SDR bands")

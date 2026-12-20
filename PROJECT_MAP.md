@@ -162,6 +162,7 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/tests/test_hardware_test.py`
 - `pi/tests/test_hardware_test_report.py`
 - `pi/tests/test_hardware_test_reliability.py`
+- `pi/tests/test_hardware_test_r8.py` — lifetime pin, sanitized cryptsetup evidence, report-bound recovery, dependency handling.
 
 ## Installer, build and release
 

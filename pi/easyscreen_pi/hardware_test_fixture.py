@@ -50,10 +50,23 @@ def command(*args, secret=None, fds=(), expected=0, timeout=180):
         report(f"FAIL: {args[0]} timed out")
         raise
     if expected == "failure":
-        require(result.returncode != 0, f"{args[0]} unexpectedly accepted invalid credentials")
+        # A missing device or unrelated utility error is not evidence of key rejection.
+        require(args[0] == "cryptsetup" and result.returncode == 2
+                and b"no key available with this passphrase" in result.stderr.lower(),
+                "Wrong-key rejection was not verified")
     elif result.returncode != expected:
         # Synthetic-only fixture; never print credential values or raw utility output.
-        report(f"FAIL: {args[0]} exit {result.returncode}")
+        if args[0] == "cryptsetup":
+            stderr = result.stderr.lower()
+            category = ("key rejected" if b"no key available" in stderr else
+                        "device busy" if b"busy" in stderr else
+                        "device unavailable" if b"does not exist" in stderr or b"no such device" in stderr else
+                        "permission denied" if b"permission denied" in stderr else
+                        "memory unavailable" if b"not enough memory" in stderr or b"out of memory" in stderr else
+                        "other cryptsetup failure")
+            report(f"FAIL: cryptsetup exit {result.returncode} ({category})")
+        else:
+            report(f"FAIL: {args[0]} exit {result.returncode}")
         raise RuntimeError(f"{args[0]} returned {result.returncode}")
     return result.stdout.decode("utf-8", errors="strict").strip()
 
@@ -69,6 +82,7 @@ class DisposableLoop:
         self.device = None
         self.raw = None
         self.image_identity = None
+        self.hold_fd = None
         self.enrollment = Enrollment("pending", str(uuid.uuid4()), "ci-loop-fixture", "",
                                      str(uuid.uuid4()), str(uuid.uuid4()), secrets.token_bytes(64))
         self.mapper = storage.mapper_name(self.enrollment)
@@ -132,7 +146,27 @@ class DisposableLoop:
                 require(os.pread(fd, CHUNK, offset) == zeros, "Logical overwrite readback failed")
             self.check_loop()
 
+    def hold_loop(self):
+        # Keep the owned loop alive across mapper close/reopen, including kernels
+        # where a utility sets autoclear on the loop. Acquire after exclusive wipe.
+        require(self.hold_fd is None, "Loop already pinned")
+        self.check_loop()
+        fd = os.open(self.device, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+        try:
+            require(_dev_id(os.fstat(fd).st_rdev) == self.raw.device, "Lifetime handle changed")
+            self.check_loop()
+        except BaseException:
+            os.close(fd)
+            raise
+        self.hold_fd = fd
+
+    def release_loop(self):
+        if self.hold_fd is not None:
+            fd, self.hold_fd = self.hold_fd, None
+            os.close(fd)
+
     def format_luks(self):
+        self.hold_loop()
         secret = DRIVE_SECRET.encode()
         with self.pin() as fd:
             command("cryptsetup", "luksFormat", "--type", "luks2", "--uuid",
@@ -156,6 +190,7 @@ class DisposableLoop:
                 command("cryptsetup", "open", "--test-passphrase", "--type", "luks2",
                         "--key-file", "-", "--keyfile-size", str(len(key)), f"/proc/self/fd/{fd}",
                         secret=key, fds=(fd,), expected="failure")
+                self.check_loop()
 
     def open(self, key):
         self.check_loop()
@@ -225,13 +260,28 @@ class DisposableLoop:
         if os.path.lexists(self.mapped):
             self.mapping_device()
             command("cryptsetup", "close", self.mapper)
+            command("udevadm", "settle", "--timeout=15")
+            require(not os.path.lexists(self.mapped), "Mapper close not verified")
 
     def cleanup(self):
         if self.raw is None:
             return
-        self.close()
-        self.check_loop()
-        command("losetup", "--detach", self.device)
+        backing = Path("/sys/dev/block") / self.raw.device / "loop/backing_file"
+        try:
+            self.close()
+            require(not os.path.lexists(self.mapped) and not os.path.ismount(self.mount),
+                    "Fixture mount or mapping still exists")
+            if backing.exists():
+                self.check_loop()
+                # Request detach while the lifetime handle still pins the owned
+                # device; never issue a detach against a potentially reused loop.
+                command("losetup", "--detach", self.device)
+            else:
+                info = self.image.stat(follow_symlinks=False)
+                require(stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == self.image_identity,
+                        "Detached image identity changed")
+        finally:
+            self.release_loop()
         # losetup detach can be deferred by the kernel. Verify the owned
         # backing file is gone, rather than trusting the utility exit code.
         deadline = time.monotonic() + 15
@@ -325,7 +375,11 @@ def restore_and_check(loop, backup, second, evidence):
                     for p in (backup, second)), "Encrypted backup changed")
         # Simulate a clean reboot: lock, reopen with the separate recovery key,
         # and revalidate the tree using the fresh mapper/mount identity.
+        report("PASS: interrupted-stage protection and real restoration")
+        report("START: close restored volume for recovery unlock")
         loop.close()
+        loop.check_loop()
+        report("START: reopen with drive recovery passphrase")
         loop.open(DRIVE_SECRET.encode())
         loop.mount_ext4()
         _, session, row = loop.target(loop.enrollment, str(loop.mount))
@@ -333,13 +387,18 @@ def restore_and_check(loop, backup, second, evidence):
         fresh = dataclasses.replace(receipt, mapping_device=session.device, mount_id=row["id"])
         require(restore.verify_restored_volume(loop.enrollment, fresh, mount_dir=str(loop.mount)),
                 "Reopened restored filesystem did not verify")
+        report("PASS: drive recovery passphrase reopened restored data")
+        report("START: close restored volume for automatic unlock")
         loop.close()
+        loop.check_loop()
+        report("START: reopen with automatic key")
         loop.open(loop.enrollment.key)
         loop.mount_ext4()
         _, session, row = loop.target(loop.enrollment, str(loop.mount))
         fresh = dataclasses.replace(receipt, mapping_device=session.device, mount_id=row["id"])
         require(restore.verify_restored_volume(loop.enrollment, fresh, mount_dir=str(loop.mount)),
                 "Automatic key did not reopen restored data")
+        report("PASS: automatic key reopened restored data")
 
 
 def main():
@@ -383,9 +442,8 @@ def run_lifecycle(root, *, image=None):
             loop.format_ext4()
             loop.mount_ext4()
             report("PASS: pinned journaled EXT4 mkfs/fsck and protected mount")
-            report("START: restore data and verify both unlock keys")
+            report("START: restore and verify fixture data")
             restore_and_check(loop, backup, second, result)
-            report("PASS: interrupted-stage protection, real restoration, lock/reopen with both keys")
         except Exception:
             report("FAIL: fixture error")
             raise
