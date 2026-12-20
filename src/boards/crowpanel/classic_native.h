@@ -10,7 +10,7 @@ using crownative::Rect;
 namespace geo=crownative::classic;
 constexpr unsigned black=0,white=0xFFFFFF,grey=0xB0B0B0,unlit=0x242424,amber=classicStyle::nativeAmber;
 enum class Mode { Idle, Detector, Camera, Pi };
-enum class Action { None, Menu, Mute, Lock };
+enum class Action { None, Menu, Mute, Lock, ManualPi };
 struct Data {
  Mode mode=Mode::Idle;
  char info[32]="--",unit[16]="",infoTop[24]="";

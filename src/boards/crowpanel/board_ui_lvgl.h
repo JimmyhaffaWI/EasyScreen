@@ -1111,6 +1111,16 @@ static crowuniden::Data makeUnidenData(const View& v,const LiveSnapshot& s,const
  Data d;
  static_cast<crowclassic::Data&>(d)=makeClassicData(v,s,pv,primary,multi);
  d.demoMenu=DEMO_MODE;
+ d.radarConnected=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
+ d.phoneConnected=gPhone>0||::gShot;
+ snprintf(d.phoneStatus,sizeof d.phoneStatus,"%s",pairingActive()?"Pairing":"Phone");
+ d.piAvailable=crowuniden::piUsable(pv.link,pv.down);
+ d.piPolice=d.mode==crowclassic::Mode::Pi&&pv.kind=='P';
+ if(d.piAvailable){
+  if(d.piPolice)snprintf(d.piStatus,sizeof d.piStatus,"POLICE");
+  else piMarkText(pv,d.piStatus,sizeof d.piStatus);
+  piManualStatus(d.piStatus,sizeof d.piStatus,d.piColor);
+ }
  const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  d.v1=gV1Active;
  d.hideInfo=d.v1||!esc::showSpeedBox(gEscActive,unidenSpeedSeen.update(v.connected,fresh&&s.tel.hasSpeed));
@@ -1175,6 +1185,13 @@ static crowuniden::Data makeUnidenData(const View& v,const LiveSnapshot& s,const
   const int total=(int)s.alerts.alerts.size()-1+int(pi);
   d.more=total>shown?total-shown:0;d.actions=false;
  }else if(d.v1)unidenSlots.reset();
+ // The header uses real icons; don't duplicate the phone/healthy Pi labels.
+ char voltage[16]="",piNotice[18]="",pair[20]="";
+ if(v.hasVolt)snprintf(voltage,sizeof voltage,"%.1f V",v.volt);
+ if(!crowuniden::showPi(d)&&pv.link)piMarkText(pv,piNotice,sizeof piNotice);
+ if(pairingActive()){const int sec=pairingSecsLeft();snprintf(pair,sizeof pair,"PAIR %d:%02d",sec/60,sec%60);}
+ snprintf(d.detail,sizeof d.detail,"%s%s%s%s%s",voltage,pair[0]?"  ":"",pair,piNotice[0]?"  ":"",piNotice);
+ if(d.mode==crowclassic::Mode::Pi){d.direction='N';d.frequencyColor=d.bandColor;}
  return d;
 }
 #endif
@@ -1301,6 +1318,12 @@ static void loop(const View& v){
  if(strcmp(previousAlert,currentAlert)){if(tap.tracking)tap.canceled=true;classicDisarmMs=0;strlcpy(previousAlert,currentAlert,sizeof previousAlert);}
  #if CROWPANEL_UNIDEN
  const auto classicData=makeUnidenData(v,snapshot,pv,primary,multi);
+ static bool previousPiButton=false;
+ const bool currentPiButton=crowuniden::showPi(classicData);
+ if(previousPiButton!=currentPiButton){
+  if(tap.tracking)tap.canceled=true;
+  previousPiButton=currentPiButton;
+ }
 #else
  const auto classicData=makeClassicData(v,snapshot,pv,primary,multi);
 #endif
@@ -1328,13 +1351,22 @@ static void loop(const View& v){
    if(menuOpen)menuTap(ux,uy);
    else{
 #if CROWPANEL_UNIDEN
-    const bool hold=!alert&&crowuniden::sensitivityHold(tap.x,tap.y,unidenTouchStarted,millis());
+    const bool hold=!alert&&crowuniden::sensitivityHold(classicData,tap.x,tap.y,unidenTouchStarted,millis());
     if(hold)unidenSensitivity(v,snapshot);
     const auto action=hold?crowclassic::Action::None:crowuniden::hit(classicData,tap.x,tap.y);
 #else
     const auto action=crowclassic::hit(classicData,tap.x,tap.y);
 #endif
     if(action==crowclassic::Action::Menu){menuOpen=true;menuPage=crowmenu::Root;menuDirty=true;}
+#if CROWPANEL_UNIDEN
+    else if(action==crowclassic::Action::ManualPi){
+     const auto currentPi=piView();
+     if(crowuniden::piUsable(currentPi.link,currentPi.down)&&
+        (presentation!=Presentation::Pi||(currentPi.on&&currentPi.proto==pv.proto&&
+          currentPi.kind==pv.kind&&strcmp(currentPi.id,pv.id)==0)))
+      piManualMark(currentPi);
+    }
+#endif
     else if(presentation==Presentation::Detector&&!multi){
      if(action==crowclassic::Action::Mute)alertTap(v,80,220);
      else if(action==crowclassic::Action::Lock)alertTap(v,200,220);

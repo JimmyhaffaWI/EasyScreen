@@ -99,6 +99,14 @@
         [
           "docs/images/crowpanel-uniden-theme/bogey.png",
           "V1 bogey counter"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/pi-idle.png",
+          "Connected Pi manual report"
+        ],
+        [
+          "docs/images/crowpanel-uniden-theme/pi-alert.png",
+          "Pi police alert controls"
         ]
       ]
     }
