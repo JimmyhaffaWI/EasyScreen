@@ -29,6 +29,10 @@ int main(){
   auto display=rows(Display,pi,demo);
   assert(has(display,I::Brightness)&&has(display,I::OpenVehicle)&&has(display,I::PiIndicator)==pi);
   assert(has(rows(Vehicle,pi,demo),I::LogoStyle));
+  auto horizon=rows(Display,pi,demo,false,false,true);
+  assert(has(horizon,I::Brightness)&&has(horizon,I::HorizonScene)&&has(horizon,I::PiStatus)==pi);
+  assert(!has(horizon,I::InfoPanel)&&!has(horizon,I::OpenVehicle)&&!has(horizon,I::Layout));
+  assert(horizon.count==(pi?3:2));
   auto clock=rows(Clock,pi,demo);
   assert(has(clock,I::ClockFormat)&&has(clock,I::TimeZone)&&has(clock,I::SetClock)&&has(clock,I::RtcStatus));
   assert(!has(clock,I::Brightness)&&!has(clock,I::PiIndicator));

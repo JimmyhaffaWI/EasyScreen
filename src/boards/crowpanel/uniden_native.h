@@ -16,27 +16,44 @@ struct Secondary {
  bool locked=false,muted=false,meter=false;
 };
 struct Data : crowclassic::Data {
- char clock[20]="";
+ char clock[20]="",phoneStatus[24]="Phone",piStatus[20]="+PI";
+ unsigned piColor=0x448AFF;
+ bool radarConnected=false,phoneConnected=false,piAvailable=false,piPolice=false;
  Secondary secondary[3]{};
  int rows=0,more=0;
  bool demoMenu=false,hideInfo=false,muteEnabled=true,v1=false,bogeyVisible=false;
  uint8_t bogey=0;
 };
 constexpr Rect header(){return {12,6,456,48};}
-constexpr Rect menu(){return {360,6,108,48};}
-constexpr Rect info(){return {12,68,196,240};}
-constexpr Rect idleArea(bool wide){return wide?Rect{12,68,456,240}:Rect{224,68,244,240};}
+constexpr Rect menu(){return {382,6,86,48};}
+constexpr Rect piButton(){return {332,260,136,48};}
+constexpr Rect info(){return {12,84,208,208};}
+constexpr Rect idleArea(bool wide){return wide?Rect{12,68,456,240}:Rect{232,68,236,240};}
 constexpr Rect mute(bool lock){return lock?Rect{12,260,222,48}:Rect{12,260,456,48};}
 constexpr Rect lock(){return {246,260,222,48};}
 inline bool hasArrow(const Data& d){return d.mode==Mode::Detector&&(d.direction=='F'||d.direction=='R'||d.direction=='S');}
 inline bool actionable(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0]&&d.rows==0;}
 inline bool lockable(const Data& d){return actionable(d)&&d.lock[0];}
 inline bool showMenu(const Data& d){return d.mode==Mode::Idle||d.demoMenu;}
-inline int bodyBottom(const Data& d){return actionable(d)?248:d.v1&&d.rows?230:300-d.rows*32;}
+// Manual logging is independent of a detector command but not offered in the
+// read-only combined-alert layout. A degraded or stale Pi never gets a target.
+inline bool piUsable(unsigned link,unsigned down){return link==1&&down==0;}
+inline bool showPi(const Data& d){return d.piAvailable&&d.rows==0;}
+inline Rect mute(const Data& d){
+ return !showPi(d)?mute(lockable(d)):lockable(d)?Rect{12,260,148,48}:Rect{12,260,308,48};
+}
+inline Rect lock(const Data& d){return showPi(d)?Rect{172,260,148,48}:lock();}
+inline int bodyBottom(const Data& d){return actionable(d)||showPi(d)?248:d.v1&&d.rows?230:300-d.rows*32;}
+inline Rect idleArea(const Data& d){
+ auto r=idleArea(d.hideInfo);
+ if(showPi(d))r.h=180;
+ return r;
+}
 constexpr unsigned v1Red=0xFF2A1E;
 constexpr Rect v1Card(int i){return {12+i*154,240,148,68};}
 inline uint8_t bogeyImage(uint16_t images,uint32_t now){return uint8_t((now/160)%2?images>>8:images);}
 inline bool sensitivityHold(int x,int y,uint32_t started,uint32_t now){return x>=12&&x<468&&y>=68&&y<308&&now-started>=650;}
+inline bool sensitivityHold(const Data& d,int x,int y,uint32_t started,uint32_t now){return !(showPi(d)&&piButton().contains(x,y))&&sensitivityHold(x,y,started,now);}
 inline const char* muteState(int v){
  switch(v){case 2:return "MUTED";case 3:return "MUTE MEMORY";case 4:return "AUTO MUTE MEMORY";case 5:return "BLOCKED";case 6:return "QUIET RIDE";default:return "";}
 }
@@ -103,9 +120,10 @@ inline Rect arrowBox(const Data& d){return {12,66,126,bodyBottom(d)-66};}
 inline Rect row(int i,int n){return {12,308-n*32+i*32,456,28};}
 inline Action hit(const Data& d,int x,int y){
  if(showMenu(d)&&menu().contains(x,y))return Action::Menu;
+ if(showPi(d)&&piButton().contains(x,y))return Action::ManualPi;
  if(!actionable(d))return Action::None;
- if(lockable(d)&&lock().contains(x,y))return Action::Lock;
- if(d.muteEnabled&&mute(lockable(d)).contains(x,y))return Action::Mute;
+ if(lockable(d)&&lock(d).contains(x,y))return Action::Lock;
+ if(d.muteEnabled&&mute(d).contains(x,y))return Action::Mute;
  return Action::None;
 }
 template<class R> void drawArrow(R& g,Rect r,char dir,unsigned color){
@@ -132,57 +150,87 @@ template<class R> void meter(R& g,Rect r,int strength,bool locked,bool muted){
  const int pitch=r.w/8;
  for(int i=0;i<8;i++)box(g,{r.x+i*pitch,r.y,pitch-3,r.h},i<strength?strengthColor(i,locked,muted):unlit);
 }
+template<class R> void headerBar(R& g,const Data& d){
+ box(g,header(),black);
+ g.nativeCircle(20,21,5,d.radarConnected?0x3CE65A:grey);
+ text(g,{30,6,128,30},d.status,d.radarConnected?white:grey);
+ text(g,{160,6,108,30},d.clock,d.accent);
+ const unsigned phone=d.phoneConnected?0x448AFF:grey;
+ // Small outlined handset and label, matched to the Uniden reference.
+ box(g,{276,12,12,18},phone);box(g,{278,14,8,12},black);box(g,{280,27,4,1},black);
+ text(g,{290,6,84,30},d.phoneStatus,phone);
+ text(g,{12,33,362,21},d.detail,grey);
+ if(showMenu(d)){
+  const auto r=menu();g.nativeFrame(r.x,r.y,r.w,r.h,d.accent);
+  // Three rows of square bullets + bars make the original menu icon.
+  for(int i=0;i<3;i++){
+   box(g,{r.x+29,r.y+11+i*9,7,7},white);
+   box(g,{r.x+39,r.y+11+i*9,18,7},white);
+  }
+ }
+}
+template<class R> void drawPiButton(R& g,const Data& d){
+ const auto r=piButton();
+ g.nativeFrame(r.x,r.y,r.w,r.h,d.piColor);
+ text(g,{r.x+8,r.y+5,r.w-16,r.h-10},d.piStatus,d.piColor,0);
+}
 class Live {
  bool valid_=false;
  int shape_=-1;
 public:
  void invalidate(){valid_=false;}
  template<class R> void render(R& g,const Data& d,uint32_t now){
-  const int shape=int(!d.frequency[0])*4096+int(d.meter)*2048+int(d.v1)*1024+int(d.bogeyVisible)*512+int(d.mode)*128+int(hasArrow(d))*64+int(actionable(d))*32+int(lockable(d))*16+d.rows*2+int(d.hideInfo);
+  const int shape=int(d.mode==Mode::Idle&&d.scanning)*16384+int(showPi(d))*8192+int(!d.frequency[0])*4096+int(d.meter)*2048+int(d.v1)*1024+int(d.bogeyVisible)*512+int(d.mode)*128+int(hasArrow(d))*64+int(actionable(d))*32+int(lockable(d))*16+d.rows*2+int(d.hideInfo);
   g.beginFrame();
   if(!valid_||shape_!=shape){
    g.reset();box(g,{0,0,480,320},black);shape_=shape;valid_=true;
   }
   char key[256];
-  snprintf(key,sizeof key,"%s|%s|%s|%u|%d",d.status,d.detail,d.clock,d.accent,showMenu(d));
-  if(g.changed(0,key)){
-   const int w=showMenu(d)?336:456;
-   const int clockW=d.clock[0]?108:0;
-   text(g,{12,6,w-clockW,23},d.status,white);
-   if(clockW)text(g,{12+w-clockW,6,clockW,23},d.clock,d.accent);
-   text(g,{12,29,w,25},d.detail,grey);
-   if(showMenu(d))text(g,menu(),"MENU",white,0,dim(d.accent,50));
-   box(g,{12,58,456,2},dim(d.accent,55));
+  snprintf(key,sizeof key,"%s|%s|%s|%s|%u|%d|%d|%d",d.status,d.detail,d.clock,d.phoneStatus,d.accent,showMenu(d),d.radarConnected,d.phoneConnected);
+  if(g.changed(0,key))headerBar(g,d);
+  if(showPi(d)){
+   snprintf(key,sizeof key,"%s|%u",d.piStatus,d.piColor);
+   if(g.changed(25,key))drawPiButton(g,d);
   }
   if(d.mode==Mode::Idle){
-   const auto a=idleArea(d.hideInfo);
+   const auto a=idleArea(d);
    if(d.bogeyVisible){
     snprintf(key,sizeof key,"%u|%u",d.bogey,d.accent);
     if(g.changed(24,key))bogeyDigit(g,{181,80,118,156},d.bogey,d.accent);
-    if(g.changed(4,d.state))text(g,{12,248,456,52},d.state,grey,1);
+    if(g.changed(4,d.state))text(g,showPi(d)?Rect{12,238,456,22}:Rect{12,248,456,52},d.state,grey,1);
    }else{
    if(!d.hideInfo){
     const auto i=info();
-    snprintf(key,sizeof key,"%u|%s|%s",d.accent,d.infoTop,d.unit);
+    snprintf(key,sizeof key,"%u|%s|%s|%d|%d",d.accent,d.infoTop,d.unit,d.logoMake,d.logoStyle);
     if(g.changed(1,key)){
      g.nativeFrame(i.x,i.y,i.w,i.h,d.accent);
-     text(g,{i.x+12,i.y+15,i.w-24,38},d.infoTop,d.accent,1);
-     text(g,{i.x+12,i.bottom()-55,i.w-24,36},d.unit,d.accent,1);
+     if(d.logoMake<0){
+      text(g,{i.x+10,i.y+10,i.w-20,34},d.infoTop,d.accent,1);
+      text(g,{i.x+10,i.bottom()-43,i.w-20,34},d.unit,d.accent,1);
+     }
      g.changed(2,"");
     }
-    if(g.changed(2,d.info))text(g,{i.x+12,i.y+62,i.w-24,112},d.info,white,2);
+    if(g.changed(2,d.info)){
+     if(d.logoMake>=0){
+      box(g,{i.x+10,i.y+10,i.w-20,i.h-20},black);
+      if(!g.nativeLogo(i.x+10,i.y+10,i.w-20,i.h-20,d.logoMake,d.logoStyle))
+       text(g,{i.x+10,i.y+10,i.w-20,i.h-20},d.info,white,1);
+     }else{
+      text(g,{i.x+10,i.y+(d.infoTop[0]?44:18),i.w-20,d.infoTop[0]?i.h-90:i.h-64},d.info,white,3);
+     }
+    }
    }
    snprintf(key,sizeof key,"%s|%u|%d",d.band,d.bandColor,d.scanning);
-   if(g.changed(3,key))text(g,{a.x,a.y+24,a.w,88},d.scanning?"":d.band,d.bandColor,2);
+   if(g.changed(3,key))text(g,{a.x,d.scanning?a.y+(showPi(d)?8:24):a.y+(a.h-88)/2,a.w,d.scanning?78:88},d.band,d.bandColor,2);
    const int phase=int(now/70%26),head=phase<14?phase:26-phase,dir=phase<14?1:-1;
    const int pitch=a.w/14;
-   for(int i=0;i<14;i++){
+   if(d.scanning)for(int i=0;i<14;i++){
     const int behind=(head-i)*dir;
     const unsigned c=!d.scanning?black:behind==0?d.accent:behind==1?dim(d.accent,65):behind==2?dim(d.accent,38):behind==3?dim(d.accent,20):unlit;
     snprintf(key,sizeof key,"%u",c);
-    if(g.changed(10+i,key))box(g,{a.x+i*pitch+2,a.y+118,pitch-3,42},c);
+    if(g.changed(10+i,key))box(g,{a.x+i*pitch+2,a.y+(showPi(d)?94:118),pitch-3,34},c);
    }
-   if(g.changed(4,d.state))text(g,{a.x,a.y+174,a.w,52},d.state,grey,1);
+   if(g.changed(4,d.state))text(g,{a.x,a.y+(showPi(d)?139:174),a.w,showPi(d)?38:52},d.state,grey,1);
    }
   }else{
    const auto p=panel(d);
@@ -208,7 +256,13 @@ public:
    }
    if(d.meter){
     snprintf(key,sizeof key,"%d|%d|%d",d.strength,d.locked,d.muted);
-    if(g.changed(5,key))meter(g,{p.x,p.bottom()-barH,p.w,barH},d.strength,d.locked,d.muted);
+    if(g.changed(5,key)){
+     const Rect bar={p.x,p.bottom()-barH,p.w,barH};
+     if(d.mode==Mode::Pi){
+      const int pitch=bar.w/8;
+      for(int i=0;i<8;i++)box(g,{bar.x+i*pitch,bar.y,pitch-3,bar.h},i<d.strength?d.bandColor:unlit);
+     }else meter(g,bar,d.strength,d.locked,d.muted);
+    }
    }
    for(int i=0;i<d.rows;i++){
     const auto& a=d.secondary[i];const auto r=d.v1?v1Card(i):row(i,d.rows);
@@ -233,8 +287,8 @@ public:
    }
    snprintf(key,sizeof key,"%s|%s|%u|%d|%d",d.mute,d.lock,d.accent,d.jamming,d.muteEnabled);
    if(g.changed(9,key)&&actionable(d)){
-    text(g,mute(lockable(d)),d.mute,d.muteEnabled?white:grey,1,!d.muteEnabled?0x242424:d.jamming?0xA81F1F:dim(d.accent,55));
-    if(lockable(d))text(g,lock(),d.lock,white,1,0x303030);
+    text(g,mute(d),d.mute,d.muteEnabled?white:grey,1,!d.muteEnabled?0x242424:d.jamming?0xA81F1F:dim(d.accent,55));
+    if(lockable(d))text(g,lock(d),d.lock,white,1,0x303030);
    }
   }
   g.endFrame();

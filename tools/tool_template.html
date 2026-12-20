@@ -418,7 +418,7 @@ const SETTINGS_CAPS = {
     Redline: [], "Valentine One": [], Scope: [], Horizon: [], Strata: []
   },
   // Native Classic and Uniden support core layout commands; colors and other options stay on the device.
-  crowpanel: {Strata: [], Classic: ["layout"], Uniden: ["layout"]}
+  crowpanel: {Strata: [], Classic: ["layout"], Uniden: ["layout"], Horizon: []}
 };
 const DEVICE_TIPS = {
   Strata: "Use the display menu for information panel, vehicle make/model, logo style, accent color, clock format and time zone.",
@@ -427,7 +427,7 @@ const DEVICE_TIPS = {
   Redline: "Use Colors on the display to adjust the Redline palette.",
   "Valentine One": "Use Colors on the display to adjust the Valentine palette."
 };
-const CROW_IDS = {crowpanel_strata:"Strata",crowpanel_classic:"Classic",crowpanel_uniden:"Uniden"};
+const CROW_IDS = {crowpanel_strata:"Strata",crowpanel_classic:"Classic",crowpanel_uniden:"Uniden",crowpanel_horizon:"Horizon"};
 const CYD_IDS = {cyd:"Uniden", cyd_classic:"Classic", cyd_redline:"Redline", cyd_scope:"Scope",
   cyd_valentine:"Valentine One", cyd_horizon:"Horizon", cyd_nexus:"Nexus", cyd_strata:"Strata"};
 let connectedDisplay = null, confirmedLook = null, listReady = false;
