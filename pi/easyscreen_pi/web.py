@@ -284,6 +284,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/backups":
             return self._send(200, self.app.backups.status(secure=self._backup_local()))
         if path == "/api/backups/job":
+            if not self._backup_local():
+                return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
             with self.app.backups.lock:
                 return self._send(200, dict(self.app.backups.job))
         if path == "/api/backups/download":
@@ -537,9 +539,9 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card wide"><h2>By program version</h2><div class="mu">After an update, compare: did "right" go up without catching fewer police marks?</div><div id="avers" class="mu"></div></div></section>
 <section id="t-settings" hidden><div class="card wide"><h2>Configuration</h2><div id="set" class="settingsgrid"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
 <section id="t-backups" hidden>
-<div class="card wide"><h2>Encrypted USB backups</h2><p class="mu">Back up all files on the active EasyScreen USB, including maps and a consistent copy of your intelligence database. Keep the Pi parked and powered, with both USB drives connected. Nothing here formats or restores a drive.</p>
+<div class="card wide"><h2>Encrypted USB backups</h2><p class="mu">Back up all files on the active EasyScreen USB, including maps and a consistent copy of your intelligence database. Keep the Pi parked and powered, with both USB drives connected. Do not run other programs that write to either drive. Nothing here formats or restores a drive.</p>
 <div id="backupstatus" role="status" class="mu">Checking backup readiness…</div><div id="backupcapacity"></div>
-<details id="backuphelp"><summary>Connection and storage requirements</summary><p class="mu">For privacy, open this installer through an SSH tunnel from your computer, not the normal Wi-Fi address. In a terminal use:</p><pre>ssh -L 127.0.0.1:8080:127.0.0.1:80 &lt;pi-user&gt;@easyscreen-pi.local</pre><p class="mu">Keep SSH connected, then open <a href="http://127.0.0.1:8080" class="btnl">Local installer</a>. Use the Pi's configured web port instead of 80 if different. A separate EXT4 backup USB must already be mounted by an administrator at /mnt/easyscreen-backups. Unencrypted backup media also requires safe RAM staging with no active swap. Do not unplug either drive during a job.</p></details>
+<details id="backuphelp"><summary>Connection and storage requirements</summary><p class="mu">For privacy, open this installer through an SSH tunnel from your computer, not the normal Wi-Fi address. In a terminal use:</p><pre>ssh -L 127.0.0.1:8080:127.0.0.1:80 &lt;pi-user&gt;@easyscreen-pi.local</pre><p class="mu">Verify the Pi SSH host key against your existing trusted connection. Keep SSH connected, then open <a href="http://127.0.0.1:8080" class="btnl">Local installer</a>. Use the Pi's configured web port instead of 80 if different. A separate EXT4 backup USB must already be mounted by an administrator at /mnt/easyscreen-backups. Unencrypted backup media also requires safe RAM staging with no active swap. Do not unplug either drive during a job.</p></details>
 <div class="btns"><button id="backuprefresh">Refresh</button></div></div>
 <div class="card"><h2>Create backup</h2><p class="mu">Choose an independent recovery passphrase of at least 16 printable characters. Keep it somewhere safe; it is required even if the original Pi is lost.</p>
 <label for="backupsecret">Recovery passphrase</label><input id="backupsecret" type="password" autocomplete="new-password" disabled>
@@ -659,7 +661,7 @@ async function loadBackups(){
   $("backupstatus").textContent=q.job.running?"Backup operation in progress.":q.reason||(q.ready?"Independent backup storage ready.":"Backup storage unavailable.");
   $("backupcapacity").innerHTML=q.available_bytes==null?"":row("Available backup space",storageSize(q.available_bytes));
   $("backuphelp").open=!q.ready&&!q.job.running;
-  $("backuplist").innerHTML=q.backups.length?q.backups.map(b=>'<div class="row"><span>'+esc(b.name)+'<br>'+esc(storageSize(b.size_bytes))+' · '+(b.verified?'Verified':'Not verified in this service session')+(b.sha256?'<br>SHA-256: '+esc(b.sha256):'')+'</span><span>'+(q.secure_connection&&backupLocal()?'<a class="btnl" href="/api/backups/download?name='+encodeURIComponent(b.name)+'">Download</a>':'')+' <button data-backup-verify="'+esc(b.name)+'" '+(!q.ready||q.job.running?'disabled':'')+'>Verify</button></span></div>').join(""):"No backups listed.";
+  $("backuplist").innerHTML=q.backups.length?q.backups.map(b=>'<div class="row"><span>'+esc(b.name)+'<br>'+esc(storageSize(b.size_bytes))+' · '+(b.verified?(b.source_manifest_matched?'Recovery verified · original inventory matched':'Recovery verified · source inventory not rechecked'):'Not verified in this service session')+(b.sha256?'<br>SHA-256: '+esc(b.sha256):'')+'</span><span>'+(q.secure_connection&&backupLocal()?'<a class="btnl" href="/api/backups/download?name='+encodeURIComponent(b.name)+'">Download</a>':'')+' <button data-backup-verify="'+esc(b.name)+'" '+(!q.ready||q.job.running?'disabled':'')+'>Verify</button></span></div>').join(""):"No backups listed.";
   $("backuplist").querySelectorAll("[data-backup-verify]").forEach(b=>b.onclick=()=>{backupSelected=b.dataset.backupVerify;$("backupverifyform").hidden=false;$("backupverifysecret").value="";backupButtons();$("backupverifysecret").focus()});
   showBackupJob(q.job);pollBackup();
  }catch(e){backupState=null;backupButtons();$("backupstatus").textContent="Backup readiness unavailable."}
