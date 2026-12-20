@@ -280,3 +280,23 @@ This is deliberately the first hardware-validation step, not a raw disk
 conversion, persistent SD key enrollment, independent physical backups,
 or an abrupt power-loss test. Those remain required before the actual
 migration feature can be enabled.
+
+
+## Pi 0.3.20 — Normal updater access to the isolated hardware test
+
+The Pi's regular main-branch updater downloads the now-packaged synthetic
+hardware fixture as Python source and verifies the Git blob hash. A normal
+update no longer requires the separate development archive/marker to see
+the hardware image test. The underlying fixture is shared with the hosted
+integration runner; it never formats a physical USB or activates a
+production enrollment. Authenticated localhost/SSH-tunnel access, exact
+partition/incarnation confirmation, root-owned non-writable package checks,
+system USB exclusion and the production conversion-disabled gate remain
+required. Missing system tools are reported before starting a test. If
+necessary, install age, cryptsetup, e2fsprogs and util-linux with stable
+power and Internet access while SD overlay protection is temporarily off,
+then restore SD protection. No new automatic package installation is
+performed by the Pi update. Test only while parked, with a spare USB and
+reliable power. Do not cut the power during this isolated test. Physical
+partition migration, durable key enrollment and sudden-power-loss recovery
+are still not validated.
