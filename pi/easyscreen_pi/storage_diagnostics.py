@@ -3,6 +3,9 @@
 Inventory is informational, not authorization to format a device.
 """
 import json
+import os
+import re
+import stat
 import subprocess
 
 
@@ -170,12 +173,13 @@ def physical_disks(device_id, run=subprocess.run):
         raise StorageDiagnosticError("Unable to resolve physical disk ancestry") from exc
 
 
-def usb_system_exclusion(run=subprocess.run, mountinfo="/proc/self/mountinfo"):
+def usb_system_exclusion(run=subprocess.run, mountinfo="/proc/self/mountinfo",
+                         swaps="/proc/swaps", stat_path=os.stat):
     """Return USB inventory annotated with critical-system-disk exclusion.
 
     A single lsblk snapshot is shared across all ancestry lookups. Failure
     to resolve any critical block mount aborts the entire diagnostic.
-    This is not formatting authorization: swap, other mounts, overlay
+    This is not formatting authorization: other mounts, overlay
     layout coverage and fresh identity checks are still required.
     """
     mounts = system_mounts(mountinfo)
@@ -200,8 +204,62 @@ def usb_system_exclusion(run=subprocess.run, mountinfo="/proc/self/mountinfo"):
     if not protected:
         raise StorageDiagnosticError("No physical system disk identified")
 
+    for ident in active_swap_devices(swaps, stat_path):
+        for disk in physical_disks(ident, run=cached_run):
+            protected.add(disk["major_minor"])
+
     inventory = usb_inventory(run=cached_run)
+    validate_usb_identities(inventory)
     for disk in inventory:
         disk["system_disk"] = disk["major_minor"] in protected
         disk["format_authorized"] = False
     return inventory
+
+
+def active_swap_devices(swaps="/proc/swaps", stat_path=os.stat):
+    """Resolve active swap partitions and swapfiles to block identities.
+
+    Unsupported virtual or overlay-backed swap fails closed during ancestry
+    resolution. Never disables swap or changes its backing storage.
+    """
+    try:
+        identities = set()
+        with open(swaps, encoding="utf-8") as stream:
+            if stream.readline().split() != [
+                    "Filename", "Type", "Size", "Used", "Priority"]:
+                raise ValueError("Invalid swap inventory header")
+            for line in stream:
+                fields = line.split()
+                if len(fields) != 5:
+                    raise ValueError("Invalid swap entry")
+                path, kind = fields[:2]
+                path = re.sub(r"\\([0-7]{3})",
+                              lambda m: chr(int(m.group(1), 8)), path)
+                info = stat_path(path)
+                if kind == "partition" and stat.S_ISBLK(info.st_mode):
+                    dev = info.st_rdev
+                elif kind == "file" and stat.S_ISREG(info.st_mode):
+                    dev = info.st_dev
+                else:
+                    raise ValueError("Unrecognized swap backing device")
+                identities.add(f"{os.major(dev)}:{os.minor(dev)}")
+        return identities
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        raise StorageDiagnosticError("Unable to identify active swap") from exc
+
+
+def validate_usb_identities(inventory):
+    """Reject duplicate candidate paths, block identities and stable IDs."""
+    seen = {key: set() for key in
+            ("path", "major_minor", "uuid", "partuuid", "wwn", "serial")}
+    for disk in inventory:
+        for device in [disk] + disk["partitions"]:
+            for key, values in seen.items():
+                value = device.get(key)
+                if not value:
+                    if key in ("path", "major_minor"):
+                        raise StorageDiagnosticError("Incomplete USB identity")
+                    continue
+                if value in values:
+                    raise StorageDiagnosticError("Ambiguous USB " + key)
+                values.add(value)
