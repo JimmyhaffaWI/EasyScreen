@@ -222,6 +222,22 @@ class DisposableLoop:
 
 def fixture_backups(root):
     source = root / "source"
+    source.mkdir(mode=0o700)
+    # A real isolated RAM filesystem is required by backup_inventory; never
+    # mock or relax its mounted-volume check. Only generated data is stored.
+    command("mount", "-t", "tmpfs", "-o", "size=32m,mode=0700,nodev,nosuid,noexec",
+            "tmpfs", str(source))
+    try:
+        return fixture_backups_from_mount(root, source)
+    finally:
+        rows = [row for row in storage._local_mounts() if row["target"] == str(source)]
+        require(len(rows) == 1 and rows[0]["filesystem"] == "tmpfs"
+                and rows[0]["root"] == "/" and os.path.ismount(source),
+                "Fixture source mount identity changed")
+        command("umount", str(source))
+
+
+def fixture_backups_from_mount(root, source):
     data = source / "easyscreen"
     data.mkdir(parents=True)
     db = data / "drives.db"
