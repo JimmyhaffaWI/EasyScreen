@@ -113,7 +113,8 @@ class Storage:
             try:
                 os.makedirs(d, exist_ok=True)
                 t = os.path.join(d, ".w")
-                open(t, "w").write("1")
+                with open(t, "w") as probe:
+                    probe.write("1")
                 os.remove(t)
             except OSError as e:
                 log.warning("USB drive %s isn't writable: %s", dev, e)
@@ -159,3 +160,4 @@ class Storage:
             return st.f_bavail * st.f_frsize // (1 << 20)
         except OSError:
             return 0
+

@@ -1,0 +1,30 @@
+name: Pi secure storage validation
+
+on:
+  push:
+    branches: [pi-secure-storage]
+    paths:
+      - 'pi/**'
+      - '.github/workflows/pi-secure-storage-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secure-storage:
+    if: github.ref == 'refs/heads/pi-secure-storage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install real age utility
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          age --version
+      - name: Run consolidated secure-storage regressions
+        env:
+          PYTHONPATH: pi:pi/tests
+        run: |
+          python3 -m unittest -v test_storage_diagnostics test_backup_encrypt test_backup_verify test_backup_jobs test_migration_safety test_secure_storage test_secure_restore

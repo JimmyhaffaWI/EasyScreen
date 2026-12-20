@@ -204,3 +204,28 @@ S9 must verify actual age/cryptsetup/mke2fs pinned-FD compatibility,
 privileged Pi mount and SD persistence, service ownership/exclusion,
 power-loss scenarios and the entire restore/automatic-unlock lifecycle
 on disposable media. The worker must not be enabled before those checks.
+
+
+## S9 — Consolidated regression validation
+
+Local S9 validation of the secure-storage branch: 123 tests discovered,
+122 passed, 1 skipped because the real age CLI is absent in the local
+execution environment. The test suite includes simulated USB topology,
+key provisioning, mount exclusion, offline backup proof, archive/SQLite
+verification, full-tree restore streaming, late authentication failure
+and the disabled conversion gate. All tests use synthetic data. Local
+test execution did not format, mount or access a real data USB.
+
+A branch-only GitHub workflow installs the actual age utility and runs
+the same focused suite, including the real encryption, decryption and
+restore-sink integration test. Its result must be checked before calling
+the age interoperability test validated. It does not publish a release
+or run on main.
+
+Physical Pi validation is still required: disposable storage only, USB
+and SD boot/overlay protections, cryptsetup pinned-device FD and keyslot
+semantics, journaled EXT4 formatting/checking, pending and active durable
+enrollment, independent-copy reauthentication, automatic unlock and
+recovery after interruptions. Never test destructive conversion on the
+existing intelligence USB. The format/restore execution gate remains
+disabled; no live migration authorization follows from unit-test success.
