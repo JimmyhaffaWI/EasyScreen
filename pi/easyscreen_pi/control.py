@@ -25,6 +25,8 @@ class App:
         self.job = {"kind": "", "running": False, "lines": [], "result": None, "error": "", "note": ""}
         from .backup_jobs import BackupManager
         self.backups = BackupManager(self)
+        from .hardware_test import HardwareTestManager
+        self.hardware_test = HardwareTestManager(self)
 
     def call(self, fn, *a, timeout=10):
         """Run fn on the event loop and wait for its result."""
@@ -326,6 +328,8 @@ class App:
     # ---- Update (one job at a time, in a thread; the page polls /api/job)
     def _not_busy(self):
         """Do not change or restart the service while a storage job is active."""
+        if getattr(self, "hardware_test", None) and self.hardware_test.running:
+            raise ValueError("Wait for the spare USB hardware test to finish")
         if self.backups.running:
             raise ValueError("A USB backup is running; wait until it finishes")
         if self.job["running"]:

@@ -27,7 +27,25 @@ jobs:
         env:
           PYTHONPATH: pi:pi/tests
         run: |
-          python3 -m unittest -v test_storage_diagnostics test_backup_encrypt test_backup_verify test_backup_jobs test_migration_safety test_secure_storage test_secure_restore
+          python3 -m unittest -v test_storage_diagnostics test_backup_encrypt test_backup_verify test_backup_jobs test_migration_safety test_secure_storage test_secure_restore test_hardware_test
       - name: Validate disposable LUKS2 and EXT4 lifecycle
         run: |
           sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" PYTHONPATH="$PWD/pi" unshare --mount --propagation private python3 pi/tests/integration/secure_storage_loop.py
+      - name: Package opt-in Pi development hardware test kit
+        run: |
+          mkdir -p "$RUNNER_TEMP/pi-dev-kit"
+          cp -r pi/easyscreen_pi "$RUNNER_TEMP/pi-dev-kit/"
+          find "$RUNNER_TEMP/pi-dev-kit" -type d -name __pycache__ -prune -exec rm -rf '{}' +
+          cp pi/tests/integration/secure_storage_loop.py "$RUNNER_TEMP/pi-dev-kit/easyscreen_pi/hardware_test_fixture.py"
+          printf '%s\n' pi-secure-storage-hardware-test > "$RUNNER_TEMP/pi-dev-kit/easyscreen_pi/HARDWARE_TEST_BUILD"
+          cp pi/install-dev-test.sh "$RUNNER_TEMP/pi-dev-kit/"
+          mkdir -p "$RUNNER_TEMP/pi-dev-output"
+          tar -C "$RUNNER_TEMP/pi-dev-kit" -czf "$RUNNER_TEMP/pi-dev-output/easyscreen-pi-secure-storage-test.tar.gz" .
+          cd "$RUNNER_TEMP/pi-dev-output"
+          sha256sum easyscreen-pi-secure-storage-test.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easyscreen-pi-secure-storage-test
+          path: ${{ runner.temp }}/pi-dev-output/
+          retention-days: 7
+          if-no-files-found: error

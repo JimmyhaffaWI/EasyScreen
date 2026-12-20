@@ -250,3 +250,33 @@ backup drives. Physical USB identity, persistent SD enrollment, true abrupt
 power loss, complete offline conversion worker and actual Pi startup/shutdown
 remain unvalidated. No production gate is changed. The local environment
 cannot execute privileged disk tests; the GitHub job result must be checked.
+
+
+## S9.3a/b — Opt-in Pi hardware test development kit
+
+The secure-storage branch workflow packages a Pi-only development artifact
+after successful regressions and hosted loop testing. It does not publish
+a normal update or release. The archive contains the Pi package, the
+synthetic loop fixture, an opt-in build marker, an installation/rollback
+script and the workflow provides SHA256SUMS. Extract and verify on a trusted
+computer/Pi; the original service package is retained by the development
+installer. Disable SD overlay protection and reboot before installing;
+the preserved configuration and data are not replaced. Roll back with
+`sudo bash install-dev-test.sh --rollback` from the extracted kit.
+
+Connect only a spare supported USB with one partition and at least 512 MiB
+free. Open the existing authenticated installer over an SSH tunnel and
+select USB backups > Spare USB hardware test. The test is hidden or
+unavailable in an unmarked production build. Inspect and type the exact
+partition/incarnation confirmation. Keep power connected. The test uses
+a newly created 320 MiB image anchored to the mounted spare USB, a private
+mount namespace and synthetic keys/data. It runs the same real age/LUKS2/
+EXT4 lifecycle as S9.2 and reports pass stages. It never formats the
+physical USB or enables production enrollment/migration. On failure the
+test may retain the disposable image for supervised inspection; do not
+retry repeatedly without checking available space.
+
+This is deliberately the first hardware-validation step, not a raw disk
+conversion, persistent SD key enrollment, independent physical backups,
+or an abrupt power-loss test. Those remain required before the actual
+migration feature can be enabled.
