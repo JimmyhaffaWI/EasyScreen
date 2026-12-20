@@ -24,8 +24,8 @@ def validate_passphrase(passphrase):
     """Minimum input policy; length alone does not guarantee entropy."""
     if not isinstance(passphrase, str) or len(passphrase) < MIN_PASSPHRASE_LENGTH:
         raise ValueError("Use an independent recovery passphrase of at least 16 characters")
-    if any(c in passphrase for c in ("\x00", "\r", "\n")):
-        raise ValueError("Passphrase contains unsupported control characters")
+    if not passphrase.isprintable():
+        raise ValueError("Recovery passphrase must contain printable characters only")
     return passphrase
 
 
