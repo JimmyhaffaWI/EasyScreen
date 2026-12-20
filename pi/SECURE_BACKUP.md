@@ -67,3 +67,57 @@ copy recovery are outstanding. Do not deploy or use this as the sole copy
 before those tests pass. Future migration needs independent-copy verification,
 fresh source identity and inventory checks, and explicit destructive-operation
 authorization; the current backup page cannot grant that authorization.
+
+
+## S6 — Conversion safety foundation
+
+The USB backups page now has a **read-only conversion readiness check**.
+It reports the exact current plaintext USB partition and the installed
+cryptsetup/e2fsprogs dependencies. It cannot initiate conversion.
+
+The offline migration preparation code requires:
+
+- The normal EasyScreen service stopped and, for future execution, inhibited
+  from restarting until the restore succeeds.
+- A single existing plaintext USB partition, stable filesystem/partition
+  identifiers, serial or WWN, and kernel disk sequence. System or swap disks,
+  multiple partitions, bind/nested mounts, ambiguous identities and active
+  block-device holders are excluded.
+- The source mounted read-only in all visible mount namespaces while the
+  final backup is generated. An older live backup cannot substitute for
+  this final frozen-source backup.
+- Two separate directly mounted EXT4 recovery USB disks, at
+  `/mnt/easyscreen-backups` and `/mnt/easyscreen-backups-copy`.
+  Both copies are independently decrypted, verified against the final
+  manifest, and compared by ciphertext SHA-256. They must not share the
+  source's physical disk or each other's physical disk. A PC-only downloaded
+  copy is not yet supported as the second independently validated copy.
+- Enough estimated target capacity for LUKS and EXT4 overhead, and a later
+  measurement of actual filesystem capacity and free inodes before restore.
+- After unmounting, recheck both recovery file identities and ciphertext
+  hashes, confirm the target has not changed, and acquire an exclusive
+  read-only kernel block-device claim. These checks do not by themselves
+  grant write access or formatting permission.
+
+The planned conversion retains the existing partition table. After an
+explicit future partition-specific confirmation and a validated offline write
+claim, it first overwrites the complete logical data partition, initializes
+LUKS2, provisions and tests separate recovery/automatic-unlock keyslots,
+then creates journaled EXT4 inside the validated encrypted mapping.
+Restore must complete and be verified before the normal service resumes.
+No destructive commands are executable in this batch: the command plan uses
+symbolic verified-device/key handles, rather than usable /dev paths.
+
+Formatting alone does not remove old plaintext. One complete logical overwrite
+reduces exposure through ordinary block-device access, but flash wear leveling,
+remapped sectors, and data outside the selected partition are not guaranteed
+to be sanitized. For higher-assurance privacy, prefer migrating onto a new
+encrypted drive and retaining/control-disposing of the old media separately.
+A long overwrite and conversion require stable external power; the journal
+cannot guarantee application writes that were not committed before power loss.
+
+Any interrupted destructive stage must be treated as recovery-required.
+Automatic retries, repeated formatting, forced unmounting, and fallback to
+plaintext are not permitted. S7 key provisioning, S8 restore/worker
+integration and S9 consolidated testing are prerequisites for enabling the
+offline conversion engine.
