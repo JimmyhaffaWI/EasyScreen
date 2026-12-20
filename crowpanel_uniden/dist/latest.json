@@ -1,0 +1,14 @@
+{
+ "build_real": "Dec 20 2026 00:24:17",
+ "board_real": "crowpanel_uniden",
+ "file_real": "crowpanel_uniden-update.bin",
+ "size_real": 2045440,
+ "md5_real": "f4a9f3942c7f95784a5a36b4e50e6700",
+ "sha256_real": "407556b981250a4437c0df8e5f3d59d6baaa786a9d5adb3f7e03c8990c681dbf",
+ "build_demo": "Dec 20 2026 00:23:44",
+ "board_demo": "crowpanel_uniden",
+ "file_demo": "crowpanel_uniden_demo-update.bin",
+ "size_demo": 1750688,
+ "md5_demo": "4d5bfa91673bba65ccd3269551a01a4e",
+ "sha256_demo": "9db3a98f16ff2881300086f74d9683a00a74aec77cd74ef0ab279f3a634a8892"
+}

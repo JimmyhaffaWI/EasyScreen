@@ -1,0 +1,14 @@
+{
+ "build_real": "Dec 20 2026 00:23:22",
+ "board_real": "crowpanel_classic",
+ "file_real": "crowpanel_classic-update.bin",
+ "size_real": 2062768,
+ "md5_real": "2bd0b381fd179d5f5b6f82e45a67c15c",
+ "sha256_real": "8ffda0764d532b3ffe87b38862614d7d0a5083f695fb5b70b699188f4c045384",
+ "build_demo": "Dec 20 2026 00:22:07",
+ "board_demo": "crowpanel_classic",
+ "file_demo": "crowpanel_classic_demo-update.bin",
+ "size_demo": 1768240,
+ "md5_demo": "def0e9aa113021254b2c1f7057f6d87c",
+ "sha256_demo": "06ded79778b91f95e79ad426c7126c78f5e722abc857d2854e16cdc8db2ee88b"
+}
