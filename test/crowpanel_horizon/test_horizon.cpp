@@ -45,11 +45,25 @@ int main(){
   d.direction=dir;live.render(p,d);assert(p.ops>0&&p.full==5);
   live.render(p,d);assert(p.ops==0);
  }
- assert(hit(d,100,286)==Action::Mute&&hit(d,350,286)==Action::Lock&&hit(d,240,130)==Action::Mute);
+ assert(hit(d,100,286)==Action::Mute&&hit(d,350,286)==Action::Lock&&hit(d,240,130)==Action::None);
  d.locked=true;live.render(p,d);assert(p.full==6);
  d.locked=false;d.muted=true;live.render(p,d);assert(p.full==6); // identical muted palette
  d.muted=false;d.actions=false;std::strcpy(d.secondary,"2 RADAR ALERTS");
  live.render(p,d);assert(p.full==7&&hit(d,240,130)==Action::None&&hit(d,100,286)==Action::None);
+ assert(piUsable(1,0)&&!piUsable(1,1)&&!piUsable(2,0)&&!piUsable(0,0));
+ d.mode=Mode::Idle;d.piAvailable=true;d.multi=false;
+ live.render(p,d);assert(hit(d,400,235)==Action::ManualPi&&hit(d,420,284)==Action::Menu);
+ assert(!crownative::overlaps(idlePill(true),idlePi()));
+ live.render(p,d);assert(p.ops==0);
+ d.piAvailable=false;live.render(p,d);assert(hit(d,400,235)==Action::None);
+ d.mode=Mode::Pi;d.piAvailable=true;d.piPolice=true;d.actions=true;
+ std::strcpy(d.mute,"MUTE");std::strcpy(d.lock,"NOT POLICE");std::strcpy(d.piStatus,"POLICE");
+ live.render(p,d);assert(hit(d,80,285)==Action::Mute&&hit(d,240,285)==Action::Lock&&hit(d,400,285)==Action::ManualPi);
+ assert(!crownative::overlaps(mute(d),lock(d))&&!crownative::overlaps(lock(d),alertPi()));
+ std::strcpy(d.piStatus,"Logging");live.render(p,d);assert(p.ops>0);
+ live.render(p,d);assert(p.ops==0);
+ d.mode=Mode::Radar;d.multi=true;live.render(p,d);assert(hit(d,400,285)==Action::None&&hit(d,80,285)==Action::None);
+ d.piAvailable=false;d.multi=false;d.actions=false;
  for(auto mode:{Mode::Laser,Mode::Camera,Mode::Pi,Mode::Idle}){
   d.mode=mode;int old=p.full;live.render(p,d);assert(p.full==old+1&&p.ops>0);
   live.render(p,d);assert(p.ops==0);

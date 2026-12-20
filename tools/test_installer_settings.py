@@ -33,7 +33,7 @@ TEST = r"""
   function pick(b, look) { selectBoard(b); if (BOARDS[b].themes) document.querySelector('.thb[data-bd="'+b+'"][data-th="'+BOARDS[b].themes.findIndex(t=>t.name===look)+'"]').click(); }
   try {
     check($("setBody").hidden, "initial selection");
-    for (const look of ["Strata","Classic","Uniden"]) {
+    for (const look of ["Strata","Classic","Uniden","Horizon"]) {
       pick("crowpanel",look);
       const visible = [...document.querySelectorAll(".thmset")].filter(e => !e.hidden && getComputedStyle(e).display!=="none");
       check(visible.length===1 && visible[0].dataset.bd==="crowpanel" &&
@@ -46,7 +46,7 @@ TEST = r"""
     const expected = {
       cyd: {Uniden:"info ibmatch colsrc frame acol btns",Classic:"info ibmatch colsrc frame acol btns",Nexus:"info ibmatch colsrc frame acol btns",Redline:"info ibmatch btns","Valentine One":"btns",Scope:"btns",Horizon:"btns",Strata:"btns"},
       t4s3: {Uniden:"colsrc frame acol",Classic:"colsrc frame acol",Nexus:"colsrc frame acol",Redline:"","Valentine One":"",Scope:"",Horizon:"",Strata:""},
-      crowpanel:{Strata:"",Classic:"layout",Uniden:"layout"}
+      crowpanel:{Strata:"",Classic:"layout",Uniden:"layout",Horizon:""}
     };
     let count=0;
     for (const b of Object.keys(expected)) {
@@ -103,6 +103,8 @@ TEST = r"""
     pick("crowpanel","Uniden");check($("setBody").disabled,"CrowPanel theme mismatch blocked");
     connectFake("crowpanel_uniden","demo","ui=lvgl-experimental");
     check(selectedLook()==="Uniden"&&shown("layout")&&$("bFind").hidden,"CrowPanel Uniden controls");
+    connectFake("crowpanel_horizon","real","ui=lvgl-experimental");
+    check(selectedLook()==="Horizon"&&canSet("bright")&&shown("link")&&!shown("layout")&&!shown("btns"),"CrowPanel Horizon controls");
     connectFake("crowpanel_strata","real","colsrc=0 frame=1 ibmatch=0 btns=1");
     check($("setBody").disabled,"older CrowPanel UI not assumed compatible");
     connectFake("cyd","demo","colsrc=0 frame=1 ibmatch=1 btns=1");

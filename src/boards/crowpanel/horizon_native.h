@@ -14,7 +14,7 @@ constexpr unsigned ink=0xF0F6FF, grey=0xAAB2BA, green=0x7CF1B8, amber=0xFFB45C;
 constexpr unsigned cardColor=0x07101B, footerColor=0x080E18;
 static const char* const sceneNames[]={"Twilight","Desert","Forest","Midnight"};
 enum class Mode { Idle, Radar, Laser, Camera, Pi };
-enum class Action { None, Menu, Mute, Lock };
+enum class Action { None, Menu, Mute, Lock, ManualPi };
 struct Data {
  Mode mode=Mode::Idle;
  unsigned scene=0;
@@ -22,6 +22,8 @@ struct Data {
  char detector[24]="--", detectorState[24]="Searching", phone[24]="None", phoneState[24]="Not linked";
  char status[64]="Looking for detector", sensitivity[20]="SCAN", gps[16]="NO FIX";
  bool linked=false, phoneLinked=false, gpsActive=false;
+ bool piAvailable=false, piPolice=false, multi=false;
+ char piStatus[20]="+PI"; unsigned piColor=0x8FB6FF;
  char title[40]="RADAR ALERT", band[24]="", detail[64]="", secondary[48]="";
  char mute[16]="", lock[16]="", direction='N';
  int strength=0;
@@ -32,7 +34,10 @@ constexpr Rect voltageBox(){return {328,6,140,34};}
 constexpr Rect detectorCard(){return {12,88,128,112};}
 constexpr Rect phoneCard(){return {340,88,128,112};}
 constexpr Rect speedBox(){return {150,50,180,158};}
-constexpr Rect pill(){return {66,216,348,40};}
+constexpr Rect pill(){return {12,216,456,40};}
+constexpr Rect idlePi(){return {332,216,136,40};}
+constexpr Rect idlePill(bool pi){return pi?Rect{12,216,308,40}:pill();}
+constexpr Rect alertPi(){return {332,262,136,48};}
 constexpr Rect footer(){return {12,262,456,48};}
 constexpr Rect menu(){return {380,262,88,48};}
 constexpr Rect alertPanel(){return {12,46,456,208};}
@@ -44,13 +49,19 @@ constexpr Rect badge(){return {322,106,120,102};}
 constexpr Rect signal(){return {26,222,428,20};}
 constexpr Rect mute(bool lock){return lock?Rect{12,262,222,48}:footer();}
 constexpr Rect lock(){return {246,262,222,48};}
-inline bool actionable(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0];}
+inline bool actionable(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0]&&!d.multi;}
 inline bool lockable(const Data& d){return actionable(d)&&d.lock[0];}
+inline bool piUsable(unsigned link,unsigned down){return link==1&&down==0;}
+inline bool showPi(const Data& d){return d.piAvailable&&!d.multi;}
+inline Rect piButton(const Data& d){return d.mode==Mode::Idle?idlePi():alertPi();}
+inline Rect mute(const Data& d){return !showPi(d)?mute(lockable(d)):lockable(d)?Rect{12,262,148,48}:Rect{12,262,308,48};}
+inline Rect lock(const Data& d){return showPi(d)?Rect{172,262,148,48}:lock();}
 inline Action hit(const Data& d,int x,int y){
+ if(showPi(d)&&piButton(d).contains(x,y))return Action::ManualPi;
  if(d.mode==Mode::Idle)return menu().contains(x,y)?Action::Menu:Action::None;
  if(!actionable(d))return Action::None;
- if(lockable(d)&&lock().contains(x,y))return Action::Lock;
- if(mute(lockable(d)).contains(x,y)||alertPanel().contains(x,y))return Action::Mute;
+ if(lockable(d)&&lock(d).contains(x,y))return Action::Lock;
+ if(mute(d).contains(x,y))return Action::Mute;
  return Action::None;
 }
 inline unsigned mix(unsigned a,unsigned b,float t){
@@ -145,20 +156,21 @@ template<class R> void direction(R& g,char dir,Colors c){
 class Live {
  bool valid_=false;
  Mode previous_=Mode::Idle;
+ bool lastPi_=false;
  unsigned lastScene_=0,lastAccent_=0;
 public:
  void invalidate(){valid_=false;}
  template<class R> void render(R& g,const Data& d){
   const unsigned accent=HZ_ENV[d.scene&3][3];
   const Colors c=colors(d);
-  const bool full=!valid_||previous_!=d.mode||lastScene_!=(d.scene&3)||lastAccent_!=c.accent;
+  const bool full=!valid_||previous_!=d.mode||lastScene_!=(d.scene&3)||lastAccent_!=c.accent||lastPi_!=showPi(d);
   g.beginFrame();
   if(full){
    g.reset();scene(g,{0,0,480,320},d);
    if(d.mode!=Mode::Idle)panel(g,alertPanel(),c.panel,18,c.accent);
-   valid_=true;previous_=d.mode;lastScene_=d.scene&3;lastAccent_=c.accent;
+   valid_=true;previous_=d.mode;lastScene_=d.scene&3;lastAccent_=c.accent;lastPi_=showPi(d);
   }
-  char key[256];
+  char key[256];bool footerChanged=false;
   snprintf(key,sizeof key,"%s|%s",d.clock,d.voltage);
   if(g.changed(0,key)){
    scene(g,clockBox(),d);scene(g,voltageBox(),d);
@@ -177,7 +189,7 @@ public:
    snprintf(key,sizeof key,"%s|%s|%d",d.phone,d.phoneState,d.phoneLinked);
    if(g.changed(3,key))card(g,phoneCard(),"PHONE",d.phone,d.phoneState,d.phoneLinked,accent);
    snprintf(key,sizeof key,"%s|%d",d.status,d.linked);
-   if(g.changed(4,key)){panel(g,pill(),cardColor,18);label(g,{76,220,328,32},d.status,d.linked?green:amber);}
+   if(g.changed(4,key)){const auto r=idlePill(showPi(d));panel(g,r,cardColor,18);label(g,{r.x+8,r.y+4,r.w-16,r.h-8},d.status,d.linked?green:amber);}
    snprintf(key,sizeof key,"%s|%s|%s|%d|%d|%d",d.detectorState,d.sensitivity,d.gps,d.linked,d.phoneLinked,d.gpsActive);
    if(g.changed(5,key)){
     panel(g,footer(),footerColor);
@@ -187,8 +199,8 @@ public:
      const int x=12+i*92;
      if(i)box(g,{x,270,1,32},0x1E2634);
      const int w=i==4?88:90;
-     label(g,{x+1,264,w,21},titles[i],ink);
-     label(g,{x+1,285,w,23},values[i],accent);
+     label(g,{x+2,264,w-2,21},titles[i],ink);
+     label(g,{x+2,285,w-2,23},values[i],accent);
     }
    }
   }else{
@@ -205,20 +217,33 @@ public:
     label(g,alertBand(),d.band,c.accent,3);
     label(g,alertDetail(),d.detail,c.sub,1);
    }
-   snprintf(key,sizeof key,"%c",d.direction);
-   if(g.changed(8,key)){box(g,badge(),c.panel);direction(g,d.direction,c);}
+   snprintf(key,sizeof key,"%c|%d",d.direction,int(d.mode));
+   if(g.changed(8,key)){
+    box(g,badge(),c.panel);
+    if(d.mode==Mode::Pi){g.nativeCircle(382,157,48,c.accent);g.nativeCircle(382,157,46,c.disc);label(g,{338,132,88,50},"PI",c.accent,2);}
+    else direction(g,d.direction,c);
+   }
    snprintf(key,sizeof key,"%d|%d",d.meter,d.strength);
    if(g.changed(9,key)){
     box(g,signal(),c.panel);
     if(d.meter)for(int i=0;i<8;i++)box(g,{26+i*54,222,50,20},i<d.strength?c.accent:c.off);
    }
-   snprintf(key,sizeof key,"%d|%s|%s|%s|%s",d.actions,d.mute,d.lock,d.secondary,d.detectorState);
+   snprintf(key,sizeof key,"%d|%d|%s|%s|%s|%s|%s|%u",d.actions,d.multi,d.mute,d.lock,d.secondary,d.detectorState,d.piStatus,d.piColor);
    if(g.changed(10,key)){
+    footerChanged=true;
     scene(g,footer(),d);
     if(actionable(d)){
-     panel(g,mute(lockable(d)),footerColor,12);label(g,mute(lockable(d)),d.mute,c.accent,1);
-     if(lockable(d)){panel(g,lock(),footerColor,12);label(g,lock(),d.lock,ink,1);}
-    }else{panel(g,footer(),footerColor,12);label(g,footer(),d.secondary[0]?d.secondary:d.detectorState,c.sub);}
+     panel(g,mute(d),footerColor,12);label(g,mute(d),d.mute,c.accent,1);
+     if(lockable(d)){panel(g,lock(d),footerColor,12);label(g,lock(d),d.lock,ink,1);}
+    }else{const auto r=showPi(d)?Rect{12,262,308,48}:footer();panel(g,r,footerColor,12);label(g,r,d.secondary[0]?d.secondary:d.detectorState,c.sub);}
+   }
+  }
+  if(showPi(d)){
+   snprintf(key,sizeof key,"%s|%u",d.piStatus,d.piColor);
+   const bool changed=g.changed(11,key);
+   // Alert footer may have been restored after action/state changes.
+   if(changed|| (d.mode!=Mode::Idle&&footerChanged)){
+    const auto r=piButton(d);panel(g,r,footerColor,12,d.piColor);label(g,{r.x+5,r.y+4,r.w-10,r.h-8},d.piStatus,d.piColor,1);
    }
   }
   g.endFrame();
