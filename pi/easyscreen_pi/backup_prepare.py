@@ -72,3 +72,65 @@ def snapshot_database(source, destination, *, timeout=120):
         if created:
             destination.unlink(missing_ok=True)
         raise BackupPreparationError("Database snapshot preparation failed") from exc
+
+
+def backup_inventory(volume_root, *, database_relative="easyscreen/drives.db"):
+    """Inventory the entire mounted data volume, not just known report files.
+
+    The caller must verify the volume identity and quiesce non-SQLite writers
+    before copying. This inventory is not proof of a completed backup.
+    Live SQLite sidecars are represented by the corresponding online snapshot.
+    Unknown files are included; unsupported entries abort rather than disappear.
+    """
+    root = Path(volume_root)
+    database = Path(database_relative)
+    if database.is_absolute() or ".." in database.parts or not database.parts:
+        raise BackupPreparationError("Invalid database relative path")
+    sidecars = {str(database) + suffix for suffix in ("-wal", "-shm", "-journal")}
+    entries = []
+    try:
+        root_info = root.lstat()
+        if not stat.S_ISDIR(root_info.st_mode):
+            raise BackupPreparationError("Volume root must be a real directory")
+        if not os.path.ismount(root):
+            raise BackupPreparationError("Verified mounted volume required")
+
+        def visit(directory):
+            with os.scandir(directory) as listing:
+                children = sorted(listing, key=lambda item: item.name)
+            for child in children:
+                p = Path(child.path)
+                rel = p.relative_to(root).as_posix()
+                info = child.stat(follow_symlinks=False)
+                if info.st_dev != root_info.st_dev or os.path.ismount(p):
+                    raise BackupPreparationError("Nested mount in backup source")
+                if stat.S_ISDIR(info.st_mode):
+                    entries.append({"path": rel, "kind": "directory",
+                                    "mode": stat.S_IMODE(info.st_mode),
+                                    "mtime_ns": info.st_mtime_ns})
+                    visit(p)
+                elif stat.S_ISREG(info.st_mode):
+                    kind = ("sqlite_snapshot" if rel == database.as_posix()
+                            else "sqlite_sidecar" if rel in sidecars else "file")
+                    entries.append({"path": rel, "kind": kind,
+                                    "size_bytes": info.st_size,
+                                    "mode": stat.S_IMODE(info.st_mode),
+                                    "mtime_ns": info.st_mtime_ns,
+                                    "inode": info.st_ino})
+                else:
+                    raise BackupPreparationError("Unsupported entry in backup source: " + rel)
+
+        visit(root)
+        if not any(e["kind"] == "sqlite_snapshot" for e in entries):
+            raise BackupPreparationError("Expected intelligence database missing")
+        final = root.lstat()
+        if (final.st_dev, final.st_ino) != (root_info.st_dev, root_info.st_ino):
+            raise BackupPreparationError("Backup source changed during inventory")
+        return {"entries": entries,
+                "source_device": root_info.st_dev,
+                "source_inode": root_info.st_ino,
+                "file_bytes": sum(e["size_bytes"] for e in entries
+                                  if e["kind"] in ("file", "sqlite_snapshot")),
+                "complete_backup": False}
+    except OSError as exc:
+        raise BackupPreparationError("Unable to inventory entire backup source") from exc
