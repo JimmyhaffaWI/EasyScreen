@@ -278,3 +278,7 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/easyscreen_pi/computer_migration.py` — R10A authenticated SD archive + independent computer-file readback, offline replacement and supervised resume. No format HTTP route.
 - `pi/tests/test_computer_migration.py` — R10A durable evidence, full-file readback, reserved original mount, physical exclusion, pre-write reauthentication and offline-only checks.
 - `pi/tests/test_frozen_database.py` — R10A.1 real SQLite journal recovery regressions; source remains read-only, journal recovery only on independent private clone.
+
+## Batch 9 archive export
+- `pi/easyscreen_pi/report_envelope.py` — optional privacy-preserving archival wrapper for a format-1 aggregate.
+- `pi/tests/test_report_envelope.py` — canonical payload digest and export-limit regression.
