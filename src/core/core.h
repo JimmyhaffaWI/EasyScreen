@@ -260,7 +260,7 @@ static View buildView() {
   v.linkOn = gLinkEnabled;
   v.pktOk = s.pktOk; v.pktBad = s.pktBad;
   strlcpy(v.raw, s.lastRaw, sizeof v.raw);
-  v.hasSpeed = s.tel.hasSpeed; v.speed = s.tel.speed;
+  v.hasSpeed = r8::speedAvailable(s.tel.hasSpeed, s.det); v.speed = s.tel.speed;
   v.hasVolt = s.tel.hasVoltage; v.volt = s.tel.voltage;
   if (s.tel.hasHeading) v.heading = s.tel.heading;
 

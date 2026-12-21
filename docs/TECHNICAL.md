@@ -449,7 +449,7 @@ Parser follows <https://github.com/JeremyWhittaker/unidenr8_bluetooth/blob/main/
 Test it on a PC: `g++ -std=c++11 -I src/core test/host_test.cpp -o r8test && ./r8test`.
 
 Not verified on hardware (the source repo's author only has a non-W R8, and active alerts were captured by another project on an R8W):
-- The speed value's unit (assumed mph). Compare against your speedometer.
+- Speed unit: the R8 field report (vehicle 62 km/h, CYD 100 km/h) is consistent with the raw token already following the detector unit setting. The candidate scopes native selected-unit handling to the exact R8 model and preserves the legacy mph assumption for other detectors, including R8W. Confirm both MPH and metric with a raw BLE capture before release. `!speed` reports raw, rendered, known unit, native-unit policy and Pi mph. The unchanged phone relay carries raw packets; the `V|` Pi notification carries integer mph. A new R8 link waits for a supported live Settings1 unit before showing/sending speed.
 - The side-arrow meaning for direction `S`, and how the detector's own display draws it.
 - Whether the R8W accepts a second BLE connection while the Uniden phone app is connected. Likely one at a time.
 - Whether the R8W requires pairing before it allows notifications.

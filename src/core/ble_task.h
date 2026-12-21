@@ -1782,7 +1782,10 @@ static void bleTask(void*) {
 #if RELAY
           // A manual Settings1 read must also update the displayed units. Do not
           // issue another BLE read, and leave DS1 parsing unchanged.
-          if (i == 0 && !ds1 && r8::parseSettings1(v).valid) publishSettings(v);
+          if (i == 0 && !ds1 && r8::parseSettings1(v).valid) {
+            { Guard gd; gStatPend[RC_SET1] = v; gStatHave[RC_SET1] = true; }
+            relayApplyStatics(false);
+          }
 #endif
           for (int w = 0; w < 40 && Serial.availableForWrite() < 128; w++) vTaskDelay(pdMS_TO_TICKS(5));
           Serial.printf("[set] %d %.8s name=\"%s\" len=%u\n", i, su[i], nm.c_str(), (unsigned)v.size());

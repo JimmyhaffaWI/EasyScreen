@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include "r8_protocol.h"
 
 namespace r8 {
 
@@ -55,7 +56,8 @@ struct DetSettings {
   bool scanIcon = false;
   uint8_t leftDisplay = LD_SPEED;
   bool kmh = false;
-  bool speedUnitKnown = false;      // false if the byte is missing or unsupported
+  bool speedUnitKnown = false;      // false until the live link reports a supported unit
+  bool speedUsesDetectorUnit = false; // R8-specific wire convention, set from current link identity
   bool gps = true;                  // GPS on: needed for lock-outs (mute memory)
   bool lockKa = false;              // Mute Memory Option = X & K & Ka: Ka and MRCD can be locked out too
   bool laserGunId = false;          // show the laser gun's name
@@ -95,6 +97,25 @@ inline DetSettings parseSettings1(const std::string& s) {
   if (setByte(s, S_GMT, 25, v)) d.gmt = (int8_t)v;
   if (setByte(s, S_DST, 2, v)) d.dst = (int8_t)v;
   return d;
+}
+
+// R8 sends speed in its detector-selected units (field evidence); other models
+// retain the historical mph wire convention until independently verified.
+// Never label an R8 reading using a cached or unsupported unit.
+inline bool speedAvailable(bool hasSpeed, const DetSettings& d) {
+  return hasSpeed && (!d.speedUsesDetectorUnit || d.speedUnitKnown);
+}
+inline bool wireSpeedKmh(const DetSettings& d) {
+  return d.speedUsesDetectorUnit && d.speedUnitKnown && d.kmh;
+}
+inline int displaySpeed(int raw, const DetSettings& d) {
+  return convertSpeed(raw, wireSpeedKmh(d), d.kmh);
+}
+// V| has always carried integer mph; -1 denotes unavailable. Do not send km/h
+// to an existing Pi or change the raw phone relay packets.
+inline int relaySpeedMph(int raw, bool hasSpeed, const DetSettings& d) {
+  return speedAvailable(hasSpeed, d) && raw >= 0 && raw < 300 ?
+      convertSpeed(raw, wireSpeedKmh(d), false) : -1;
 }
 
 // Band name as sent by the detector (upper case: X K KA "K POP" "KA POP" LASER MRCD MRCT RT3 RT4) -> settings group.

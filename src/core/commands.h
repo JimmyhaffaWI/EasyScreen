@@ -28,10 +28,12 @@ static bool serialCommand(const char* c) {
   if (!strcmp(c, "speed")) {
     Shared s; { Guard gd; s = g; }
     const bool fresh = s.connected && s.telMs && millis() - s.telMs < 5000;
-    const bool valid = fresh && s.tel.hasSpeed;
-    Serial.printf("@SPEED raw=%d display=%d unit=%s known=%d gps=%d fresh=%d\n",
-      valid ? s.tel.speed : -1, valid ? r8::displaySpeed(s.tel.speed, s.det.kmh) : -1,
-      s.det.kmh ? "KM/H" : "MPH", (int)s.det.speedUnitKnown, (int)s.tel.gpsLocked, (int)fresh);
+    const bool rawValid = fresh && s.tel.hasSpeed;
+    const bool valid = r8::speedAvailable(rawValid, s.det);
+    Serial.printf("@SPEED raw=%d display=%d unit=%s known=%d native=%d pi_mph=%d gps=%d fresh=%d\n",
+      rawValid ? s.tel.speed : -1, valid ? r8::displaySpeed(s.tel.speed, s.det) : -1,
+      s.det.kmh ? "KM/H" : "MPH", (int)s.det.speedUnitKnown, (int)s.det.speedUsesDetectorUnit,
+      r8::relaySpeedMph(s.tel.speed, rawValid, s.det), (int)s.tel.gpsLocked, (int)fresh);
     return true;
   }
   if (!strcmp(c, "list")) {                                       // names for the pickers
