@@ -27,6 +27,7 @@ jobs:
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
       build: ${{ steps.select.outputs.build }}
+      release_evidence: ${{ steps.pending.outputs.ready }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -43,6 +44,19 @@ jobs:
             python3 -c 'import os,sys,json; sys.path.insert(0,"tools"); from select_ci import ALL; p={"cyd-crowpanel":("cyd","crowpanel"),"t4s3":("t4s3",)}[os.environ["SCOPE"]]; print("matrix="+json.dumps([e for e in ALL if e.startswith(p)])); print("build=true")' >> "$GITHUB_OUTPUT"
           else
             python3 tools/select_ci.py
+          fi
+
+      - name: Is a main release version pending?
+        id: pending
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          v=$(sed -n 's/^#define FW_VERSION "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' src/core/fw_version.h)
+          if [[ -n "$v" ]]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+            elif [[ "$?" == 2 ]]; then
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
   host-tests:
@@ -78,6 +92,8 @@ jobs:
         run: python3 -m unittest discover -s tools -p test_select_ci.py
       - name: Release dependency regression
         run: python3 -m unittest discover -s tools -p test_release_workflow.py
+      - name: Firmware reuse regression
+        run: python3 -m unittest discover -s tools -p test_ci_release_artifact.py
       - name: Firmware fingerprint regression
         run: python3 tools/firmware_fingerprint.py
 
@@ -130,6 +146,38 @@ jobs:
       - name: Release images (for the envs that make them)
         if: matrix.env != 'cyd_test'
         run: ls -l .pio/build/${{ matrix.env }}/${{ matrix.env }}-full-0x0.bin .pio/build/${{ matrix.env }}/${{ matrix.env }}-update.bin
+      - name: Record firmware evidence
+        if: matrix.env != 'cyd_test' && matrix.env != 'crowpanel' && matrix.env != 'crowpanel_demo' && (github.event_name == 'pull_request' || needs.select.outputs.release_evidence == 'true')
+        id: evidence
+        env:
+          TARGET: ${{ matrix.env }}
+        run: |
+          dir=".pio/build/$TARGET"
+          if python3 tools/ci_release_artifact.py record --target "$TARGET" --source "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --repository "$GITHUB_REPOSITORY" --images "$dir"; then
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              temp=$(mktemp -d)
+              python3 tools/ci_release_artifact.py restore --target "$TARGET" --source "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --repository "$GITHUB_REPOSITORY" --images "$dir" --destination "$temp/verified"
+              rm -rf -- "$temp"
+            fi
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            exit 1
+          else
+            echo "::warning::No reusable firmware evidence; release will compile"
+          fi
+      - name: Retain trusted main build images
+        # A failed optional upload is not a failed firmware build; release compiles instead.
+        continue-on-error: true
+        if: steps.evidence.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ci-reuse-${{ github.run_attempt }}-${{ matrix.env }}
+          path: |
+            .pio/build/${{ matrix.env }}/${{ matrix.env }}-full-0x0.bin
+            .pio/build/${{ matrix.env }}/${{ matrix.env }}-update.bin
+            .pio/build/${{ matrix.env }}/ci-reuse.json
+          retention-days: 7
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         if: (github.ref == 'refs/heads/merge-test' || github.ref == 'refs/heads/test-branch' || (github.ref == 'refs/heads/cyd-display-compat' && startsWith(matrix.env, 'cyd'))) && matrix.env != 'cyd_test'
         with:
