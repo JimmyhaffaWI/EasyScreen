@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>EasyScreen — storage setup simulation</title>
+<style>
+:root{color-scheme:light dark;--bg:#101820;--panel:#192731;--line:#334653;--text:#edf4f7;--muted:#a9bdc8;--accent:#56d5cb;--warn:#ffd18b;--bad:#ffb0ac;--good:#83e5a6}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg)}main{max-width:1100px;margin:auto;padding:32px 22px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:14px}.brand{font-size:20px;font-weight:700;letter-spacing:.02em}.mode{font-weight:700;color:var(--warn);font-size:13px}
+h1{font-size:clamp(27px,4vw,38px);line-height:1.15;margin:26px 0 8px}h2{font-size:22px;line-height:1.25;margin:0 0 10px}p{margin:0 0 14px}.muted{color:var(--muted)}.note{border:1px solid #896e3d;background:#332c20;border-radius:10px;padding:14px;margin:20px 0;color:var(--warn)}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:24px 0}label{font-size:14px;color:var(--muted);display:block;font-weight:650;margin-bottom:6px}select,button{font:inherit;color:var(--text);background:#20323e;border:1px solid #547080;border-radius:8px;padding:10px 12px;max-width:100%}select{width:100%}button{cursor:pointer}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px}.panel{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:20px;min-width:0}.steps{padding:0;list-style:none;margin:0}.steps li{padding:12px 10px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:10px}.steps li:last-child{border-bottom:none}.step-dot{width:14px;height:14px;flex:0 0 14px;border:1px solid var(--muted);border-radius:50%;margin-top:5px}.done .step-dot{background:var(--good);border-color:var(--good)}.current{background:#263d48;border-radius:6px}.current .step-dot{border:3px solid var(--accent)}.step-label{display:block;font-size:15px}.step-status{font-size:12px;color:var(--muted)}.done .step-status{color:var(--good)}
+.status{display:inline-block;font-size:13px;font-weight:700;padding:4px 10px;border:1px solid var(--line);border-radius:6px;margin-bottom:14px;color:var(--muted)}.status[data-tone=blocked]{color:var(--bad);border-color:var(--bad)}.status[data-tone=attention]{color:var(--warn);border-color:var(--warn)}.status[data-tone=complete]{color:var(--good);border-color:var(--good)}.status[data-tone=running]{color:var(--accent);border-color:var(--accent)}
+.guidance{border-left:3px solid var(--accent);padding:12px 14px;background:#12212b;margin:16px 0;white-space:normal}.guidance strong{display:block;margin-bottom:4px}.evidence{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:16px 0}.evidence div{background:var(--panel);padding:12px}.evidence dt{font-size:12px;color:var(--muted)}.evidence dd{margin:3px 0 0;overflow-wrap:anywhere;font-weight:600}details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--muted)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}.footer{font-size:13px;margin-top:20px;color:var(--muted)}
+@media(max-width:720px){.layout,.controls{grid-template-columns:1fr}.steps{display:grid;grid-template-columns:1fr 1fr}.steps li{padding:8px}.evidence{grid-template-columns:1fr}main{padding:20px 14px}header{align-items:flex-start}}
+</style>
+</head>
+<body><main>
+<header><div class="brand">EasyScreen <span class="muted">Pi</span></div><div class="mode">SIMULATION ONLY</div></header>
+<h1>Storage setup &amp; recovery</h1><p class="muted">Preview the guided installer using fictional equipment and evidence.</p>
+<div class="note" role="note"><strong>No hardware is connected.</strong> Nothing here reads, writes, formats, unlocks or recovers a drive. The live installer remains unchanged.</div>
+<div class="controls">
+<div><label for="workflow">Workflow</label><select id="workflow"><option value="computer">Move to encrypted replacement USB</option><option value="backup">Back up existing data only</option><option value="dual">Advanced: two backup USBs</option></select></div>
+<div><label for="scenario">Simulated state</label><select id="scenario"></select></div>
+</div>
+<div class="layout">
+<nav class="panel" aria-label="Simulated progress"><h2>Progress</h2><ol id="steps" class="steps"></ol></nav>
+<section class="panel" aria-live="polite" aria-atomic="true">
+<div id="status" class="status"></div><h2 id="heading"></h2><p id="description"></p>
+<dl id="evidence" class="evidence"></dl>
+<div class="guidance"><strong>Suggested next step (simulation)</strong><span id="guidance"></span></div>
+<button id="refresh" type="button">Refresh simulated status</button>
+<details><summary>Technical simulation evidence</summary><pre id="technical"></pre></details>
+</section>
+</div>
+<p class="footer">Prototype S4–S6 · A selected scenario is a fixture, not an authorization. Physical testing and existing offline prerequisites remain mandatory.</p>
+</main>
+<script id="simulation-model">
+(function(root){
+"use strict";
+const MODES = ["computer","backup","dual"];
+const PHASES = ["not_inspected","inspected","backup_running","backup_saved","prepared","offline","restoring","interrupted","restored","complete"];
+const FIELDS = ["local","original","spare","spareProof","cleanup","power","capacity","archive","copy","copyMismatch","originalAbsent","offlineProof","restoreProof","rebootProof","checkpoint","recoverable"];
+const BASE = {version:1,mode:"computer",fresh:true,phase:"not_inspected",local:false,original:false,spare:false,spareProof:false,cleanup:false,power:false,capacity:false,archive:false,copy:false,copyMismatch:false,originalAbsent:false,offlineProof:false,restoreProof:false,rebootProof:false,checkpoint:false,recoverable:false};
+const INSPECTED = {phase:"inspected",local:true,original:true,spare:true,spareProof:true,cleanup:true,power:true,capacity:true};
+const SAVED = {...INSPECTED,phase:"backup_saved",archive:true};
+const PREPARED = {...SAVED,phase:"prepared",copy:true};
+const OFFLINE = {...PREPARED,phase:"offline",originalAbsent:true,offlineProof:true,checkpoint:true};
+const RESTORED = {...OFFLINE,phase:"restored",restoreProof:true};
+const scenarios = [
+["not_inspected","Not inspected",{}],
+["wrong_spare","Wrong replacement USB",{...INSPECTED,spare:false}],
+["cleanup_unknown","Spare cleanup not verified",{...INSPECTED,cleanup:false}],
+["power_warning","Active power issue",{...INSPECTED,power:false}],
+["insufficient_space","Insufficient capacity",{...INSPECTED,capacity:false}],
+["backup_running","Encrypted backup in progress",{...INSPECTED,phase:"backup_running"}],
+["download_only","PC backup downloaded, not verified",SAVED],
+["readback_failed","Independent copy did not match",{...SAVED,copyMismatch:true}],
+["prepared","Both copies verified",PREPARED],
+["offline","Offline handoff / service disconnected",OFFLINE],
+["restoring","Simulated restoration in progress",{...OFFLINE,phase:"restoring"}],
+["interrupted_unknown","Interruption — unknown checkpoint",{...OFFLINE,phase:"interrupted",checkpoint:false}],
+["interrupted_verified","Interruption — verified recoverable stage",{...OFFLINE,phase:"interrupted",recoverable:true}],
+["restored","Restore verified, reboot pending",RESTORED],
+["complete","Reboot and history verified",{...RESTORED,phase:"complete",rebootProof:true}],
+["stale","Stale status",{...PREPARED,fresh:false}],
+["invalid","Invalid or contradictory evidence",{...RESTORED,archive:false}]
+];
+const titles = {connect:"Connect and identify",spare:"Check the spare",backup:"Protect existing data",copy:"Verify saved copy",handoff:"Offline replacement",restore:"Restore and verify",reboot:"Verify reboot and history"};
+const allowedPhases = {
+not_inspected:[], inspected:[], backup_running:[], backup_saved:["archive"], prepared:["archive","copy"],
+offline:["archive","copy","originalAbsent","offlineProof","checkpoint"], restoring:["archive","copy","originalAbsent","offlineProof","checkpoint"],
+interrupted:["archive","copy","originalAbsent","offlineProof"], restored:["archive","copy","originalAbsent","offlineProof","checkpoint","restoreProof"],
+complete:["archive","copy","originalAbsent","offlineProof","checkpoint","restoreProof","rebootProof"]};
+const orderFor = mode => mode === "backup" ? ["connect","backup","copy"] : ["connect","spare","backup","copy","handoff","restore","reboot"];
+function fixture(id, mode){
+  const entry=scenarios.find(s=>s[0]===id);
+  if(!entry||!MODES.includes(mode))return null;
+  const f={...BASE,...entry[2],mode};
+  if(mode==="backup"){
+    if(["offline","restoring","interrupted","restored","complete"].includes(f.phase)) return null;
+    f.spare=f.spareProof=f.cleanup=false;
+  }
+  return f;
+}
+function scenarioList(mode){
+  return scenarios.filter(s=>fixture(s[0],mode)!==null).filter(s=>mode!=="backup"||!["wrong_spare","cleanup_unknown","invalid"].includes(s[0]))
+    .map(s=>({id:s[0],label:mode==="dual"&&s[0]==="download_only"?"First backup saved, second copy unverified":mode==="backup"&&s[0]==="download_only"?"Backup saved, independent retention unverified":s[1]}));
+}
+function presentation(mode,key,tone,title,description,guidance,completed,evidence){
+  return {mode,tone,title,description,guidance,completed,
+    steps:orderFor(mode).map(k=>({key:k,label:mode==="dual"&&k==="copy"?"Verify two independent backups":mode==="backup"&&k==="copy"?"Verify independent backup":titles[k],state:completed.includes(k)?"done":k===key?"current":"pending"})),
+    evidence:evidence||[]};
+}
+function assess(f){
+  const mode=f&&MODES.includes(f.mode)?f.mode:"computer";
+  const invalid=()=>presentation(mode,"connect","blocked","Status unavailable","The fixture is missing, malformed or contradicts its recorded phase.","Do not proceed. Inspect the existing workflow and retain all copies.",[],[]);
+  if(!f||typeof f!=="object"||f.version!==1||!MODES.includes(f.mode)||!PHASES.includes(f.phase)||typeof f.fresh!=="boolean"||FIELDS.some(k=>typeof f[k]!=="boolean"))return invalid();
+  if(!f.fresh)return presentation(mode,"connect","blocked","Status is stale","Previously displayed evidence cannot establish current readiness.","Refresh the status; no step is considered verified.",[],[]);
+  const phase=f.phase;
+  if(mode==="backup"&&["offline","restoring","interrupted","restored","complete"].includes(phase))return invalid();
+  const required=allowedPhases[phase];
+  if(required.some(k=>!f[k])||
+    (f.copy&&!f.archive)||(f.copyMismatch&&(f.copy||phase!=="backup_saved"))||(f.restoreProof&&(!f.offlineProof||!f.checkpoint))||
+    (f.rebootProof&&!f.restoreProof)||(f.recoverable&&(phase!=="interrupted"||!f.checkpoint))||
+    (["not_inspected","inspected","backup_running"].includes(phase)&&(f.archive||f.copy))||
+    (phase==="backup_saved"&&f.copy)||
+    (!["offline","restoring","interrupted","restored","complete"].includes(phase)&&(f.originalAbsent||f.offlineProof||f.checkpoint||f.restoreProof||f.rebootProof))||
+    (["offline","restoring","interrupted"].includes(phase)&&(f.restoreProof||f.rebootProof))||
+    (phase==="restored"&&f.rebootProof))return invalid();
+  if(["offline","restoring","interrupted","restored","complete"].includes(phase)&&(!f.local||!f.original||!f.spare||!f.spareProof||!f.cleanup||!f.power||!f.capacity))return invalid();
+  let done=[];
+  const evidence=[
+    ["Connection",f.local?"Simulated local session":"Not verified"],
+    ["Original USB",f.originalAbsent?"Recorded safely disconnected":f.original?(mode==="backup"?"Identified for backup":"Protected against writes"):"Not verified"],
+    ...(mode==="backup"?[]:[["Replacement USB",f.spare?"Matches simulated spare":"Not verified"],["Spare test",f.spareProof&&f.cleanup?"Synthetic proof and cleanup verified":"Not verified"]]),
+    ["Power / storage capacity",f.power&&f.capacity?"Simulated checks passed":"Needs attention"],
+    ["Encrypted backup",f.archive?"Authenticated in fixture":"Not verified"],
+    [mode==="dual"?"Second independent USB copy":mode==="backup"?"Independent backup storage":"Saved computer copy",f.copy?"Verified in fixture":f.copyMismatch?"Mismatch — not verified":"Not verified"]
+  ];
+  const show=(key,tone,title,description,guidance)=>presentation(mode,key,tone,title,description,guidance,done.slice(),evidence);
+  if(phase==="not_inspected"||!f.local||!f.original)return show("connect","attention","Identify your equipment","The original USB and local installer session have not been established.","Inspect the original drive through the trusted local installer. Keep its contents unchanged.");
+  done.push("connect");
+  if(mode!=="backup"){
+    if(!f.spare)return show("spare","blocked","Replacement USB does not match","The exact tested spare has not been established.","Stop and inspect the devices. Capacity or connector order cannot establish identity.");
+    if(!f.spareProof||!f.cleanup)return show("spare","blocked","Spare test not verified","The isolated test or cleanup evidence is missing.","Retain unknown artifacts; request supervised inspection. Do not format.");
+    done.push("spare");
+  }
+  if(!f.power)return show("backup","blocked","Power or USB health requires attention","The simulated health evidence is not acceptable.","Use stable power and inspect the existing health report before further work.");
+  if(!f.capacity)return show("backup","blocked","Insufficient storage capacity","The simulated capacity check failed.","Retain the original and use verified independent storage with adequate space.");
+  if(!f.archive)return show("backup",phase==="backup_running"?"running":"attention",phase==="backup_running"?"Creating encrypted backup":"Create verified encrypted backup","No authenticated archive has been established yet.","Wait for the existing backup operation or inspect its status. Never treat an incomplete archive as verified.");
+  done.push("backup");
+  if(f.copyMismatch)return show("copy","blocked","Independent copy did not match","The saved copy does not match the authenticated archive in this fixture.","Retain the original and both copies for review. Inspect the saved archive and repeat only the appropriate existing verification; do not format.");
+  if(!f.copy)return show("copy","attention","Verify the independent copy","Saving a file does not establish a verified independent copy.",mode==="dual"?"Inspect the second physical backup and verify both authentic copies.":mode==="backup"?"Use existing backup verification on the independent backup volume and retain a separate copy.":"Select the independently saved encrypted archive in the existing installer for full readback verification.");
+  done.push("copy");
+  if(mode==="backup")return show(null,"complete","Simulated backup checks passed","Both backup evidence gates are represented as verified in the fixture.","Keep the independent encrypted copy; this is not replacement authorization.");
+  if(!f.originalAbsent||!f.offlineProof)return show("handoff","attention","Offline handoff required","Both backup proofs exist in this fixture. The existing offline procedure is still required.","Keep both backups and the original. Do not begin physical provisioning until S7 hardware validation.");
+  done.push("handoff");
+  if(phase==="interrupted")return show("restore","blocked","Interrupted — recovery review required","The existing worker must establish safe recovery from its own persisted evidence.",f.checkpoint&&f.recoverable?"Fixture records a recoverable stage. Request supervised verification of the existing resume route; no automatic retry.":"Checkpoint is missing or unverified. Stop, retain the original and both archives, and request supervised inspection. Never retry formatting.");
+  if(!f.restoreProof)return show("restore","running",phase==="offline"?"Offline service unavailable":"Restoration in progress","Status is a simulated offline checkpoint, not a live service result.","Wait for the existing offline operation. Reconnect only when the service is restored; do not retry formatting.");
+  done.push("restore");
+  if(!f.rebootProof)return show("reboot","attention","Restoration verified — reboot pending","The simulated restore evidence exists; normal reboot and history checks have not been recorded.","Confirm automatic unlock after a normal reboot, database integrity, history and maps before relying on the replacement.");
+  done.push("reboot");
+  return show(null,"complete","Simulated verification complete","The fixture includes restoration, both unlock paths and reboot/history proof.","Keep the original and encrypted copies. Real S7 physical validation remains required; this simulation never authorizes writes.");
+}
+root.InstallerSimulation=Object.freeze({fixture,scenarioList,assess});
+})(globalThis);
+</script>
+<script id="simulation-ui">
+(function(){
+"use strict";
+const sim=globalThis.InstallerSimulation,$=id=>document.getElementById(id);
+function element(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
+function update(){
+ const f=sim.fixture($("scenario").value,$("workflow").value),r=sim.assess(f);
+ $("status").textContent=r.tone==="complete"?"Simulated complete":r.tone==="running"?"Simulated in progress":r.tone==="blocked"?"Blocked":"Action required";
+ $("status").dataset.tone=r.tone;
+ $("heading").textContent=r.title;$("description").textContent=r.description;$("guidance").textContent=r.guidance;
+ $("steps").replaceChildren(...r.steps.map(s=>{const li=element("li",undefined,s.state),dot=element("span",undefined,"step-dot"),body=element("div");
+ dot.setAttribute("aria-hidden","true");body.append(element("span",s.label,"step-label"),element("span",s.state==="done"?"Simulated verified":s.state==="current"?"Current step":"Not verified","step-status"));li.append(dot,body);if(s.state==="current")li.setAttribute("aria-current","step");return li;}));
+ $("evidence").replaceChildren(...r.evidence.map(([k,v])=>{const d=element("div");d.append(element("dt",k),element("dd",v));return d;}));
+ $("technical").textContent=JSON.stringify({simulation:true,fixture:f},null,2);
+}
+function choices(){
+ const previous=$("scenario").value,items=sim.scenarioList($("workflow").value);$("scenario").replaceChildren(...items.map(s=>{const o=element("option",s.label);o.value=s.id;return o;}));
+ $("scenario").value=items.some(s=>s.id===previous)?previous:items[0].id;update();
+}
+$("workflow").addEventListener("change",choices);$("scenario").addEventListener("change",update);$("refresh").addEventListener("click",update);choices();
+})();
+</script>
+</body></html>
