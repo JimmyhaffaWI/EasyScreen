@@ -1708,7 +1708,9 @@ static void bleTask(void*) {
       while (millis() - t0 < 2000 && !gPickGo && gLinkEnabled) { vTaskDelay(pdMS_TO_TICKS(50)); gBleBeat = millis(); }
       continue;
     }
-    setLink(true);
+    // This is the native Uniden/DS1 protocol path. Only Uniden uses the
+    // detector-selected speed unit; DS1 shares the GATT layout, not the policy.
+    setLink(true, !ds1);
     dg::C.detConnects++; dg::linkUpMs = millis();
     dlog("[ble] detector link UP (#%u)", (unsigned)dg::C.detConnects);
     if (gDetName.find('@') != std::string::npos) detNameRemember(gSavedAddr.c_str(), gDetName.c_str(), true);
@@ -1779,6 +1781,14 @@ static void bleTask(void*) {
           gStage = 'D'; NimBLERemoteDescriptor* ds = ch->getDescriptor(NimBLEUUID((uint16_t)0x2901));
           std::string nm = ds ? std::string(ds->readValue()) : std::string("?");
           std::string v = (i < 2) ? std::string(ch->readValue()) : std::string();
+#if RELAY
+          // A manual Settings1 read must also update the displayed units. Do not
+          // issue another BLE read, and leave DS1 parsing unchanged.
+          if (i == 0 && !ds1 && r8::parseSettings1(v).valid) {
+            { Guard gd; gStatPend[RC_SET1] = v; gStatHave[RC_SET1] = true; }
+            relayApplyStatics(false);
+          }
+#endif
           for (int w = 0; w < 40 && Serial.availableForWrite() < 128; w++) vTaskDelay(pdMS_TO_TICKS(5));
           Serial.printf("[set] %d %.8s name=\"%s\" len=%u\n", i, su[i], nm.c_str(), (unsigned)v.size());
 #if DRIVE_LOG
