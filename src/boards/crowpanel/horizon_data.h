@@ -8,7 +8,7 @@ static crowhorizon::Data makeHorizonData(const View& v,const LiveSnapshot& s,con
  d.linked=fresh;d.phoneLinked=gPhone>0||::gShot;
  d.gpsActive=fresh&&t.gpsLocked;
  snprintf(d.unit,sizeof d.unit,"%s",s.det.kmh?"KM/H":"MPH");
- if(fresh&&t.hasSpeed)snprintf(d.speed,sizeof d.speed,"%d",s.det.kmh?(int)lroundf(t.speed*1.609344f):t.speed);
+ if(fresh&&t.hasSpeed)snprintf(d.speed,sizeof d.speed,"%d",r8::displaySpeed(t.speed, s.det.kmh));
  if(fresh&&t.hasHeading)snprintf(d.heading,sizeof d.heading,"%s",t.heading.c_str());
  if(fresh&&t.hasVoltage)snprintf(d.voltage,sizeof d.voltage,"%.1f V",t.voltage);
  strata::Data clock;strata::clockText(clock,time(nullptr),gStrataZone,gStrata12h);

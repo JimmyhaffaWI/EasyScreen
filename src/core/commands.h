@@ -24,6 +24,16 @@ static bool serialCommand(const char* c) {
     return true;
   }
   if (!strcmp(c, "get")) { cfgReply(); return true; }
+  // Read-only speed diagnosis; no BLE requests or detector writes.
+  if (!strcmp(c, "speed")) {
+    Shared s; { Guard gd; s = g; }
+    const bool fresh = s.connected && s.telMs && millis() - s.telMs < 5000;
+    const bool valid = fresh && s.tel.hasSpeed;
+    Serial.printf("@SPEED raw=%d display=%d unit=%s known=%d gps=%d fresh=%d\n",
+      valid ? s.tel.speed : -1, valid ? r8::displaySpeed(s.tel.speed, s.det.kmh) : -1,
+      s.det.kmh ? "KM/H" : "MPH", (int)s.det.speedUnitKnown, (int)s.tel.gpsLocked, (int)fresh);
+    return true;
+  }
   if (!strcmp(c, "list")) {                                       // names for the pickers
     for (int i = 0; i < BR_N; i++) Serial.printf("@B %d %d%%\n", i, BR_PCT[i]);
     for (int i = 0; i < LY_N; i++) Serial.printf("@L %d %s\n", i, LY_NAME[i]);

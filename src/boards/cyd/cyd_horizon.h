@@ -180,7 +180,7 @@ static void horizonIdle(const View& v, const Snap& s) {
   // heading, speed, unit
   char head[8] = "", spd[8] = "--";
   if (data && !v.heading.empty()) strlcpy(head, v.heading.c_str(), sizeof head);
-  if (data && v.hasSpeed) snprintf(spd, sizeof spd, "%d", d.kmh ? (int)lroundf(v.speed * 1.609344f) : v.speed);
+  if (data && v.hasSpeed) snprintf(spd, sizeof spd, "%d", r8::displaySpeed(v.speed, d.kmh));
   snprintf(key, sizeof key, "%s|%s|%d", head, spd, (int)d.kmh);
   if (chg(2, key)) hzRegion(HX(122), HY(56), HX(358) - HX(122), HY(198) - HY(56), [&] {
     hzSpaced(head, HX(240), HY(75), BC_DATUM, u565(hzEnv(3)), F2, 4);
@@ -316,7 +316,7 @@ static void horizonAlert(const View& v, const Snap& s) {
   const uint16_t A = u565(acc), PNL = u565(panel);
   // head line and speed
   char spd[8] = "";
-  if (v.hasSpeed) snprintf(spd, sizeof spd, "%d", d.kmh ? (int)lroundf(v.speed * 1.609344f) : v.speed);
+  if (v.hasSpeed) snprintf(spd, sizeof spd, "%d", r8::displaySpeed(v.speed, d.kmh));
   snprintf(key, sizeof key, "%s|%s|%06x", head, spd, (unsigned)acc);
   if (chg(2, key)) {
     tft.fillRect(HX(24), HY(51), HX(456) - HX(24), HY(102) - HY(51), PNL);   // from just inside the frame: the head text reaches above HY(56)

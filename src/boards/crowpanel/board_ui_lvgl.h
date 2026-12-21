@@ -1100,7 +1100,7 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   if(fresh&&t.hasAltitude)snprintf(d.info,sizeof d.info,"%d",kmh?(int)lroundf(t.altitude*0.3048f):t.altitude);
   snprintf(d.unit,sizeof d.unit,"%s",kmh?"M":"FT");
  }else{
-  if(fresh&&t.hasSpeed)snprintf(d.info,sizeof d.info,"%d",kmh?(int)lroundf(t.speed*1.609344f):t.speed);
+  if(fresh&&t.hasSpeed)snprintf(d.info,sizeof d.info,"%d",r8::displaySpeed(t.speed, kmh));
   snprintf(d.unit,sizeof d.unit,"%s",kmh?"KM/H":"MPH");
   if(left==r8::LD_SPEED_COMPASS&&fresh&&t.hasHeading)snprintf(d.infoTop,sizeof d.infoTop,"%s",t.heading.c_str());
  }

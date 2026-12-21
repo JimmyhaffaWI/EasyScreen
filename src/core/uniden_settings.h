@@ -55,6 +55,7 @@ struct DetSettings {
   bool scanIcon = false;
   uint8_t leftDisplay = LD_SPEED;
   bool kmh = false;
+  bool speedUnitKnown = false;      // false if the byte is missing or unsupported
   bool gps = true;                  // GPS on: needed for lock-outs (mute memory)
   bool lockKa = false;              // Mute Memory Option = X & K & Ka: Ka and MRCD can be locked out too
   bool laserGunId = false;          // show the laser gun's name
@@ -87,7 +88,7 @@ inline DetSettings parseSettings1(const std::string& s) {
   uint8_t v;
   if (setByte(s, S_SCAN_ICON, 2, v)) d.scanIcon = v == 1;
   setByte(s, S_LEFT_DISPLAY, 5, d.leftDisplay);
-  if (setByte(s, S_SPEED_UNIT, 2, v)) d.kmh = v == 1;
+  if (setByte(s, S_SPEED_UNIT, 2, v)) { d.kmh = v == 1; d.speedUnitKnown = true; }
   if (setByte(s, S_GPS, 2, v)) d.gps = v == 1;
   if (setByte(s, S_MUTE_MEM_OPT, 2, v)) d.lockKa = v == 1;
   if (setByte(s, S_LASER_GUN_ID, 2, v)) d.laserGunId = v == 1;

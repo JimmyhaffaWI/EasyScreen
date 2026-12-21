@@ -104,7 +104,7 @@ static void piScreen(const View& v, const Snap& s) {
   const uint16_t A = u565(acc), PNL = u565(panel);
   const r8::DetSettings& d = s.det;
   char spd[8] = "";
-  if (v.hasSpeed) snprintf(spd, sizeof spd, "%d", d.kmh ? (int)lroundf(v.speed * 1.609344f) : v.speed);
+  if (v.hasSpeed) snprintf(spd, sizeof spd, "%d", r8::displaySpeed(v.speed, d.kmh));
   snprintf(key, sizeof key, "%d|%s", (int)pv.appr, spd);
   if (chg(2, key)) {
     tft.fillRect(HX(24), HY(51), HX(456) - HX(24), HY(102) - HY(51), PNL);   // from just inside the frame: the head text reaches above HY(56)

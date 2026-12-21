@@ -100,6 +100,13 @@ inline std::string camLabel(const std::string& kind) {
   return kind;
 }
 
+// Speed tokens are currently interpreted as mph. Keep the raw value unchanged for
+// relay/consumers; convert once at the display boundary. Metric wire units have
+// not yet been confirmed on a physical R8.
+inline int displaySpeed(int raw, bool kmh) {
+  return kmh ? (int)lroundf(raw * 1.609344f) : raw;
+}
+
 // ---------------------------------------------------------------- telemetry
 struct Telemetry {
   bool hasVoltage = false;  float voltage = 0;
