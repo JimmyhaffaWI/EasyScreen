@@ -4,6 +4,7 @@ import asyncio, json, logging, os, re, subprocess, threading, time
 
 from . import VERSION, diagnostics, health, maps, netinfo, provision, web
 from .updater import Updater, flash_spotter
+from .report_envelope import archive_export_json
 
 log = logging.getLogger("control")
 NM_DIR = "/etc/NetworkManager/system-connections"
@@ -211,7 +212,8 @@ class App:
         report["pi_version"] = VERSION
         fw = self.hub.sp.get("fw","")
         report["spotter_version"] = fw if re.fullmatch(r"\d+\.\d+\.\d+",fw) else "unknown"
-        return {"data":report, "email":self.cfg.share_email}
+        return {"data":report, "email":self.cfg.share_email,
+                "archive_json":archive_export_json(report)}
 
     def automatic_review(self, source, signature, status):
         self._events().evidence.review(source,signature,status)
