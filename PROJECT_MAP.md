@@ -282,3 +282,8 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 ## Batch 9 archive export
 - `pi/easyscreen_pi/report_envelope.py` — optional privacy-preserving archival wrapper for a format-1 aggregate.
 - `pi/tests/test_report_envelope.py` — canonical payload digest and export-limit regression.
+
+## Batch 10A–10C review package
+- `pi/easyscreen_pi/review_package.py` — portable inspection-only contract.
+- `pi/tests/test_review_package.py` — shared v1 compatibility and strict parsing vectors.
+- `docs/REVIEW_PACKAGE_CONTRACT.md` — format and extension policy.

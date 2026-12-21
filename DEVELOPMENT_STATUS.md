@@ -79,3 +79,9 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Optional archive-report download retains the existing format-1 data and adds envelope-version, payload SHA-256, claimed UTC export time and export-limit metadata. Legacy download and email remain unchanged. The browser downloads the original Python-serialized bytes, avoiding JavaScript number rounding.
 - No device identifier, observation interval or reset epoch is inferred or exported. Export time is the Pi system clock, not observation time or independent provenance. No change to collection, learning, models, storage schema or deployment.
 - Local validation: 2 envelope tests passed; Python compilation and web JavaScript syntax passed; actual Pi-generated fixture imported and verified in EXE scratch integration. Hosted Pi checks and physical validation pending. No release or version bump.
+
+## Batch 10A–10C inspection-only package candidate (2026-12-21)
+- Batch 9 merged on main (6854d2b7); this candidate builds independently on that merged checkpoint, not the installer simulation branch.
+- Versioned review-package envelope, explicit source/payload registries, canonical checksum, fail-closed inspection and shared v1 reference vector. First payload contains only descriptive archival completeness counts; checksum is not authentication, and inspection never authorizes installation.
+- Pi inspector is a standalone pure module; existing storage validation discovers the new tests. No runtime or provisioning integration. Local focused suite: 10 passed.
+- Hosted checks pending; no merge, release, deployment, database schema change or live hardware testing. See docs/REVIEW_PACKAGE_CONTRACT.md for scope and future format policy.
