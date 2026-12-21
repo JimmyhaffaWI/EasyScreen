@@ -282,3 +282,7 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 ## Batch 9 archive export
 - `pi/easyscreen_pi/report_envelope.py` — optional privacy-preserving archival wrapper for a format-1 aggregate.
 - `pi/tests/test_report_envelope.py` — canonical payload digest and export-limit regression.
+
+## Installer S1–S3 and normal health reliability
+- `docs/PI_INSTALLER_SIMPLIFICATION.md` — source-backed existing flow map, proposed guided wizard, terminology and hardware-validation gate.
+- `pi/tests/test_health_report.py` — privacy-safe snapshot robustness and ordinary power-status classification.
