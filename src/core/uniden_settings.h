@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include "r8_protocol.h"
 
 namespace r8 {
 
@@ -55,6 +56,8 @@ struct DetSettings {
   bool scanIcon = false;
   uint8_t leftDisplay = LD_SPEED;
   bool kmh = false;
+  bool speedUnitKnown = false;      // false until the live link reports a supported unit
+  bool speedUsesDetectorUnit = false; // native Uniden protocol, set for the live BLE session
   bool gps = true;                  // GPS on: needed for lock-outs (mute memory)
   bool lockKa = false;              // Mute Memory Option = X & K & Ka: Ka and MRCD can be locked out too
   bool laserGunId = false;          // show the laser gun's name
@@ -87,13 +90,42 @@ inline DetSettings parseSettings1(const std::string& s) {
   uint8_t v;
   if (setByte(s, S_SCAN_ICON, 2, v)) d.scanIcon = v == 1;
   setByte(s, S_LEFT_DISPLAY, 5, d.leftDisplay);
-  if (setByte(s, S_SPEED_UNIT, 2, v)) d.kmh = v == 1;
+  if (setByte(s, S_SPEED_UNIT, 2, v)) { d.kmh = v == 1; d.speedUnitKnown = true; }
   if (setByte(s, S_GPS, 2, v)) d.gps = v == 1;
   if (setByte(s, S_MUTE_MEM_OPT, 2, v)) d.lockKa = v == 1;
   if (setByte(s, S_LASER_GUN_ID, 2, v)) d.laserGunId = v == 1;
   if (setByte(s, S_GMT, 25, v)) d.gmt = (int8_t)v;
   if (setByte(s, S_DST, 2, v)) d.dst = (int8_t)v;
   return d;
+}
+
+// The native Uniden session uses detector-selected speed units. Field evidence
+// is from R8; the same convention is a candidate for R4/R4W/R8W/R9/R9W.
+// DS1 (similar GATT layout), Escort and V1 retain their previous behavior.
+inline void beginSpeedSession(DetSettings& d, bool unidenNative) {
+  d.speedUsesDetectorUnit = unidenNative;
+  d.speedUnitKnown = false; // cached setting is not proof for a new session
+}
+inline void applySettingsForSession(DetSettings& current, DetSettings incoming) {
+  if (!incoming.valid) return;
+  incoming.speedUsesDetectorUnit = current.speedUsesDetectorUnit;
+  current = incoming;
+}
+// Never label a native Uniden reading using a cached or unsupported unit.
+inline bool speedAvailable(bool hasSpeed, const DetSettings& d) {
+  return hasSpeed && (!d.speedUsesDetectorUnit || d.speedUnitKnown);
+}
+inline bool wireSpeedKmh(const DetSettings& d) {
+  return d.speedUsesDetectorUnit && d.speedUnitKnown && d.kmh;
+}
+inline int displaySpeed(int raw, const DetSettings& d) {
+  return convertSpeed(raw, wireSpeedKmh(d), d.kmh);
+}
+// V| has always carried integer mph; -1 denotes unavailable. Do not send km/h
+// to an existing Pi or change the raw phone relay packets.
+inline int relaySpeedMph(int raw, bool hasSpeed, const DetSettings& d) {
+  return speedAvailable(hasSpeed, d) && raw >= 0 && raw < 300 ?
+      convertSpeed(raw, wireSpeedKmh(d), false) : -1;
 }
 
 // Band name as sent by the detector (upper case: X K KA "K POP" "KA POP" LASER MRCD MRCT RT3 RT4) -> settings group.
