@@ -1,9 +1,42 @@
 """Regression tests for firmware CI selection."""
 import unittest
-from select_ci import ALL, select
+from unittest.mock import patch
+import subprocess
+from select_ci import ALL, select, changed_paths, storage_required
 
 
 class SelectionTests(unittest.TestCase):
+    def test_storage_scope(self):
+        self.assertFalse(storage_required(["pi/easyscreen_pi/report_envelope.py"]))
+        self.assertFalse(storage_required(["pi/tests/test_report_envelope.py"]))
+        for paths in (None, [], ["pi/easyscreen_pi/report_envelope.py", "pi/install.sh"],
+                      ["pi/easyscreen_pi/storage.py"], ["pi/easyscreen_pi/web.py"],
+                      ["pi/easyscreen_pi/future.py"], ["tools/select_ci.py"]):
+            self.assertTrue(storage_required(paths))
+
+    def test_exact_shallow_base_fetch(self):
+        base, head = "a" * 40, "b" * 40
+        with patch("select_ci.subprocess.check_output",
+                   side_effect=[head + "\n", b"pi/install.sh\x00"]) as output, \
+             patch("select_ci.subprocess.run",
+                   side_effect=[subprocess.CompletedProcess([], 1),
+                                subprocess.CompletedProcess([], 0)]) as run:
+            self.assertEqual(changed_paths(base, head), ["pi/install.sh"])
+            self.assertEqual(run.call_args.args[0],
+                             ["git", "fetch", "--no-tags", "--depth=1", "origin", base])
+            self.assertEqual(output.call_args.args[0][-3:], [base, head, "--"])
+
+    def test_comparison_fails_closed(self):
+        head = "b" * 40
+        self.assertIsNone(changed_paths("0" * 40, head))
+        self.assertIsNone(changed_paths("--invalid", head))
+        with patch("select_ci.subprocess.check_output", return_value="c" * 40):
+            self.assertIsNone(changed_paths("a" * 40, head))
+        with patch("select_ci.subprocess.check_output", return_value=head), \
+             patch("select_ci.subprocess.run",
+                   side_effect=subprocess.CalledProcessError(1, "git")):
+            self.assertIsNone(changed_paths("a" * 40, head))
+
     def test_pi_only(self):
         self.assertEqual(select(["pi/install.sh", "test/pi/run.sh",
                                  ".github/workflows/pi-storage-validation.yml"]), [])
