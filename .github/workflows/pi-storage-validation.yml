@@ -5,12 +5,18 @@ on:
       - 'pi/**'
       - 'test/pi/**'
       - '.github/workflows/pi-storage-validation.yml'
+      - '.github/workflows/pi-secure-storage-validation.yml'
+      - 'tools/select_ci.py'
+      - 'tools/test_select_ci.py'
   push:
     branches: [main]
     paths:
       - 'pi/**'
       - 'test/pi/**'
       - '.github/workflows/pi-storage-validation.yml'
+      - '.github/workflows/pi-secure-storage-validation.yml'
+      - 'tools/select_ci.py'
+      - 'tools/test_select_ci.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,14 +27,28 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Determine storage scope (fail closed)
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: python3 tools/select_ci.py --storage
+      - name: Report-only regression
+        if: steps.scope.outputs.storage == 'false'
+        run: PYTHONPATH=pi python3 -m unittest discover -s pi/tests -p test_report_envelope.py -v
       - name: Install real storage utilities
+        if: steps.scope.outputs.storage != 'false'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq age cryptsetup e2fsprogs util-linux udev
           command -v age
       - name: Storage regression with real age
+        if: steps.scope.outputs.storage != 'false'
         run: PYTHONPATH=pi python3 -m unittest discover -s pi/tests -v
       - name: Real LUKS2 and EXT4 disposable lifecycle
+        if: steps.scope.outputs.storage != 'false'
         run: |
           sudo modprobe loop
           sudo unshare --mount --propagation private env \
