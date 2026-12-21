@@ -51,6 +51,21 @@ class ReleaseGateTests(unittest.TestCase):
                          "${{ !contains(needs.version.outputs.tag, '-') }}")
         self.assertNotIn("continue-on-error:", refresh)
 
+    def test_reuse_is_only_from_trusted_ci_event(self):
+        version = self.jobs["version"]
+        gate = field(version, "if")
+        for condition in ("github.event.workflow_run.conclusion == 'success'",
+                          "github.event.workflow_run.event == 'push'",
+                          "github.event.workflow_run.head_branch == 'main'",
+                          "github.event.workflow_run.head_repository.full_name == github.repository",
+                          "github.event.workflow_run.path == '.github/workflows/ci.yml'"):
+            self.assertIn(condition, gate)
+        build = self.jobs["build"]
+        self.assertIn("if: github.event_name == 'workflow_run'", build)
+        self.assertEqual(build.count("if: steps.reuse.outputs.ready != 'true'"), 2)
+        self.assertIn("Refuse superseded automatic release", self.jobs["release"])
+        self.assertIn("target_commitish: ${{ needs.version.outputs.source }}", self.jobs["release"])
+
     def test_artifacts_required_from_every_build(self):
         build = self.jobs["build"]
         self.assertIn("if-no-files-found: error", build)

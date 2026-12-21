@@ -289,3 +289,6 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 
 ## CI release dependencies (CI-5 candidate)
 - `tools/test_release_workflow.py` — regression guard for version gate, parallel release builds/host tests, artifact requirement and publication/OTA ordering.
+
+## CI-6 exact-commit reuse candidate
+- `tools/ci_release_artifact.py`, `tools/test_ci_release_artifact.py` — trusted main CI firmware evidence, integrity verification and fail-closed restore.
