@@ -10,12 +10,13 @@ log = logging.getLogger("storage")
 MOUNT = "/mnt/easyscreen-usb"
 BACKUP_MOUNT = "/mnt/easyscreen-backups"
 BACKUP_COPY_MOUNT = "/mnt/easyscreen-backups-copy"
+ORIGINAL_MOUNT = "/mnt/easyscreen-original"
 FALLBACK = "/run/easyscreen-pi"
 
 
 def _reserved_backup_mount(path):
     return bool(path and any(path == reserved or path.startswith(reserved + "/")
-                             for reserved in (BACKUP_MOUNT, BACKUP_COPY_MOUNT)))
+                             for reserved in (BACKUP_MOUNT, BACKUP_COPY_MOUNT, ORIGINAL_MOUNT)))
 
 
 def _partitions(proc="/proc/partitions"):

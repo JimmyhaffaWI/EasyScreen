@@ -228,12 +228,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:
             return self._send(500, {"error": "Unable to start backup operation."})
 
-    def _backup_download(self, name):
+    def _backup_download(self, name, *, computer=False):
         if not self._backup_local():
             return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
         started = False
         try:
-            with self.app.backups.download(name) as (stream, size):
+            manager = self.app.computer_migration if computer else self.app.backups
+            with manager.download(name) as (stream, size):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Disposition", 'attachment; filename="' + name + '"')
@@ -294,6 +295,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if manager is not None and hasattr(manager, "validation_blockers"):
                 report["blockers"].extend(manager.validation_blockers())
             return self._send(200, report)
+        if path in ("/api/computer-migration", "/api/computer-migration/download"):
+            if not self._backup_local():
+                return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
+            if path.endswith("/download"):
+                return self._backup_download(qs.get("name", ""), computer=True)
+            return self._send(200, self.app.computer_migration.status())
         if path == "/api/backups":
             return self._send(200, self.app.backups.status(secure=self._backup_local()))
         if path == "/api/backups/job":
@@ -384,6 +391,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(202, self.app.hardware_test.recover(form) if path.endswith("/recover") else self.app.hardware_test.start(form))
             except (ValueError, RuntimeError, OSError, KeyError):
                 return self._send(400, {"error": "Spare USB test rejected. Inspect storage and confirm again."})
+        if path in ("/api/computer-migration/create", "/api/computer-migration/verify-upload"):
+            if not self._backup_local(post=True):
+                return self._send(403, {"error": "Use the local installer through an SSH tunnel."})
+            previous_timeout = self.connection.gettimeout()
+            try:
+                lengths = self.headers.get_all("Content-Length", [])
+                if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdecimal() or self.headers.get("Transfer-Encoding"):
+                    raise ValueError("Invalid request length")
+                length = int(lengths[0])
+                kind = self.headers.get("Content-Type", "").split(";")[0]
+                self.connection.settimeout(30)
+                if path.endswith("/create"):
+                    if not 0 < length <= 8192 or kind != "application/json":
+                        raise ValueError("Invalid creation request")
+                    form = json.loads(self.rfile.read(length))
+                    if not isinstance(form, dict):
+                        raise ValueError("Invalid creation request")
+                    self.app.computer_migration.start(form)
+                    return self._send(202, {"started": True})
+                if kind != "application/octet-stream" or not length:
+                    raise ValueError("Invalid backup readback")
+                self.app.computer_migration.upload(self.rfile, length,
+                    self.headers.get("X-ES-Saved-Backup") == "1")
+                return self._send(200, {"verified": True})
+            except Exception:
+                self.close_connection = True
+                return self._send(400, {"error": "Computer migration request rejected. Check the saved archive, passphrase, original mount and active jobs."})
+            finally:
+                self.connection.settimeout(previous_timeout)
         if path in ("/api/backups/create", "/api/backups/verify"):
             return self._backup_post(path)
         f = self._body()
@@ -575,12 +611,35 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card wide"><h2>Saved backups</h2><p class="mu">Download a verified encrypted backup to your computer and retain a separate copy. Verification status is session-local to the Pi service; after restart, verify again with your recovery passphrase.</p><div id="backuplist" class="mu">No backups listed.</div>
 <div id="backupverifyform" hidden><label for="backupverifysecret">Recovery passphrase for selected backup</label><input id="backupverifysecret" type="password" autocomplete="off"><div class="btns"><button id="backupverify" class="pri">Verify selected backup</button><button id="backupcancel">Cancel</button></div></div></div>
 <div class="card wide" id="hardwaretestcard" hidden><h2>Spare USB hardware test</h2><p class="mu">Optional testing only. Disconnect your original USB. This test creates an isolated 320 MiB encrypted disk image on the spare USB using synthetic data. It does not format the physical USB or change your production key. Keep the Pi powered during testing. Open this installer via the SSH tunnel described above.</p><div id="hardwaretestconnection" hidden><p class="mu">Keep the SSH session open. Open <a href="http://127.0.0.1:8080">http://127.0.0.1:8080</a> and log in there, not at the Pi's LAN address. See Connection and storage requirements above.</p></div><div id="hardwaretestdeps" hidden><p class="mu">If tools are missing, temporarily disable SD overlay protection and reboot, then use SSH with stable power and Internet access:</p><pre>sudo apt-get update &amp;&amp; sudo apt-get install -y age cryptsetup e2fsprogs util-linux</pre><p class="mu">Re-enable SD protection after installing and rebooting. Refresh this panel.</p></div><div id="hardwareteststatus" role="status" class="mu">Not inspected.</div><div id="hardwaretestdetails"></div><label for="hardwaretestconfirm">Type the displayed test confirmation</label><input id="hardwaretestconfirm" autocomplete="off" disabled><div class="btns"><button id="hardwaretestrefresh">Inspect spare USB</button><button id="hardwareteststart" class="pri" disabled>Run isolated hardware test</button></div><div id="hardwaretestrecovery" hidden><p class="mu">Only the synthetic image recorded by this test can be removed here. Legacy or unverified artifacts are retained for manual review.</p><label for="hardwaretestrecoverconfirm">Type the displayed recovery confirmation</label><input id="hardwaretestrecoverconfirm" autocomplete="off"><button id="hardwaretestrecover" disabled>Remove verified test image</button></div><div id="hardwareteststeps"></div><p class="mu">Physical partition conversion, persistent SD enrollment and true power-cut recovery are not tested by this mode.</p></div>
+<div class="card wide"><h2>Move to an encrypted USB using your computer</h2>
+<p class="mu">Keep the original USB intact. The R8-tested spare must be mounted normally and the original mounted separately, read-only at <code>/mnt/easyscreen-original</code>. Use the SSH tunnel and stable power. The Pi temporarily makes the system SD writable to save one authenticated encrypted archive (requires at least 1 GiB of free space after the backup); save another on an independent Windows drive and select that saved file for full readback verification. No formatting occurs here.</p>
+<div class="btns"><button id="computerinspect">Inspect original and spare</button></div>
+<div id="computerstatus" class="mu" role="status"></div><div id="computerrows"></div>
+<div id="computercreate" hidden><label>Type the displayed original backup confirmation<input id="computertyped" autocomplete="off"></label>
+<label>Independent backup recovery passphrase<input id="computerpass" type="password" autocomplete="new-password"></label>
+<label>Repeat passphrase<input id="computerrepeat" type="password" autocomplete="new-password"></label>
+<button id="computerstart">Create and verify encrypted backup</button></div>
+<div id="computerreadback" hidden><p><a id="computerdownload" class="btnl">Download encrypted backup</a></p>
+<label>Choose the saved encrypted archive<input id="computerfile" type="file" accept=".age"></label>
+<label><input id="computersaved" type="checkbox"> I saved this file on independent computer storage and will keep it there through migration.</label>
+<button id="computerverify">Verify saved Windows backup</button></div>
+<div id="computersteps" hidden><p><strong>1. Keep both encrypted copies.</strong> The original USB is still intact. Stop the Pi service and safely unmount both USB mounts (skip an unmount only if it is already unmounted).</p>
+<pre>sudo systemctl stop easyscreen-pi
+sudo umount /mnt/easyscreen-original
+sudo umount /mnt/easyscreen-usb</pre>
+<p><strong>2. Disconnect the original only after unmount succeeds.</strong> Keep the tested spare connected and unmounted. Wait for two quiet minutes.</p>
+<p><strong>3. Inspect and provision from SSH.</strong> This erases only the tested spare. Confirm its exact identity and use a separate drive recovery passphrase. Full overwrite/readback can take hours; maintain power.</p>
+<pre>cd /opt/easyscreen-pi
+sudo venv/bin/python -m easyscreen_pi.computer_migration inspect
+sudo venv/bin/python -m easyscreen_pi.computer_migration provision</pre>
+<p><strong>4. After verified success:</strong> start the service, check history/maps and encrypted status, then reboot normally and confirm automatic unlock. Keep the original and your PC archive.</p><pre>sudo systemctl start easyscreen-pi</pre>
+<p class="mu">If interrupted, do not retry formatting. Retain original and both archives and request recovery review. The browser verifies bytes, not the physical location or future retention of your PC copy. Do not lose either recovery passphrase.</p></div></div>
 <div class="card wide"><h2>Move to encrypted replacement USB</h2><p class="mu">Keep the original drive unchanged. Use only the spare that passed the isolated hardware test. Two independent EXT4 backup USBs and separate backup and drive recovery passphrases are required. The replacement is erased; the original is not.</p><div class="btns"><button id="migrationinspect">Check migration readiness</button></div><div id="migrationstatus" class="mu" role="status">Read-only readiness check.</div><div id="migrationrows"></div>
-<details><summary>Offline migration steps (SSH)</summary><p class="mu">Do not start until the tested spare and two independently mounted backup drives have been verified. If a backup disk is not encrypted, private RAM staging requires no active swap. Stable external power is required; the full spare overwrite and readback may take hours. The browser disconnects when the service stops.</p><ol><li>Disconnect the tested spare. Connect the original EasyScreen USB, ensure it is mounted at /mnt/easyscreen-usb, and connect the two independent backup drives mounted at /mnt/easyscreen-backups and /mnt/easyscreen-backups-copy. Check the devices first; never use a guessed disk path.</li><li>In SSH, stop the Pi service and freeze the original read-only:<pre>cd /opt/easyscreen-pi
+<details><summary>Offline migration steps (SSH)</summary><p class="mu">Do not start until the tested spare and two independently mounted backup drives have been verified. If a backup disk is not encrypted, private RAM staging requires no active swap. Stable external power is required; the full spare overwrite and readback may take hours. The browser disconnects when the service stops.</p><div><div><strong>1. </strong>Disconnect the tested spare. Connect the original EasyScreen USB, ensure it is mounted at /mnt/easyscreen-usb, and connect the two independent backup drives mounted at /mnt/easyscreen-backups and /mnt/easyscreen-backups-copy. Check the devices first; never use a guessed disk path.</div><div><strong>2. </strong>In SSH, stop the Pi service and freeze the original read-only:<pre>cd /opt/easyscreen-pi
 sudo systemctl stop easyscreen-pi
 sudo mount -o remount,ro /mnt/easyscreen-usb
-sudo venv/bin/python -m easyscreen_pi.replacement prepare</pre>Confirm the identified original and enter your backup passphrase in the terminal. Wait for both copies to verify.</li><li>Unmount the original cleanly:<pre>sudo umount /mnt/easyscreen-usb</pre>Only after successful unmount disconnect and retain the original. Keep the service stopped. Connect the tested spare (unmounted) and leave both backup drives mounted. Wait for two quiet minutes.</li><li>Inspect, then provision only the tested spare:<pre>sudo venv/bin/python -m easyscreen_pi.replacement inspect
-sudo venv/bin/python -m easyscreen_pi.replacement provision</pre>Confirm the exact spare and enter independent recovery passphrases. Do not interrupt or automatically retry a failed migration.</li><li>After successful restoration and enrollment, start the service and verify encrypted USB status, history and maps. Reboot normally and check automatic unlock before relying on this drive.<pre>sudo systemctl start easyscreen-pi</pre></li></ol><p class="mu">If interrupted, retain the original and both backups. The supervised resume command is only available for verified filesystem/restore stages; it never reformats. Request review before invoking it. In-place formatting remains disabled. A stolen Pi together with its automatic key is not protected by USB-only encryption. Before any provisioning begins, an offline <code>replacement cancel-prepared</code> command permits cancellation while keeping both archives. Once an enrollment exists, recovery requires supervised review.</p></details></div>
+sudo venv/bin/python -m easyscreen_pi.replacement prepare</pre>Confirm the identified original and enter your backup passphrase in the terminal. Wait for both copies to verify.</div><div><strong>3. </strong>Unmount the original cleanly:<pre>sudo umount /mnt/easyscreen-usb</pre>Only after successful unmount disconnect and retain the original. Keep the service stopped. Connect the tested spare (unmounted) and leave both backup drives mounted. Wait for two quiet minutes.</div><div><strong>4. </strong>Inspect, then provision only the tested spare:<pre>sudo venv/bin/python -m easyscreen_pi.replacement inspect
+sudo venv/bin/python -m easyscreen_pi.replacement provision</pre>Confirm the exact spare and enter independent recovery passphrases. Do not interrupt or automatically retry a failed migration.</div><div><strong>5. </strong>After successful restoration and enrollment, start the service and verify encrypted USB status, history and maps. Reboot normally and check automatic unlock before relying on this drive.<pre>sudo systemctl start easyscreen-pi</pre></div></div><p class="mu">If interrupted, retain the original and both backups. The supervised resume command is only available for verified filesystem/restore stages; it never reformats. Request review before invoking it. In-place formatting remains disabled. A stolen Pi together with its automatic key is not protected by USB-only encryption. Before any provisioning begins, an offline <code>replacement cancel-prepared</code> command permits cancellation while keeping both archives. Once an enrollment exists, recovery requires supervised review.</p></details></div>
 </section>
 <section id="t-update" hidden><div class="card"><h2>Update from GitHub</h2><div class="mu">Uses the phone's hotspot (or home Wi-Fi). Nothing changes until you tap Install. Best while parked.</div>
 <div class="btns"><button class="pri" id="check">Check for updates</button></div><div id="upd"></div><pre id="job" hidden></pre></div>
@@ -607,7 +666,7 @@ document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(document.b
 document.querySelectorAll("nav button[data-t]").forEach(b=>b.onclick=()=>{const t=b.dataset.t;document.querySelectorAll("nav button[data-t]").forEach(x=>{x.classList.toggle("on",x===b);if(x===b)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});
  $("pagetitle").textContent=b.textContent;$("pagesub").textContent=descriptions[t];if(t!=="map"&&document.body.classList.contains("map-expanded"))setMapExpanded(false);closeNav();window.scrollTo(0,0);
  document.querySelectorAll("main>section").forEach(s=>s.hidden=s.id!=="t-"+t);if(t==="status")loadSt();if(t==="settings")loadSet();if(t==="wifi")loadNets();
- if(t==="setup")loadSetup(true);if(t==="backups"){loadBackups();loadHardwareTest()}if(t==="health")loadHealth();if(t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(t==="acc")loadAcc();if(t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
+ if(t==="setup")loadSetup(true);if(t==="backups"){loadBackups();loadHardwareTest();loadComputer()}if(t==="health")loadHealth();if(t==="map")openMap().catch(e=>$("mapnote").textContent=e.message);if(t==="learn"){loadAutomatic();loadLearn().catch(e=>$("lsp").textContent=e.message)};if(t==="acc")loadAcc();if(t==="update"){loadMapSt();api("/api/job").then(showJob).catch(()=>{})}});
 const row=(k,v,c)=>`<div class="row"><span>${esc(k)}</span><span class="${c||""}">${esc(v)}</span></div>`;
 const nav=t=>document.querySelector('nav button[data-t="'+t+'"]').click();
 const HL={ok:["working","ok"],down:["not working","bad"],wait:["waiting",""],off:["not used",""]};
@@ -765,6 +824,40 @@ $("hardwareteststart").onclick=async()=>{if(hardwareTestSubmitting)return;const 
  catch(e){$("hardwareteststatus").textContent="Start not confirmed. Checking current test state; do not resubmit."}
  finally{hardwareTestSubmitting=false;if(hardwareTestState)hardwareTestState={...hardwareTestState,ready:false,recovery_confirmation:null};hardwareTestButtons();await loadHardwareTest()}};
 
+let computerTimer=null;
+async function loadComputer(){
+ clearTimeout(computerTimer);
+ if(!backupLocal()){$("computerstatus").textContent="Use http://127.0.0.1:8080 through SSH.";return}
+ try{
+  const q=await api("/api/computer-migration");
+  $("computerstatus").textContent=q.message||q.reason||"Computer migration: "+q.phase;
+  $("computerrows").innerHTML=(q.source?row("Original (read-only)",q.source+" · "+storageSize(q.source_capacity),"ok")+row("R8-tested spare",q.spare,"ok")+row("Confirmation",q.confirmation,"warn"):"")+
+   (q.name?row("Authenticated backup",q.name+" · "+storageSize(q.size_bytes),"ok")+row("Saved PC readback",q.pc_verified?"Verified":"Required",q.pc_verified?"ok":"warn"):"");
+  $("computercreate").hidden=q.running||!q.confirmation;
+  $("computerreadback").hidden=q.running||!q.name||q.phase!=="prepared";
+  $("computersteps").hidden=q.running||!q.pc_verified||q.phase!=="prepared";
+  if(q.name)$("computerdownload").href="/api/computer-migration/download?name="+encodeURIComponent(q.name);
+  if(q.running)computerTimer=setTimeout(loadComputer,3000);
+ }catch(e){$("computerstatus").textContent=e.message}
+}
+$("computerinspect").onclick=loadComputer;
+$("computerstart").onclick=async()=>{
+ const button=$("computerstart");button.disabled=true;
+ try{await api("/api/computer-migration/create",{source_confirmation:$("computertyped").value,
+  passphrase:$("computerpass").value,confirmation:$("computerrepeat").value});await loadComputer()}
+ catch(e){$("computerstatus").textContent=e.message}
+ finally{$("computerpass").value="";$("computerrepeat").value="";button.disabled=false}
+};
+$("computerverify").onclick=async()=>{
+ const file=$("computerfile").files[0],button=$("computerverify");
+ if(!file||!$("computersaved").checked){$("computerstatus").textContent="Select the saved file and confirm independent storage.";return}
+ button.disabled=true;$("computerstatus").textContent="Reading every byte of the saved computer file...";
+ try{const r=await fetch("/api/computer-migration/verify-upload",{method:"POST",headers:{
+  "Content-Type":"application/octet-stream","X-ES":"1","X-ES-Saved-Backup":"1"},body:file});
+  const q=await r.json();if(!r.ok||!q.verified)throw Error(q.error||"Readback failed");await loadComputer()}
+ catch(e){$("computerstatus").textContent=e.message}
+ finally{button.disabled=false}
+};
 $("migrationinspect").onclick=async()=>{
  const button=$("migrationinspect"),status=$("migrationstatus"),rows=$("migrationrows");
  button.disabled=true;rows.innerHTML="";status.textContent="Checking storage identity and conversion prerequisites…";

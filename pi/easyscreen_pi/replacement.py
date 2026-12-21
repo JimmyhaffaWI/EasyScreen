@@ -146,10 +146,15 @@ def prepare(passphrase, confirmation, *, source_confirmation):
     """Requires stopped service and original mounted globally read-only."""
     from .migration_worker import _offline_lock
     _assert_offline()
+    from .computer_migration import plaintext_allowed
+    if not plaintext_allowed():
+        raise MigrationError("A computer migration already exists")
     secret = confirm_passphrase(passphrase, confirmation)
     store = ReplacementStore()
     with _offline_lock():
         previous = store.load()
+        if not plaintext_allowed():
+            raise MigrationError("A computer migration already exists")
         if (previous is not None and previous["phase"] != "cancelled") or EnrollmentStore().load() is not None:
             raise MigrationError("Replacement preparation or enrollment already exists")
         tested = _passed_test()
@@ -341,7 +346,8 @@ def plaintext_storage_allowed(persist=None):
     # A crash between final backup and key enrollment must not silently
     # restart logging to a plaintext spare or stale original.
     record = ReplacementStore(persist).load()
-    return record is None or record["phase"] == "cancelled"
+    from .computer_migration import plaintext_allowed
+    return (record is None or record["phase"] == "cancelled") and plaintext_allowed(persist)
 
 
 def cancel_prepared(confirmation):

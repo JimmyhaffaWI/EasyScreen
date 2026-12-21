@@ -259,19 +259,28 @@ class EnrollmentStore:
     def write_checkpoint(self, enrollment, proof, phase):
         """Store nonsensitive migration evidence before irreversible stages."""
         from .migration_proof import MigrationProof
+        from .computer_migration import ComputerProof, ComputerStore
         require_service_stopped()
-        if (not isinstance(proof, MigrationProof) or phase not in _PHASES or
+        computer = isinstance(proof, ComputerProof)
+        if (not isinstance(proof, (MigrationProof, ComputerProof)) or phase not in _PHASES or
                 proof.target.partuuid != enrollment.partuuid or
                 proof.target.serial != enrollment.serial or proof.target.wwn != enrollment.wwn or
-                proof.primary.ciphertext_sha256 != proof.secondary.ciphertext_sha256 or
-                proof.primary.manifest_sha256 != proof.secondary.manifest_sha256):
+                (not computer and (proof.primary.ciphertext_sha256 != proof.secondary.ciphertext_sha256 or
+                 proof.primary.manifest_sha256 != proof.secondary.manifest_sha256))):
             raise SecureStorageError("Invalid migration checkpoint")
-        record = {"version": 1, "phase": phase, "luks_uuid": enrollment.luks_uuid,
+        record = {"version": 2 if computer else 1, "phase": phase, "luks_uuid": enrollment.luks_uuid,
                   "filesystem_uuid": enrollment.filesystem_uuid, "partuuid": enrollment.partuuid,
                   "primary_name": proof.primary.name, "primary_uuid": proof.primary.filesystem_uuid,
-                  "secondary_name": proof.secondary.name, "secondary_uuid": proof.secondary.filesystem_uuid,
                   "ciphertext_sha256": proof.primary.ciphertext_sha256,
                   "manifest_sha256": proof.primary.manifest_sha256}
+        if computer:
+            evidence = ComputerStore(self.persist).load()
+            if (not evidence or evidence["phase"] != "provisioning" or
+                    evidence["pc_verified_sha256"] != proof.primary.ciphertext_sha256):
+                raise SecureStorageError("Missing verified computer readback")
+            record["pc_verified_sha256"] = evidence["pc_verified_sha256"]
+        else:
+            record.update(secondary_name=proof.secondary.name, secondary_uuid=proof.secondary.filesystem_uuid)
         with _LOCK:
             if self.load() != enrollment or enrollment.state != "pending":
                 raise SecureStorageError("Pending enrollment changed")
@@ -298,10 +307,14 @@ class EnrollmentStore:
                             record = json.loads(stream.read(MAX_RECORD + 1), object_pairs_hook=_unique)
                     finally:
                         os.close(fd)
-                if (not isinstance(record, dict) or set(record) != {"version", "phase", "luks_uuid",
-                        "filesystem_uuid", "partuuid", "primary_name", "primary_uuid", "secondary_name",
-                        "secondary_uuid", "ciphertext_sha256", "manifest_sha256"} or
-                        type(record["version"]) is not int or record["version"] != 1 or
+                common = {"version", "phase", "luks_uuid", "filesystem_uuid", "partuuid",
+                          "primary_name", "primary_uuid", "ciphertext_sha256", "manifest_sha256"}
+                if not isinstance(record, dict) or type(record.get("version")) is not int:
+                    raise SecureStorageError("Migration checkpoint identity invalid")
+                version = record["version"]
+                extras = {"secondary_name", "secondary_uuid"} if version == 1 else {"pc_verified_sha256"}
+                names = ("primary_name", "secondary_name") if version == 1 else ("primary_name",)
+                if (version not in (1, 2) or set(record) != common | extras or
                         record["phase"] not in _PHASES or
                         (record["luks_uuid"], record["filesystem_uuid"], record["partuuid"]) !=
                         (enrollment.luks_uuid, enrollment.filesystem_uuid, enrollment.partuuid) or
@@ -309,7 +322,8 @@ class EnrollmentStore:
                             for k in ("ciphertext_sha256", "manifest_sha256")) or
                         any(not isinstance(record[k], str) or not re.fullmatch(
                             r"easyscreen-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.tar\.age", record[k])
-                            for k in ("primary_name", "secondary_name"))):
+                            for k in names) or
+                        (version == 2 and record["pc_verified_sha256"] != record["ciphertext_sha256"])):
                     raise SecureStorageError("Migration checkpoint identity invalid")
                 return record
             except (OSError, ValueError, TypeError):
@@ -357,3 +371,4 @@ class EnrollmentStore:
             if self.load() != active:
                 raise SecureStorageError("Durable activation could not be verified")
             return active
+
