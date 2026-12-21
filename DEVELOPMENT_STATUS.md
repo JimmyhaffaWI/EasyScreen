@@ -97,3 +97,6 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 
 ### Display release preparation — 1.5.13
 - PR #29 head 727c1ef passed GitHub CI run 50827580686; merged into main as d258a0bd at owner request. Version-only display release bump from 1.5.12 to 1.5.13. OTA publication is handled by the existing GitHub release workflow; its final release and manifest have not yet been verified. Physical Uniden MPH/km/h verification remains a field follow-up; no Pi/EXE changes.
+
+## CI-1–CI-3 candidate (2026-12-21)
+- Shallow selector checkout with exact base fetch and full-matrix fallback. Exact report serializer/test allowlist; unknown/mixed storage changes keep real-tool regression and lifecycle. Duplicate automatic main secure storage workflow removed; branch/manual hardware kit retained. Existing tests and release publish gates unchanged; known documentation-only pushes skip release checks, manual main recovery retained. Local: 33 selector regressions passed; real shallow checkout fetch/diff passed; changed YAML parsed and release gates checked. Hosted validation pending; no deployment. Next: validate both candidate PRs, measure completed job durations, then review before merging. Retention and Pages triggering deferred pending safe publication/deployment design.
