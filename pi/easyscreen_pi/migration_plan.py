@@ -192,7 +192,7 @@ def migration_readiness():
     report = {"format_authorized": False, "execution_enabled": False,
               "target": None, "dependencies": None, "blockers": [
                   "Offline final backup preparation and independent recovery copies required.",
-                  "Physical conversion stays disabled pending a complete Pi hardware test, verified cleanup, stable USB/power, persistent SD enrollment validation and real power-cut recovery."
+                  "In-place physical conversion remains disabled. The replacement workflow requires separate offline provisioning and physical reboot validation."
               ]}
     try:
         target = active_target()

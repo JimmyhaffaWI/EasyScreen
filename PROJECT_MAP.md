@@ -140,6 +140,8 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/easyscreen_pi/hardware_test_fixture.py` — synthetic encrypted loop lifecycle.
 - `pi/easyscreen_pi/hardware_test_health.py` — read-only USB/power preflight and cleanup/recovery checks.
 - `pi/easyscreen_pi/hardware_test_report.py` — atomic system-filesystem test evidence.
+- `pi/easyscreen_pi/replacement.py` — R9 offline replacement workflow, durable original-backup evidence, tested-spare binding, capacity check and supervised recovery.
+- `pi/easyscreen_pi/migration_worker.py` — offline pinned-device primitives, service maintenance interlock and verified restore/reopen; original in-place conversion remains disabled.
 - `pi/easyscreen_pi/health.py`
 - `pi/easyscreen_pi/health_report.py`
 - `pi/easyscreen_pi/hub.py`
@@ -163,6 +165,7 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/tests/test_hardware_test_report.py`
 - `pi/tests/test_hardware_test_reliability.py`
 - `pi/tests/test_hardware_test_r8.py` — lifetime pin, sanitized cryptsetup evidence, report-bound recovery, dependency handling.
+- `pi/tests/test_replacement.py` — R9 original exclusion, tested-spare proof, two-copy authentication/capacity, maintenance lock, cancellation and reopen tests.
 
 ## Installer, build and release
 
