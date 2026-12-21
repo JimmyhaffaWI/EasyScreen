@@ -274,3 +274,6 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `docs/T4S3_PORT.md`
 - `docs/TECHNICAL.md`
 - `docs/THEMES.md`
+
+- `pi/easyscreen_pi/computer_migration.py` — R10A authenticated SD archive + independent computer-file readback, offline replacement and supervised resume. No format HTTP route.
+- `pi/tests/test_computer_migration.py` — R10A durable evidence, full-file readback, reserved original mount, physical exclusion, pre-write reauthentication and offline-only checks.

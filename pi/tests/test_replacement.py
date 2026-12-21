@@ -163,7 +163,8 @@ class EvidenceTests(unittest.TestCase):
             data = dict(record(), phase=phase)
             if phase in ("provisioning", "complete"):
                 data.update(replacement_partuuid=SPARE.partuuid, replacement_ids=r._source_ids(SPARE))
-            with patch.object(store, "_load_raw", return_value=data), patch.object(r, "ReplacementStore", return_value=store):
+            with patch.object(store, "_load_raw", return_value=data), patch.object(r, "ReplacementStore", return_value=store), \
+                 patch("easyscreen_pi.computer_migration.plaintext_allowed", return_value=True):
                 self.assertEqual(r.plaintext_storage_allowed(), expected)
         with patch.object(store, "_load_raw", return_value=dict(record(), copies=[])):
             with self.assertRaises(MigrationError):

@@ -161,7 +161,7 @@ def _mount_namespaces():
     return namespaces
 
 
-def assert_mount_state(target, state, *, namespaces=None):
+def assert_mount_state(target, state, *, namespaces=None, mount_dir=MOUNT):
     """Require one of active, frozen (globally read-only), or unmounted."""
     if state not in ("active", "frozen", "unmounted"):
         raise MigrationError("Unknown migration mount state")
@@ -178,7 +178,7 @@ def assert_mount_state(target, state, *, namespaces=None):
                     raise MigrationError("Target is mounted or bind-mounted")
                 continue
             for mount in relevant:
-                if (mount["device"] != target.partition_device or mount["target"] != MOUNT or
+                if (mount["device"] != target.partition_device or mount["target"] != mount_dir or
                         mount["root"] != "/"):
                     raise MigrationError("Target has an unexpected mount or bind mount")
                 if state == "frozen" and ("ro" not in mount["options"] or "ro" not in mount["super"]):
@@ -187,13 +187,13 @@ def assert_mount_state(target, state, *, namespaces=None):
                 raise MigrationError("Target has stacked or ambiguous mounts")
             if relevant:
                 observed = True
-                if any(m["target"].startswith(MOUNT + "/") for m in entries):
+                if any(m["target"].startswith(mount_dir + "/") for m in entries):
                     raise MigrationError("Nested mounts are not supported during migration")
         if state != "unmounted" and not observed:
             raise MigrationError("Expected data volume is not mounted")
         if state != "unmounted":
             own = _read_mountinfo("/proc/self/mountinfo") if namespaces is None else namespaces[0]
-            mounted = [m for m in own if m["target"] == MOUNT]
+            mounted = [m for m in own if m["target"] == mount_dir]
             if len(mounted) != 1 or mounted[0]["device"] != target.partition_device:
                 raise MigrationError("Active mount identity is ambiguous")
     except MigrationError:
@@ -202,11 +202,11 @@ def assert_mount_state(target, state, *, namespaces=None):
         raise MigrationError("Mount state could not be verified safely") from None
 
 
-def revalidate_target(target, state):
+def revalidate_target(target, state, *, mount_dir=MOUNT):
     fresh = identify_target(target.partition_device)
     if fresh != target:
         raise MigrationError("Migration target changed since inspection")
-    assert_mount_state(fresh, state)
+    assert_mount_state(fresh, state, mount_dir=mount_dir)
     return fresh
 
 
@@ -261,3 +261,4 @@ def exclusive_readonly_target(target):
     finally:
         if fd is not None:
             os.close(fd)
+
