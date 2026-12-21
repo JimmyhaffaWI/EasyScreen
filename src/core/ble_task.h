@@ -1708,7 +1708,9 @@ static void bleTask(void*) {
       while (millis() - t0 < 2000 && !gPickGo && gLinkEnabled) { vTaskDelay(pdMS_TO_TICKS(50)); gBleBeat = millis(); }
       continue;
     }
-    setLink(true);
+    // This is the native Uniden/DS1 protocol path. Only Uniden uses the
+    // detector-selected speed unit; DS1 shares the GATT layout, not the policy.
+    setLink(true, !ds1);
     dg::C.detConnects++; dg::linkUpMs = millis();
     dlog("[ble] detector link UP (#%u)", (unsigned)dg::C.detConnects);
     if (gDetName.find('@') != std::string::npos) detNameRemember(gSavedAddr.c_str(), gDetName.c_str(), true);

@@ -662,8 +662,7 @@ static void relayLogBytes(const char* tag, int idx, const uint8_t* d, size_t n) 
 static void publishSettings(const std::string& v, bool save = true) {
   r8::DetSettings d = r8::parseSettings1(v);
   if (!d.valid) return;
-  d.speedUsesDetectorUnit = !ds1Now() && r8::nameIsR8(gDetName);
-  { Guard gd; g.det = d; g.detSeq++; }
+  { Guard gd; r8::applySettingsForSession(g.det, d); g.detSeq++; }
   if (save && v.size() <= 256) {
     Preferences p;
     if (p.begin("r8cyd", false)) {
@@ -807,8 +806,6 @@ static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
     if (mdl.empty() && ds1Now()) mdl = "DS1";
     if (mdl.size() < sizeof gModelTxt) strlcpy(gModelTxt, mdl.c_str(), sizeof gModelTxt);
   }
-  // An address-only connection may have learned its model after the first Settings1 read.
-  { Guard gd; g.det.speedUsesDetectorUnit = !ds1Now() && r8::nameIsR8(gDetName); }
   relayRefreshStatic(false);
   dlog("[relay] cmd=%d resp=%d set1=%d", rc[RC_CMD].rem != nullptr, rc[RC_RESP].rem != nullptr, rc[RC_SET1].rem != nullptr);
   identSave(cl->getPeerAddress().toString(), cl->getPeerAddress().getType());

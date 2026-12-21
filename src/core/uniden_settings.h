@@ -57,7 +57,7 @@ struct DetSettings {
   uint8_t leftDisplay = LD_SPEED;
   bool kmh = false;
   bool speedUnitKnown = false;      // false until the live link reports a supported unit
-  bool speedUsesDetectorUnit = false; // R8-specific wire convention, set from current link identity
+  bool speedUsesDetectorUnit = false; // native Uniden protocol, set for the live BLE session
   bool gps = true;                  // GPS on: needed for lock-outs (mute memory)
   bool lockKa = false;              // Mute Memory Option = X & K & Ka: Ka and MRCD can be locked out too
   bool laserGunId = false;          // show the laser gun's name
@@ -99,9 +99,19 @@ inline DetSettings parseSettings1(const std::string& s) {
   return d;
 }
 
-// R8 sends speed in its detector-selected units (field evidence); other models
-// retain the historical mph wire convention until independently verified.
-// Never label an R8 reading using a cached or unsupported unit.
+// The native Uniden session uses detector-selected speed units. Field evidence
+// is from R8; the same convention is a candidate for R4/R4W/R8W/R9/R9W.
+// DS1 (similar GATT layout), Escort and V1 retain their previous behavior.
+inline void beginSpeedSession(DetSettings& d, bool unidenNative) {
+  d.speedUsesDetectorUnit = unidenNative;
+  d.speedUnitKnown = false; // cached setting is not proof for a new session
+}
+inline void applySettingsForSession(DetSettings& current, DetSettings incoming) {
+  if (!incoming.valid) return;
+  incoming.speedUsesDetectorUnit = current.speedUsesDetectorUnit;
+  current = incoming;
+}
+// Never label a native Uniden reading using a cached or unsupported unit.
 inline bool speedAvailable(bool hasSpeed, const DetSettings& d) {
   return hasSpeed && (!d.speedUsesDetectorUnit || d.speedUnitKnown);
 }
