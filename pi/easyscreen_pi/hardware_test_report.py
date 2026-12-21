@@ -13,6 +13,8 @@ MAX_BYTES = 32768
 
 
 class TestReportStore:
+    filename = FILENAME
+
     def __init__(self, persist=None):
         self.persist = persist or Persist()
 
@@ -38,10 +40,10 @@ class TestReportStore:
         finally:
             os.close(root_fd)
 
-    def load(self):
+    def _load_raw(self):
         with _LOCK, self._directory(EnrollmentStore(self.persist)._durable_root()) as directory:
             try:
-                fd = os.open(FILENAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                fd = os.open(self.filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                              dir_fd=directory)
             except FileNotFoundError:
                 return None
@@ -52,6 +54,12 @@ class TestReportStore:
                         or not 0 < info.st_size <= MAX_BYTES):
                     raise OSError("Unsafe test report")
                 record = json.loads(stream.read(MAX_BYTES + 1))
+        return record
+
+    def load(self):
+        record = self._load_raw()
+        if record is None:
+            return None
         if (not isinstance(record, dict) or record.get("version") != 1
                 or type(record.get("running")) is not bool
                 or record.get("status") not in {"running", "passed", "failed", "interrupted", "rejected"}
@@ -80,7 +88,7 @@ class TestReportStore:
                             output.write(data)
                             output.flush()
                             os.fsync(output.fileno())
-                        os.replace(temporary, FILENAME, src_dir_fd=directory, dst_dir_fd=directory)
+                        os.replace(temporary, self.filename, src_dir_fd=directory, dst_dir_fd=directory)
                         os.fsync(directory)
                     finally:
                         try:
