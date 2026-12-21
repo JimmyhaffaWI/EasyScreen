@@ -76,6 +76,8 @@ jobs:
         run: test/spotter/run.sh
       - name: CI selection regression
         run: python3 -m unittest discover -s tools -p test_select_ci.py
+      - name: Release dependency regression
+        run: python3 -m unittest discover -s tools -p test_release_workflow.py
       - name: Firmware fingerprint regression
         run: python3 tools/firmware_fingerprint.py
 
