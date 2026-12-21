@@ -1,4 +1,4 @@
-# Publishes a release by itself: on every push to main it reads FW_VERSION (src/core/fw_version.h, the one version number) and,
+# Publishes after successful main-push CI, or on an explicit tag/manual release.
 # if v<FW_VERSION> isn't released yet, builds every board, publishes a GitHub Release (creating the tag) and refreshes the
 # files the displays and the installer page read from main. A push that doesn't change the version publishes nothing.
 # Releasing = raising FW_VERSION: small update 1.3.0 -> 1.3.1, big update 1.3.x -> 1.4.0 (python tools/bump_version.py
@@ -15,11 +15,16 @@ name: Release
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: release
@@ -28,15 +33,29 @@ concurrency:
 jobs:
   version:
     name: Version
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.path == '.github/workflows/ci.yml')
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       go: ${{ steps.v.outputs.go }}
+      source: ${{ steps.v.outputs.source }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - id: v
         name: Is there a version to release?
         run: |
+          source=$(git rev-parse HEAD)
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            main=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+            if [[ "$main" != "$source" ]]; then
+              echo "Superseded main CI; latest main validation will handle release"
+              echo "go=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           v=$(sed -n 's/^#define FW_VERSION "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' src/core/fw_version.h)
           if [ -z "$v" ]; then echo "::error::FW_VERSION \"X.Y.Z\" not found in src/core/fw_version.h"; exit 1; fi
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -45,8 +64,10 @@ jobs:
             echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"; echo "go=true" >> "$GITHUB_OUTPUT"
           elif git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
             echo "v$v is already released: nothing to publish (raise FW_VERSION to release)"; echo "go=false" >> "$GITHUB_OUTPUT"
-          else
+          elif [[ "$?" == 2 ]]; then
             echo "releasing v$v"; echo "tag=v$v" >> "$GITHUB_OUTPUT"; echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not establish whether release tag exists"; exit 1
           fi
 
   host-tests:
@@ -56,6 +77,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: ${{ needs.version.outputs.source }}
+      - name: Cache system Python downloads (Pi host tests)
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/pip
+          key: pi-pip-v1-ubuntu24-py312-${{ runner.arch }}-${{ hashFiles('tools/ci-pi-requirements.txt') }}
       - run: |
           g++ -std=c++11 -Wall -Wextra -Werror -I src/core test/host_test.cpp -o /tmp/r8test
           /tmp/r8test
@@ -68,7 +96,7 @@ jobs:
           bash -n pi/install.sh pi/guard.sh
           test/spotter/run.sh
           sudo apt-get install -y -qq python3-serial
-          python3 -m pip install --quiet --user --break-system-packages "pmtiles==3.8.2" "dbus-fast"
+          python3 -m pip install --quiet --user --break-system-packages -r tools/ci-pi-requirements.txt
           test/pi/run.sh
 
       - name: CrowPanel native regression tests
@@ -82,7 +110,9 @@ jobs:
 
   build:
     name: Build ${{ matrix.env }}
-    needs: host-tests
+    # Build and host tests can run concurrently after the version gate.
+    needs: version
+    if: ${{ needs.version.outputs.go == 'true' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: true
@@ -90,21 +120,34 @@ jobs:
         env: [t4s3, t4s3_demo, t4s3_classic, t4s3_classic_demo, t4s3_scope, t4s3_scope_demo, t4s3_redline, t4s3_redline_demo, t4s3_valentine, t4s3_valentine_demo, t4s3_horizon, t4s3_horizon_demo, t4s3_nexus, t4s3_nexus_demo, t4s3_strata, t4s3_strata_demo, cyd, cyd_demo, cyd_classic, cyd_classic_demo, cyd_vortex, cyd_vortex_demo, cyd_valentine, cyd_valentine_demo, cyd_redline, cyd_redline_demo, cyd_scope, cyd_scope_demo, cyd_horizon, cyd_horizon_demo, cyd_nexus, cyd_nexus_demo, cyd_strata, cyd_strata_demo, crowpanel_strata, crowpanel_strata_demo, crowpanel_classic, crowpanel_classic_demo, crowpanel_uniden, crowpanel_uniden_demo, crowpanel_horizon, crowpanel_horizon_demo, spotter_esp32]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
-          python-version: "3.12"
-      - name: Cache PlatformIO (platforms, toolchains, libraries)
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+          ref: ${{ needs.version.outputs.source }}
+      - name: Try verified same-commit CI images
+        id: reuse
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ github.event.workflow_run.id }}
+          CI_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SOURCE: ${{ needs.version.outputs.source }}
+          TARGET: ${{ matrix.env }}
+        run: |
+          temp=$(mktemp -d)
+          dest=".pio/build/$TARGET"
+          if gh run download "$CI_RUN" --repo "$GITHUB_REPOSITORY" --name "ci-reuse-$CI_ATTEMPT-$TARGET" --dir "$temp" &&
+             python3 tools/ci_release_artifact.py restore --target "$TARGET" --source "$SOURCE" --run-id "$CI_RUN" --attempt "$CI_ATTEMPT" --repository "$GITHUB_REPOSITORY" --images "$temp" --destination "$dest"; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf -- "$dest"
+            echo "::notice::Reusable firmware unavailable; build from source"
+          fi
+          rm -rf -- "$temp"
+      - uses: ./.github/actions/setup-platformio
+        if: steps.reuse.outputs.ready != 'true'
         with:
-          path: |
-            ~/.platformio
-            .pio/libdeps
-          key: pio-${{ runner.os }}-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
-          restore-keys: |
-            pio-${{ runner.os }}-${{ matrix.env }}-
-            pio-${{ runner.os }}-
-      - run: python -m pip install "platformio==6.2.0"
-      - run: pio run -e ${{ matrix.env }}
+          environment: ${{ matrix.env }}
+      - if: steps.reuse.outputs.ready != 'true'
+        run: pio run -e ${{ matrix.env }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: images-${{ matrix.env }}
@@ -115,12 +158,16 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [version, build]
+    # Never publish after a failed, cancelled or skipped prerequisite.
+    needs: [version, host-tests, build]
+    if: ${{ success() && needs.version.outputs.go == 'true' && needs.host-tests.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write          # create the release and upload its assets
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: ${{ needs.version.outputs.source }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           pattern: images-*
@@ -147,10 +194,17 @@ jobs:
           done
           cp images/spotter_esp32-full-0x0.bin out/
           ls -l out
+      - name: Refuse superseded automatic release
+        if: github.event_name == 'workflow_run'
+        env:
+          SOURCE: ${{ needs.version.outputs.source }}
+        run: |
+          main=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          test "$main" = "$SOURCE" || { echo "::error::Main advanced; newer CI will handle release"; exit 1; }
       - uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631  # v2.2.2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ needs.version.outputs.source }}
           name: EasyScreen ${{ needs.version.outputs.tag }}
           files: out/*
           generate_release_notes: true

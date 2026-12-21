@@ -662,7 +662,7 @@ static void relayLogBytes(const char* tag, int idx, const uint8_t* d, size_t n) 
 static void publishSettings(const std::string& v, bool save = true) {
   r8::DetSettings d = r8::parseSettings1(v);
   if (!d.valid) return;
-  { Guard gd; g.det = d; g.detSeq++; }
+  { Guard gd; r8::applySettingsForSession(g.det, d); g.detSeq++; }
   if (save && v.size() <= 256) {
     Preferences p;
     if (p.begin("r8cyd", false)) {
@@ -816,7 +816,7 @@ static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
   relayAdvStart();
 }
 
-// Once a second, to a linked Pi box: "V|<speed>|<heading>" from the detector (speed -1 / heading - when unknown). The Pi
+// Once a second, to a linked Pi box: "V|<mph>|<heading>" from the detector (speed -1 / heading - when unknown). The Pi
 // uses it for distance driven ("rides along") when it has no GPS of its own. Notify only goes to a subscribed link.
 static void spotSpeedNotify() {
   static uint32_t t = 0;
@@ -833,9 +833,10 @@ static void spotSpeedNotify() {
   char line[208];
   {
     Guard gd;
-    const bool sp = g.connected && g.tel.hasSpeed && g.tel.speed >= 0 && g.tel.speed < 300;
+    const bool fresh = g.connected && (!g.det.speedUsesDetectorUnit || (g.telMs && millis() - g.telMs < 5000));
+    const int mph = r8::relaySpeedMph(g.tel.speed, fresh && g.tel.hasSpeed, g.det);
     const bool hd = g.connected && g.tel.hasHeading && g.tel.heading.size() <= 2;
-    int n = snprintf(line, sizeof line, "V|%d|%s\n", sp ? g.tel.speed : -1, hd ? g.tel.heading.c_str() : "-");
+    int n = snprintf(line, sizeof line, "V|%d|%s\n", mph, hd ? g.tel.heading.c_str() : "-");
     const auto& al = g.alerts.alerts;
     const int na = g.connected ? (int)(al.size() < 4 ? al.size() : 4) : 0;
     n += snprintf(line + n, sizeof line - n, "A|%d|", na);
