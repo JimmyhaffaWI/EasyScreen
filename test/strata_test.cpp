@@ -25,12 +25,12 @@ static void run() {
   View v; Snapshot s; PiView pv;
   assert(r8::parseTelemetry("12.1&0&W,62,193,C&0&12&D&D", s.tel));
   std::string settings(70, '\xff'); settings[r8::S_SPEED_UNIT] = 1;
-  s.det = r8::parseSettings1(settings); s.det.speedUsesDetectorUnit = r8::nameIsR8("R8@12");
+  r8::beginSpeedSession(s.det, true); r8::applySettingsForSession(s.det, r8::parseSettings1(settings));
   auto d = strataData(v, s, pv); assert(d.speedValid && d.kmh && d.speed == 62);
   assert(strata::segments(d.speed, d.speedValid, d.kmh) == 5);
-  settings[r8::S_SPEED_UNIT] = 0; s.det = r8::parseSettings1(settings); s.det.speedUsesDetectorUnit = true;
+  settings[r8::S_SPEED_UNIT] = 0; r8::applySettingsForSession(s.det, r8::parseSettings1(settings));
   d = strataData(v, s, pv); assert(d.speedValid && !d.kmh && d.speed == 62);
-  settings[r8::S_SPEED_UNIT] = 1; s.det = r8::parseSettings1(settings);
+  settings[r8::S_SPEED_UNIT] = 1; r8::beginSpeedSession(s.det, false); r8::applySettingsForSession(s.det, r8::parseSettings1(settings));
   d = strataData(v, s, pv); assert(d.speedValid && d.kmh && d.speed == 100); // other models
   s.det.speedUsesDetectorUnit = true; s.det.speedUnitKnown = false;
   d = strataData(v, s, pv); assert(!d.speedValid);

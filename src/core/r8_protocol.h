@@ -107,13 +107,6 @@ inline int convertSpeed(int raw, bool sourceKmh, bool targetKmh) {
 }
 inline int displaySpeed(int raw, bool kmh) { return convertSpeed(raw, false, kmh); }
 
-// The reported R8 (not R8W) metric reading follows the detector's selected unit.
-// Match its exact model or advertised R8@xx name, not the other R8-family models.
-inline bool nameIsR8(const std::string& n) {
-  return n.size() >= 2 && toupper((unsigned char)n[0]) == 'R' && n[1] == '8' &&
-         (n.size() == 2 || n[2] == '@');
-}
-
 // ---------------------------------------------------------------- telemetry
 struct Telemetry {
   bool hasVoltage = false;  float voltage = 0;
