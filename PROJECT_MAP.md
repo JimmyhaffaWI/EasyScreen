@@ -297,3 +297,10 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/easyscreen_pi/review_package.py` — portable inspection-only contract.
 - `pi/tests/test_review_package.py` — shared v1 compatibility and strict parsing vectors.
 - `docs/REVIEW_PACKAGE_CONTRACT.md` — format and extension policy.
+
+## Installer S1–S3 and normal health reliability
+- `docs/PI_INSTALLER_SIMPLIFICATION.md` — source-backed existing flow map, proposed guided wizard, terminology and hardware-validation gate.
+- `pi/tests/test_health_report.py` — privacy-safe snapshot robustness and ordinary power-status classification.
+
+- `pi/tests/installer_simulator/index.html` — S4–S6 standalone offline fictional wizard.
+- `pi/tests/installer_simulator/simulator.test.cjs` — model and simulated DOM regression suite.
