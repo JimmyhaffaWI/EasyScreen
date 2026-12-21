@@ -100,3 +100,9 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 
 ## CI-1–CI-3 candidate (2026-12-21)
 - Shallow selector checkout with exact base fetch and full-matrix fallback. Exact report serializer/test allowlist; unknown/mixed storage changes keep real-tool regression and lifecycle. Duplicate automatic main secure storage workflow removed; branch/manual hardware kit retained. Existing tests and release publish gates unchanged; known documentation-only pushes skip release checks, manual main recovery retained. Local: 33 selector regressions passed; real shallow checkout fetch/diff passed; changed YAML parsed and release gates checked. Hosted validation pending; no deployment. Next: validate both candidate PRs, measure completed job durations, then review before merging. Retention and Pages triggering deferred pending safe publication/deployment design.
+
+## CI-4 cache optimization candidate (2026-12-21)
+- CI-1–CI-3 passed full hosted validation and merged at 6e04a8f6 (selector checkout 46s to 10s; 46 firmware environments passed; Pi real-tool fixture passed).
+- CI-4: exact ESP32 versus ESP32-S3 shared toolchain caches, independent env library cache, exclude downloads/compiled objects, use pinned PlatformIO pip cache and Pi host pip download cache. Same firmware matrix, dependency specifications and release gates. First run with new keys is cold; compare completed timing/cache logs and warm sample separately before claiming speedup. ccache deferred pending a verified compile-flag/invalidation benchmark. No release or physical provisioning changes.
+
+- Local structural comparison passed for all changed workflow/action YAML: unchanged triggers, permissions, jobs, job conditions/dependencies/matrices and existing compile/package/test commands (apart from dependency installation moved into shared setup). Cache paths and exact keys checked. Hosted cold/warm validation pending.
