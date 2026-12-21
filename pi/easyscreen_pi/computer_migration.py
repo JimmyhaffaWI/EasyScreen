@@ -20,7 +20,7 @@ from pathlib import Path
 from .backup_encrypt import create_encrypted_backup
 from .backup_format import confirm_passphrase, validate_passphrase
 from .backup_jobs import _file_identity, _open_archive, _scratch, _space
-from .backup_prepare import backup_inventory, snapshot_database
+from .backup_prepare import BackupPreparationError, backup_inventory, snapshot_frozen_database
 from .backup_verify import verify_encrypted_backup
 from .hardware_test_health import target_digest
 from .hardware_test_report import TestReportStore
@@ -187,7 +187,7 @@ def prepare(secret, source_confirmation):
         name = ("easyscreen-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 + "-" + secrets.token_hex(8) + ".tar.age")
         with _scratch(original, False, inventory["source_device"]) as stage:
-            snapshot = snapshot_database(original / "easyscreen/drives.db", stage / "snapshot.db")
+            snapshot = snapshot_frozen_database(original / "easyscreen/drives.db", stage / "snapshot.db")
             with _writable_system(), _system_volume(create=True) as (directory, disk, uuid):
                 if disk in (source.disk_device, spare.disk_device):
                     raise MigrationError("System archive is not independent")
@@ -434,6 +434,8 @@ class ComputerManager:
             self.message = "Authenticated backup ready for computer download"
         except MigrationError as exc:
             self.message = str(exc)
+        except BackupPreparationError:
+            self.message = "Frozen database or file inventory preparation failed; original unchanged. Check private RAM space and database health."
         except Exception:
             self.message = "Backup stopped. Original unchanged; inspect mounts, age, SD space and storage health."
         finally:

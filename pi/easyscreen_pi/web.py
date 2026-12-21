@@ -408,6 +408,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     form = json.loads(self.rfile.read(length))
                     if not isinstance(form, dict):
                         raise ValueError("Invalid creation request")
+                    from .backup_format import confirm_passphrase
+                    try:
+                        confirm_passphrase(form.get("passphrase"), form.get("confirmation"))
+                    except ValueError as exc:
+                        return self._send(400, {"error": str(exc)})
                     self.app.computer_migration.start(form)
                     return self._send(202, {"started": True})
                 if kind != "application/octet-stream" or not length:
