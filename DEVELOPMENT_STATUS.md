@@ -119,3 +119,9 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Only pending main firmware versions upload reusable artifacts; PRs exercise record and restore without publishing reusable artifacts. Optional upload failure falls back to source compilation. Workflow-run no-op version checks can occur after docs/Pi CI; no full release without a new version.
 
 - Local: seven artifact tests, five release gate tests and ten fingerprint tests passed; synthetic Git CLI record/restore and tamper rejection passed; YAML and shell syntax checked. Automatic release refuses superseded main before publication, and version lookup fails closed on tag-query errors. Existing stable OTA publishing job and all 43 production matrix targets retained. Actual hosted cross-run download/reuse and wall-time savings remain unverified.
+
+## Batch 10A–10C inspection-only package candidate (2026-12-21)
+- Batch 9 merged on main (6854d2b7); this candidate builds independently on that merged checkpoint, not the installer simulation branch.
+- Versioned review-package envelope, explicit source/payload registries, canonical checksum, fail-closed inspection and shared v1 reference vector. First payload contains only descriptive archival completeness counts; checksum is not authentication, and inspection never authorizes installation.
+- Pi inspector is a standalone pure module; existing storage validation discovers the new tests. No runtime or provisioning integration. Local focused suite: 10 passed.
+- Original hosted validation passed (CI 50823642438; Pi storage validation 50823642424). Updated against main 202c2e99, preserving later CI checkpoints. Fresh integration checks required before merging. No release, deployment, database schema change or live hardware testing. See docs/REVIEW_PACKAGE_CONTRACT.md for scope and future format policy.

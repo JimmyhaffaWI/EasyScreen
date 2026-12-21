@@ -292,3 +292,8 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 
 ## CI-6 exact-commit reuse candidate
 - `tools/ci_release_artifact.py`, `tools/test_ci_release_artifact.py` — trusted main CI firmware evidence, integrity verification and fail-closed restore.
+
+## Batch 10A–10C review package
+- `pi/easyscreen_pi/review_package.py` — portable inspection-only contract.
+- `pi/tests/test_review_package.py` — shared v1 compatibility and strict parsing vectors.
+- `docs/REVIEW_PACKAGE_CONTRACT.md` — format and extension policy.
