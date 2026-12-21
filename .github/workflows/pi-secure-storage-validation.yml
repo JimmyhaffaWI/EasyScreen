@@ -2,7 +2,8 @@ name: Pi secure storage validation
 
 on:
   push:
-    branches: [pi-secure-storage, main]
+    # Main is covered by pi-storage-validation.yml (same fixture, full test discovery).
+    branches: [pi-secure-storage]
     paths:
       - 'pi/easyscreen_pi/hardware_test*.py'
       - 'pi/easyscreen_pi/backup_*.py'
