@@ -23,6 +23,79 @@ int main() {
     CHECK(!t.camActive); CHECK(t.hasHeading && t.heading == "W");
     CHECK(t.hasSpeed && t.speed == 0); CHECK(t.gpsLocked); }
 
+  // Speed formatting from a real-shaped R8 telemetry packet and Settings1 units.
+  // 62 mph rounds to 100 km/h; the parsed speed must remain untouched.
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&W,62,193,C&0&12&D&D", t));
+    std::string settings(70, '\xff');
+    settings[S_SPEED_UNIT] = 0; DetSettings mph = parseSettings1(settings);
+    settings[S_SPEED_UNIT] = 1; DetSettings kmh = parseSettings1(settings);
+    CHECK(mph.valid && mph.speedUnitKnown && !mph.kmh);
+    CHECK(kmh.valid && kmh.speedUnitKnown && kmh.kmh);
+    CHECK(t.hasSpeed && displaySpeed(t.speed, mph.kmh) == 62);
+    CHECK(displaySpeed(t.speed, kmh.kmh) == 100 && t.speed == 62);
+    CHECK(displaySpeed(t.speed, mph.kmh) == 62);
+    settings[S_SPEED_UNIT] = '\xff'; CHECK(!parseSettings1(settings).speedUnitKnown);
+    settings[S_SPEED_UNIT] = 2; CHECK(!parseSettings1(settings).speedUnitKnown);
+    CHECK(!parseSettings1(settings.substr(0, 68)).speedUnitKnown); }
+  { const int mph[] = {0, 1, 25, 35, 45, 55, 60, 70, 100, 299};
+    const int kmh[] = {0, 2, 40, 56, 72, 89, 97, 113, 161, 481};
+    for (unsigned i = 0; i < sizeof mph / sizeof mph[0]; ++i) {
+      CHECK(displaySpeed(mph[i], false) == mph[i]);
+      CHECK(displaySpeed(mph[i], true) == kmh[i]);
+    } }
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&0,0,0,D&0&12&D&D", t)); CHECK(!t.hasSpeed); }
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&W,299,193,C&0&12&D&D", t)); CHECK(t.hasSpeed); }
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&W,300,193,C&0&12&D&D", t)); CHECK(!t.hasSpeed); }
+
+  // R8 photographic report: raw 62 in metric mode previously rendered 100.
+  // This fixture models that hypothesis; a real BLE capture is still required.
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&W,62,193,C&0&12&D&D", t));
+    std::string settings(70, '\xff');
+    settings[S_SPEED_UNIT] = 1; DetSettings d = parseSettings1(settings);
+    DetSettings session; beginSpeedSession(session, true); applySettingsForSession(session, d); d = session;
+    CHECK(d.speedUsesDetectorUnit && d.speedUnitKnown && speedAvailable(t.hasSpeed, d));
+    CHECK(wireSpeedKmh(d) && displaySpeed(t.speed, d) == 62);
+    CHECK(relaySpeedMph(t.speed, t.hasSpeed, d) == 39);
+    CHECK(t.speed == 62); // the raw BLE telemetry is not changed
+    settings[S_SPEED_UNIT] = 0; applySettingsForSession(d, parseSettings1(settings));
+    CHECK(!wireSpeedKmh(d) && displaySpeed(t.speed, d) == 62 && relaySpeedMph(t.speed, true, d) == 62);
+    settings[S_SPEED_UNIT] = 1; beginSpeedSession(d, false); applySettingsForSession(d, parseSettings1(settings));
+    CHECK(!d.speedUsesDetectorUnit && displaySpeed(t.speed, d) == 100 && relaySpeedMph(t.speed, true, d) == 62);
+    d.speedUsesDetectorUnit = true; d.speedUnitKnown = false;
+    CHECK(!speedAvailable(true, d) && relaySpeedMph(t.speed, true, d) == -1);
+    d.speedUnitKnown = true;
+    CHECK(!speedAvailable(false, d) && relaySpeedMph(t.speed, false, d) == -1);
+    CHECK(displaySpeed(0, d) == 0 && relaySpeedMph(0, true, d) == 0);
+    CHECK(displaySpeed(100, d) == 100 && relaySpeedMph(100, true, d) == 62);
+    CHECK(displaySpeed(299, d) == 299 && relaySpeedMph(299, true, d) == 186);
+    CHECK(relaySpeedMph(-1, true, d) == -1 && relaySpeedMph(300, true, d) == -1); }
+  // All supported Uniden models enter the same native protocol session;
+  // replay both unit settings for each family member, without model-name inference.
+  { struct SpeedFixture { int raw, mph; };
+    const SpeedFixture cases[] = {{0,0}, {30,19}, {62,39}, {100,62}, {120,75}, {299,186}};
+    for (const auto& sample : cases) {
+      DetSettings d; std::string s(70, '\xff');
+      beginSpeedSession(d, true);
+      CHECK(!d.speedUnitKnown && !speedAvailable(true, d));
+      s[S_SPEED_UNIT] = 1; applySettingsForSession(d, parseSettings1(s));
+      CHECK(d.speedUsesDetectorUnit && d.speedUnitKnown && d.kmh);
+      CHECK(displaySpeed(sample.raw, d) == sample.raw && relaySpeedMph(sample.raw, true, d) == sample.mph);
+      s[S_SPEED_UNIT] = 0; applySettingsForSession(d, parseSettings1(s));
+      CHECK(displaySpeed(sample.raw, d) == sample.raw && relaySpeedMph(sample.raw, true, d) == sample.raw);
+      beginSpeedSession(d, true); CHECK(!speedAvailable(true, d));
+      s[S_SPEED_UNIT] = '\xff'; applySettingsForSession(d, parseSettings1(s));
+      CHECK(!speedAvailable(true, d) && relaySpeedMph(62, true, d) == -1);
+    }
+    // DS1, Escort and V1 sessions do not inherit the Uniden speed policy,
+    // even after switching from a connected Uniden.
+    {
+      DetSettings d; std::string s(70, '\xff'); s[S_SPEED_UNIT] = 1;
+      beginSpeedSession(d, true); applySettingsForSession(d, parseSettings1(s));
+      beginSpeedSession(d, false); applySettingsForSession(d, parseSettings1(s));
+      CHECK(!d.speedUsesDetectorUnit && displaySpeed(62, d) == 100);
+      CHECK(relaySpeedMph(62, true, d) == 62);
+    }
+  }
   // --- telemetry: speed camera warning (observed form), trailing CRLF/NUL tolerated
   { Telemetry t; std::string s = "13.6&SPEEDCAM,450,45&NW,35,193,C&0&12&D&D\r\n"; s.push_back('\0');
     CHECK(parseTelemetry(s, t)); CHECK(t.camActive && t.camKind == "SPEEDCAM");
