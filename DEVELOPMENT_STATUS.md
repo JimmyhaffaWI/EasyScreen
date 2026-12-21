@@ -106,3 +106,9 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - CI-4: exact ESP32 versus ESP32-S3 shared toolchain caches, independent env library cache, exclude downloads/compiled objects, use pinned PlatformIO pip cache and Pi host pip download cache. Same firmware matrix, dependency specifications and release gates. First run with new keys is cold; compare completed timing/cache logs and warm sample separately before claiming speedup. ccache deferred pending a verified compile-flag/invalidation benchmark. No release or physical provisioning changes.
 
 - Local structural comparison passed for all changed workflow/action YAML: unchanged triggers, permissions, jobs, job conditions/dependencies/matrices and existing compile/package/test commands (apart from dependency installation moved into shared setup). Cache paths and exact keys checked. Hosted cold/warm validation pending.
+
+## CI-5 parallel release validation candidate (2026-12-21)
+- CI-4 validated and merged: bf74d3e7, 46 display builds passed, new shared architecture caches restored (291 MB ESP32, 454 MB ESP32-S3; libraries separate).
+- CI-5: host tests and unchanged full firmware matrix both depend on version approval and can run concurrently. Release publication explicitly requires successful version, host and firmware jobs; OTA/installer refresh still follows successful publication, stable tags only. Added dependency-contract regression to host CI. No version bump or deployment. Hosted candidate validation pending; actual release wall-time gain can only be measured at a future authorized release.
+
+- Local validation: four dependency-contract tests passed; YAML comparison verified unchanged triggers, permissions, 43 production matrix targets, build/test steps, artifact paths and OTA publishing job, except the intentional release dependency gates and additional ordinary CI test.
