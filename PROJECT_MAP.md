@@ -282,3 +282,7 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 ## Batch 9 archive export
 - `pi/easyscreen_pi/report_envelope.py` — optional privacy-preserving archival wrapper for a format-1 aggregate.
 - `pi/tests/test_report_envelope.py` — canonical payload digest and export-limit regression.
+
+## CI caching (CI-4 candidate)
+- `.github/actions/setup-platformio/action.yml` — shared toolchain setup and isolated library caches for CI/release/candidate builds.
+- `tools/ci-platformio-requirements.txt`, `tools/ci-pi-requirements.txt` — existing dependency specifications for CI download-cache keys.
