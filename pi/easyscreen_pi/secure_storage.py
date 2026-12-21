@@ -132,8 +132,9 @@ def _database(root, device):
 
 
 class EncryptedStorage:
-    def __init__(self, persist=None, *, store=None, run=subprocess.run):
+    def __init__(self, persist=None, *, store=None, run=subprocess.run, plaintext_guard=None):
         self.store = store or EnrollmentStore(persist)
+        self.plaintext_guard = plaintext_guard
         self.run = run
         self.enrollment = None
         self.mode = False
@@ -144,6 +145,8 @@ class EncryptedStorage:
         try:
             enrolled = self.store.load()
             if enrolled is None:
+                if self.plaintext_guard is not None and not self.plaintext_guard():
+                    raise SecureStorageError("Replacement migration is pending; plaintext storage blocked")
                 if self.mode:
                     raise SecureStorageError("Previously enrolled USB key is missing")
                 self.status = "not_enrolled"
@@ -356,3 +359,4 @@ def install_pending_automatic_key(enrollment, recovery_passphrase, confirmation,
         secret[:] = b"\0" * len(secret)
         if fd is not None:
             os.close(fd)
+

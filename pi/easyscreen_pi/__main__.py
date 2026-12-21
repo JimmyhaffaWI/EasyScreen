@@ -60,7 +60,8 @@ async def cmd_run(cfg, conf_path):
     from .eventlog import EventLog
     from .storage import Storage
     from .secure_storage import EncryptedStorage
-    storage = Storage(secure=EncryptedStorage(persist))
+    from .replacement import plaintext_storage_allowed
+    storage = Storage(secure=EncryptedStorage(persist, plaintext_guard=lambda: plaintext_storage_allowed(persist)))
 
     recovering = False
     stopping = False
@@ -260,7 +261,9 @@ def main(argv=None):
     cfg = Config(a.config)
     try:
         if a.command == "run":
-            asyncio.run(cmd_run(cfg, a.config))
+            from .migration_worker import normal_service_lock
+            with normal_service_lock():
+                asyncio.run(cmd_run(cfg, a.config))
         elif a.command == "pair":
             from .display import pair
             cfg.persist = Persist()
