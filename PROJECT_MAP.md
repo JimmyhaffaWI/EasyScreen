@@ -286,3 +286,6 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 ## CI caching (CI-4 candidate)
 - `.github/actions/setup-platformio/action.yml` — shared toolchain setup and isolated library caches for CI/release/candidate builds.
 - `tools/ci-platformio-requirements.txt`, `tools/ci-pi-requirements.txt` — existing dependency specifications for CI download-cache keys.
+
+## CI release dependencies (CI-5 candidate)
+- `tools/test_release_workflow.py` — regression guard for version gate, parallel release builds/host tests, artifact requirement and publication/OTA ordering.
