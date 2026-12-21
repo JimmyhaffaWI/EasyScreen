@@ -17,7 +17,7 @@ static void nexusIdle(const View& v,const Snap& s) {
     if(left==r8::LD_VOLTAGE && s.tel.hasVoltage) snprintf(metric,sizeof metric,"%.1f",s.tel.voltage);
     else if(left==r8::LD_COMPASS && s.tel.hasHeading) strlcpy(metric,s.tel.heading.c_str(),sizeof metric);
     else if(left==r8::LD_ALTITUDE && s.tel.hasAltitude) snprintf(metric,sizeof metric,"%d",s.det.kmh?(int)lroundf(s.tel.altitude*0.3048f):s.tel.altitude);
-    else if((left==r8::LD_SPEED||left==r8::LD_SPEED_COMPASS)&&s.tel.hasSpeed) snprintf(metric,sizeof metric,"%d",s.det.kmh?(int)lroundf(s.tel.speed*1.609344f):s.tel.speed);
+    else if((left==r8::LD_SPEED||left==r8::LD_SPEED_COMPASS)&&s.tel.hasSpeed) snprintf(metric,sizeof metric,"%d",r8::displaySpeed(s.tel.speed, s.det.kmh));
     if(s.tel.hasVoltage) snprintf(volt,sizeof volt,"%.1f V",s.tel.voltage);
     if(left==r8::LD_SPEED_COMPASS&&s.tel.hasHeading) strlcpy(heading,s.tel.heading.c_str(),sizeof heading);
   }

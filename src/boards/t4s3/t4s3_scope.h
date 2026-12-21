@@ -146,7 +146,7 @@ static void scSpeed(const View& v, const Snap& s) {
   char big[8] = "", unit[8] = "";
   if (gScMph) {
     const bool data = v.connected && v.mode != M_NODATA && v.mode != M_SEARCH && s.tel.hasSpeed;
-    if (data) snprintf(big, sizeof big, "%d", s.det.kmh ? (int)lroundf(s.tel.speed * 1.609344f) : s.tel.speed); else strcpy(big, "--");
+    if (data) snprintf(big, sizeof big, "%d", r8::displaySpeed(s.tel.speed, s.det.kmh)); else strcpy(big, "--");
     strcpy(unit, s.det.kmh ? "KM/H" : "MPH");
   }
   scTextR(0, SG.speed, big, scP().hi, SC_MID, 3, GX_ML);

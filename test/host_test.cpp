@@ -23,6 +23,30 @@ int main() {
     CHECK(!t.camActive); CHECK(t.hasHeading && t.heading == "W");
     CHECK(t.hasSpeed && t.speed == 0); CHECK(t.gpsLocked); }
 
+  // Speed formatting from a real-shaped R8 telemetry packet and Settings1 units.
+  // 62 mph rounds to 100 km/h; the parsed speed must remain untouched.
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&W,62,193,C&0&12&D&D", t));
+    std::string settings(70, '\xff');
+    settings[S_SPEED_UNIT] = 0; DetSettings mph = parseSettings1(settings);
+    settings[S_SPEED_UNIT] = 1; DetSettings kmh = parseSettings1(settings);
+    CHECK(mph.valid && mph.speedUnitKnown && !mph.kmh);
+    CHECK(kmh.valid && kmh.speedUnitKnown && kmh.kmh);
+    CHECK(t.hasSpeed && displaySpeed(t.speed, mph.kmh) == 62);
+    CHECK(displaySpeed(t.speed, kmh.kmh) == 100 && t.speed == 62);
+    CHECK(displaySpeed(t.speed, mph.kmh) == 62);
+    settings[S_SPEED_UNIT] = '\xff'; CHECK(!parseSettings1(settings).speedUnitKnown);
+    settings[S_SPEED_UNIT] = 2; CHECK(!parseSettings1(settings).speedUnitKnown);
+    CHECK(!parseSettings1(settings.substr(0, 68)).speedUnitKnown); }
+  { const int mph[] = {0, 1, 25, 35, 45, 55, 60, 70, 100, 299};
+    const int kmh[] = {0, 2, 40, 56, 72, 89, 97, 113, 161, 481};
+    for (unsigned i = 0; i < sizeof mph / sizeof mph[0]; ++i) {
+      CHECK(displaySpeed(mph[i], false) == mph[i]);
+      CHECK(displaySpeed(mph[i], true) == kmh[i]);
+    } }
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&0,0,0,D&0&12&D&D", t)); CHECK(!t.hasSpeed); }
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&W,299,193,C&0&12&D&D", t)); CHECK(t.hasSpeed); }
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&W,300,193,C&0&12&D&D", t)); CHECK(!t.hasSpeed); }
+
   // --- telemetry: speed camera warning (observed form), trailing CRLF/NUL tolerated
   { Telemetry t; std::string s = "13.6&SPEEDCAM,450,45&NW,35,193,C&0&12&D&D\r\n"; s.push_back('\0');
     CHECK(parseTelemetry(s, t)); CHECK(t.camActive && t.camKind == "SPEEDCAM");
