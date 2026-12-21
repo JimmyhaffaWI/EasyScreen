@@ -17,7 +17,7 @@ from .backup_encrypt import create_encrypted_backup
 from .backup_format import confirm_passphrase
 from .backup_jobs import (_backup_volume, _file_identity, _open_archive,
                           _scratch, _space, _mount_identity)
-from .backup_prepare import backup_inventory, snapshot_database
+from .backup_prepare import backup_inventory, snapshot_frozen_database
 from .backup_verify import verify_encrypted_backup
 from .migration_identity import (MigrationError, TargetIdentity, _sysfs_number,
                                  exclusive_readonly_target, require_service_stopped, revalidate_target)
@@ -191,7 +191,7 @@ def prepare_migration_backups(target, passphrase, confirmation, *,
             with _scratch(first[0], first[5], source_device) as stage:
                 if _space(stage) < db_bytes + _MARGIN:
                     raise MigrationError("Insufficient safe database staging capacity")
-                snapshot = snapshot_database(source / _DATABASE, stage / "snapshot.db")
+                snapshot = snapshot_frozen_database(source / _DATABASE, stage / "snapshot.db")
                 require_service_stopped()
                 revalidate_target(target, "frozen")
                 created = create_encrypted_backup(source, original, snapshot, first[0] / name,
@@ -270,3 +270,4 @@ def recheck_migration_evidence(proof, *, timeout=21600):
     with _pin_recovery_evidence(proof, timeout=timeout):
         with exclusive_readonly_target(proof.target):
             yield proof
+

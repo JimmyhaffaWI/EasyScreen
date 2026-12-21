@@ -7,6 +7,7 @@ directory on a verified independent volume before invoking this primitive.
 import os
 import sqlite3
 import stat
+import tempfile
 import time
 from pathlib import Path
 
@@ -16,6 +17,11 @@ class BackupPreparationError(RuntimeError):
 
 
 def snapshot_database(source, destination, *, timeout=120):
+    """Create a consistent online SQLite snapshot in private staging."""
+    return _snapshot_database(source, destination, timeout=timeout)
+
+
+def _snapshot_database(source, destination, *, timeout=120, staged_recovery=False):
     """Create a consistent SQLite snapshot; never overwrite an existing file.
 
     The destination must be inside a caller-controlled private directory.
@@ -42,7 +48,7 @@ def snapshot_database(source, destination, *, timeout=120):
                      os.O_NOFOLLOW, 0o600)
         created = True
         os.close(fd)
-        src = sqlite3.connect(source.resolve().as_uri() + "?mode=ro",
+        src = sqlite3.connect(source.resolve().as_uri() + ("?mode=rw" if staged_recovery else "?mode=ro"),
                               uri=True, timeout=min(timeout, 5))
         dst = sqlite3.connect(str(destination), timeout=min(timeout, 5))
         deadline = time.monotonic() + timeout
@@ -72,6 +78,88 @@ def snapshot_database(source, destination, *, timeout=120):
         if created:
             destination.unlink(missing_ok=True)
         raise BackupPreparationError("Database snapshot preparation failed") from exc
+
+
+def snapshot_frozen_database(source, destination, *, timeout=120):
+    """Recover committed SQLite transactions on an independent private copy.
+
+    Only for a globally frozen read-only source, already checked and pinned
+    by the migration orchestrator. Never let SQLite open the original:
+    even mode=ro can need a writable WAL index or rollback recovery.
+    Copy the DB and on-disk journals, not the ephemeral shared-memory index.
+    Recheck the size/inode/mtime/ctime of every source file across copying.
+    The caller provides protected scratch (RAM without swap or encrypted
+    storage); no plaintext staging is created on the original.
+    """
+    source, destination = Path(source), Path(destination)
+    deadline = time.monotonic() + timeout
+    if timeout <= 0:
+        raise ValueError("Positive backup timeout required")
+    parent = destination.parent.lstat()
+    if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid()
+            or parent.st_mode & 0o077 or not os.statvfs(source).f_flag & os.ST_RDONLY):
+        raise BackupPreparationError("Frozen read-only source and private staging required")
+
+    def fingerprint(info):
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    def inventory():
+        result = {}
+        for suffix in ("", "-wal", "-journal", "-shm"):
+            path = Path(str(source) + suffix)
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                if not suffix:
+                    raise BackupPreparationError("Frozen database missing")
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                raise BackupPreparationError("Nonregular frozen SQLite file")
+            result[suffix] = fingerprint(info)
+        if any(value[0] != result[""][0] for value in result.values()) or parent.st_dev == result[""][0]:
+            raise BackupPreparationError("Frozen database staging must be on a separate filesystem")
+        return result
+
+    try:
+        before = inventory()
+        # Allow space for the copied DB and journals, WAL checkpoint growth,
+        # resulting snapshot, and a rebuilt index. Fail closed on low RAM.
+        data = sum(value[2] for value in before.values())
+        space = os.statvfs(destination.parent)
+        if space.f_bavail * space.f_frsize < 3 * data + 16 * 1024**2:
+            raise BackupPreparationError("Insufficient private frozen database staging space")
+        with tempfile.TemporaryDirectory(prefix="frozen-sqlite-", dir=destination.parent) as work:
+            clone = Path(work) / "database.db"
+            for suffix, expected in before.items():
+                if suffix == "-shm":
+                    continue
+                fd = os.open(str(source) + suffix, os.O_RDONLY | os.O_NOFOLLOW |
+                             os.O_NONBLOCK | os.O_CLOEXEC)
+                with os.fdopen(fd, "rb") as input_file:
+                    if fingerprint(os.fstat(input_file.fileno())) != expected:
+                        raise BackupPreparationError("Frozen SQLite source changed")
+                    out_fd = os.open(str(clone) + suffix, os.O_WRONLY | os.O_CREAT |
+                                     os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                    with os.fdopen(out_fd, "wb") as output:
+                        remaining = expected[2]
+                        while remaining:
+                            if time.monotonic() >= deadline:
+                                raise BackupPreparationError("Frozen database copy timed out")
+                            chunk = input_file.read(min(1024**2, remaining))
+                            if not chunk:
+                                raise BackupPreparationError("Frozen database copy incomplete")
+                            output.write(chunk)
+                            remaining -= len(chunk)
+                        if input_file.read(1) or fingerprint(os.fstat(input_file.fileno())) != expected:
+                            raise BackupPreparationError("Frozen SQLite source changed")
+            if inventory() != before or not os.statvfs(source).f_flag & os.ST_RDONLY:
+                raise BackupPreparationError("Frozen SQLite source changed")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise BackupPreparationError("Frozen database copy timed out")
+            return _snapshot_database(clone, destination, timeout=remaining, staged_recovery=True)
+    except (OSError, sqlite3.Error) as exc:
+        raise BackupPreparationError("Frozen database staging failed") from exc
 
 
 def backup_inventory(volume_root, *, database_relative="easyscreen/drives.db"):
@@ -134,3 +222,4 @@ def backup_inventory(volume_root, *, database_relative="easyscreen/drives.db"):
                 "complete_backup": False}
     except OSError as exc:
         raise BackupPreparationError("Unable to inventory entire backup source") from exc
+
