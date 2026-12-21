@@ -3,6 +3,43 @@
 #include "../src/boards/crowpanel/strata_geometry.h"
 #include <cstdio>
 #include <string>
+#include "../src/core/uniden_settings.h"
+
+// Host stubs for the real, shared Strata telemetry-to-render adapter used by
+// CYD, T4-S3 and CrowPanel. No BLE, hardware or Pi connection is needed.
+static bool gShot = false;
+namespace speed_adapter_test {
+enum { M_SEARCH, M_NODATA, M_IDLE };
+struct View { bool connected = true, linkOn = true; int mode = M_IDLE; };
+struct PiView { int link = 0; bool down = false, on = false; unsigned hints = 0; const char* hint = ""; };
+struct Snapshot { r8::Telemetry tel; r8::DetSettings det; };
+static int gStrataPanel = strata::SPEED, gStrataBrand = 0, gStrataLogo = 0, gPhone = 0;
+static int gStPiMode = strata::STANDARD, gStrataZone = 0;
+static bool gStrata12h = false;
+static const char* gStrataModel = "R8";
+static void piMarkText(const PiView&, char* out, size_t n) { if (n) out[0] = 0; }
+static void piManualStatus(char*, size_t, unsigned&) {}
+static void strlcpy(char* dst, const char* src, size_t n) { snprintf(dst, n, "%s", src); }
+#include "../src/boards/strata_data.h"
+static void run() {
+  View v; Snapshot s; PiView pv;
+  assert(r8::parseTelemetry("12.1&0&W,62,193,C&0&12&D&D", s.tel));
+  std::string settings(70, '\xff'); settings[r8::S_SPEED_UNIT] = 1;
+  s.det = r8::parseSettings1(settings); s.det.speedUsesDetectorUnit = r8::nameIsR8("R8@12");
+  auto d = strataData(v, s, pv); assert(d.speedValid && d.kmh && d.speed == 62);
+  assert(strata::segments(d.speed, d.speedValid, d.kmh) == 5);
+  settings[r8::S_SPEED_UNIT] = 0; s.det = r8::parseSettings1(settings); s.det.speedUsesDetectorUnit = true;
+  d = strataData(v, s, pv); assert(d.speedValid && !d.kmh && d.speed == 62);
+  settings[r8::S_SPEED_UNIT] = 1; s.det = r8::parseSettings1(settings);
+  d = strataData(v, s, pv); assert(d.speedValid && d.kmh && d.speed == 100); // other models
+  s.det.speedUsesDetectorUnit = true; s.det.speedUnitKnown = false;
+  d = strataData(v, s, pv); assert(!d.speedValid);
+  s.det.speedUnitKnown = true; s.tel.hasSpeed = false;
+  d = strataData(v, s, pv); assert(!d.speedValid);
+  s.tel.hasSpeed = true; v.mode = M_NODATA;
+  d = strataData(v, s, pv); assert(!d.speedValid && !d.fresh);
+}
+} // namespace speed_adapter_test
 struct Sink {
   bool changed(int,const char*){return true;}
   void rect(int x,int y,int w,int h,unsigned){assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=320&&y+h<=240);}
@@ -89,6 +126,7 @@ static void cydRefreshTests(){
   assert(g.headerRects==5&&g.headerTexts==3&&g.headerDots==3);
 }
 int main(){
+  speed_adapter_test::run();
   cydRefreshTests();
   dirtyTests();
   assert(crowstrata::x(320)==480 && crowstrata::y(240)==320);

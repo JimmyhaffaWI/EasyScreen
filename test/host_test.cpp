@@ -47,6 +47,31 @@ int main() {
   { Telemetry t; CHECK(parseTelemetry("12.1&0&W,299,193,C&0&12&D&D", t)); CHECK(t.hasSpeed); }
   { Telemetry t; CHECK(parseTelemetry("12.1&0&W,300,193,C&0&12&D&D", t)); CHECK(!t.hasSpeed); }
 
+  // R8 photographic report: raw 62 in metric mode previously rendered 100.
+  // This fixture models that hypothesis; a real BLE capture is still required.
+  { Telemetry t; CHECK(parseTelemetry("12.1&0&W,62,193,C&0&12&D&D", t));
+    std::string settings(70, '\xff');
+    settings[S_SPEED_UNIT] = 1; DetSettings d = parseSettings1(settings);
+    d.speedUsesDetectorUnit = nameIsR8("R8@ab");
+    CHECK(d.speedUsesDetectorUnit && d.speedUnitKnown && speedAvailable(t.hasSpeed, d));
+    CHECK(wireSpeedKmh(d) && displaySpeed(t.speed, d) == 62);
+    CHECK(relaySpeedMph(t.speed, t.hasSpeed, d) == 39);
+    CHECK(t.speed == 62); // the raw BLE telemetry is not changed
+    settings[S_SPEED_UNIT] = 0; d = parseSettings1(settings); d.speedUsesDetectorUnit = nameIsR8("R8");
+    CHECK(!wireSpeedKmh(d) && displaySpeed(t.speed, d) == 62 && relaySpeedMph(t.speed, true, d) == 62);
+    settings[S_SPEED_UNIT] = 1; d = parseSettings1(settings); d.speedUsesDetectorUnit = nameIsR8("R8W@ab");
+    CHECK(!d.speedUsesDetectorUnit && displaySpeed(t.speed, d) == 100 && relaySpeedMph(t.speed, true, d) == 62);
+    d.speedUsesDetectorUnit = true; d.speedUnitKnown = false;
+    CHECK(!speedAvailable(true, d) && relaySpeedMph(t.speed, true, d) == -1);
+    d.speedUnitKnown = true;
+    CHECK(!speedAvailable(false, d) && relaySpeedMph(t.speed, false, d) == -1);
+    CHECK(displaySpeed(0, d) == 0 && relaySpeedMph(0, true, d) == 0);
+    CHECK(displaySpeed(100, d) == 100 && relaySpeedMph(100, true, d) == 62);
+    CHECK(displaySpeed(299, d) == 299 && relaySpeedMph(299, true, d) == 186);
+    CHECK(relaySpeedMph(-1, true, d) == -1 && relaySpeedMph(300, true, d) == -1); }
+  { CHECK(nameIsR8("R8") && nameIsR8("r8@12"));
+    CHECK(!nameIsR8("R8W") && !nameIsR8("R8W@ab") && !nameIsR8("R9W") &&
+          !nameIsR8("DS1") && !nameIsR8("R80") && !nameIsR8("")); }
   // --- telemetry: speed camera warning (observed form), trailing CRLF/NUL tolerated
   { Telemetry t; std::string s = "13.6&SPEEDCAM,450,45&NW,35,193,C&0&12&D&D\r\n"; s.push_back('\0');
     CHECK(parseTelemetry(s, t)); CHECK(t.camActive && t.camKind == "SPEEDCAM");

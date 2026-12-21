@@ -6,7 +6,7 @@ template<class S> static strata::Data strataData(const View& v,const S& s,const 
   d.fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
   d.kmh=s.det.kmh;
   if(d.fresh){
-    d.speedValid=s.tel.hasSpeed;d.speed=r8::displaySpeed(s.tel.speed, d.kmh);
+    d.speedValid=r8::speedAvailable(s.tel.hasSpeed, s.det);d.speed=r8::displaySpeed(s.tel.speed, s.det);
     d.heading=s.tel.hasHeading?strata::heading(s.tel.heading.c_str()):-1;
     d.gps=s.tel.gpsLocked;d.voltageValid=s.tel.hasVoltage;d.voltage=s.tel.voltage;
   }

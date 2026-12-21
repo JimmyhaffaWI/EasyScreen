@@ -100,11 +100,18 @@ inline std::string camLabel(const std::string& kind) {
   return kind;
 }
 
-// Speed tokens are currently interpreted as mph. Keep the raw value unchanged for
-// relay/consumers; convert once at the display boundary. Metric wire units have
-// not yet been confirmed on a physical R8.
-inline int displaySpeed(int raw, bool kmh) {
-  return kmh ? (int)lroundf(raw * 1.609344f) : raw;
+// Raw speed is kept unchanged; convert only when source and target units differ.
+inline int convertSpeed(int raw, bool sourceKmh, bool targetKmh) {
+  if (sourceKmh == targetKmh) return raw;
+  return targetKmh ? (int)lroundf(raw * 1.609344f) : (int)lroundf(raw / 1.609344f);
+}
+inline int displaySpeed(int raw, bool kmh) { return convertSpeed(raw, false, kmh); }
+
+// The reported R8 (not R8W) metric reading follows the detector's selected unit.
+// Match its exact model or advertised R8@xx name, not the other R8-family models.
+inline bool nameIsR8(const std::string& n) {
+  return n.size() >= 2 && toupper((unsigned char)n[0]) == 'R' && n[1] == '8' &&
+         (n.size() == 2 || n[2] == '@');
 }
 
 // ---------------------------------------------------------------- telemetry
@@ -112,7 +119,7 @@ struct Telemetry {
   bool hasVoltage = false;  float voltage = 0;
   bool camActive = false;   std::string camKind;  int camDistFt = -1;  int camLimit = -1;
   bool hasHeading = false;  std::string heading;                 // N, NE, ... NW
-  bool hasSpeed = false;    int speed = 0;                       // unit unverified; upstream reads as mph
+  bool hasSpeed = false;    int speed = 0;                       // raw wire token; units depend on detector and settings
   bool hasAltitude = false; int altitude = 0;                    // feet (only with a GPS fix)
   bool gpsLocked = false;
   int warn = 0;             // DS1 warning token: 0 none, 1 OVERSPEED, 2 LOWBATT (parsed, not shown yet)

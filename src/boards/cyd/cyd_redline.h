@@ -108,7 +108,7 @@ static void rlInfoBox(const View& v, const Snap& s, uint16_t fill, uint16_t txt)
       if (data && t.hasAltitude) snprintf(big, sizeof big, "%d", kmh ? (int)lroundf(t.altitude * 0.3048f) : t.altitude);
       strcpy(unit, kmh ? "M" : "FT"); break;
     default:
-      if (data && t.hasSpeed) snprintf(big, sizeof big, "%d", r8::displaySpeed(t.speed, kmh));
+      if (data && r8::speedAvailable(t.hasSpeed, s.det)) snprintf(big, sizeof big, "%d", r8::displaySpeed(t.speed, s.det));
       strcpy(unit, kmh ? "KM/H" : "MPH");
       if (left == r8::LD_SPEED_COMPASS) strlcpy(top, data && t.hasHeading ? t.heading.c_str() : "--", sizeof top);
   }

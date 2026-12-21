@@ -181,7 +181,7 @@ static void thUpdateIdle(const View& v, const Snap& s) {
   const bool data = (v.connected || shot) && v.mode != M_NODATA;
   char head[8] = "", spd[8] = "--";
   if (data && !v.heading.empty()) strlcpy(head, v.heading.c_str(), sizeof head);
-  if (data && s.tel.hasSpeed) snprintf(spd, sizeof spd, "%d", r8::displaySpeed(s.tel.speed, d.kmh));
+  if (data && r8::speedAvailable(s.tel.hasSpeed, s.det)) snprintf(spd, sizeof spd, "%d", r8::displaySpeed(s.tel.speed, s.det));
   snprintf(key, sizeof key, "%s|%s|%d", head, spd, (int)d.kmh);
   if (gxChg(2, key)) {
     const HzR& r = HG.speed;
@@ -292,7 +292,7 @@ static void thUpdateAlert(const View& v, const Snap& s) {
   hzTitle(v);
   // head line and speed
   char spd[8] = "";
-  if (s.tel.hasSpeed) snprintf(spd, sizeof spd, "%d", r8::displaySpeed(s.tel.speed, d.kmh));
+  if (r8::speedAvailable(s.tel.hasSpeed, s.det)) snprintf(spd, sizeof spd, "%d", r8::displaySpeed(s.tel.speed, s.det));
   snprintf(key, sizeof key, "%s|%s|%06x", head, spd, (unsigned)acc);
   if (gxChg(2, key)) {
     const HzR& r = HG.phead;

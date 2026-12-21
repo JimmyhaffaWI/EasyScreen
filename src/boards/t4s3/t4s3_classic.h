@@ -86,7 +86,7 @@ static void clInfoUpdate(const View& v, const Snap& s) {
       strcpy(cap, d.kmh ? "m" : "ft");
       break;
     default:
-      if (data && t.hasSpeed) snprintf(big, sizeof big, "%d", r8::displaySpeed(t.speed, d.kmh));
+      if (data && r8::speedAvailable(t.hasSpeed, s.det)) snprintf(big, sizeof big, "%d", r8::displaySpeed(t.speed, s.det));
       strcpy(cap, d.kmh ? "km/h" : "mph");
       if (d.leftDisplay == r8::LD_SPEED_COMPASS) strlcpy(top, data && t.hasHeading ? t.heading.c_str() : "--", sizeof top);
   }

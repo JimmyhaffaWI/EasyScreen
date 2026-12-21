@@ -365,9 +365,15 @@ static void onAlerts(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, boo
 static void setLink(bool up) {
   Guard gd;
   g.connected = up;
-  if (up) { gLinkPhase = lt::SEARCH; g.upMs = millis() | 1; }
+  if (up) {
+    gLinkPhase = lt::SEARCH; g.upMs = millis() | 1;
+    g.det.speedUsesDetectorUnit = !ds1Now() && r8::nameIsR8(gDetName);
+    g.det.speedUnitKnown = false;  // a cached setting is not proof for a new BLE session
+  }
   if (!up) {
     g.upMs = 0;
+    g.det.speedUsesDetectorUnit = false;
+    g.det.speedUnitKnown = false;
     g.alerts = r8::AlertSnapshot();   // never leave a stale alert on screen after a drop
     g.telMs = 0;
     g.pktOk = g.pktBad = g.notifyCount = 0;
