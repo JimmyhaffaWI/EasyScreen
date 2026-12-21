@@ -134,5 +134,86 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn("computer-migration/resume", inspect.getsource(Handler.do_POST))
 
 
+class OverlayWriteWindowTests(unittest.TestCase):
+    def exercise(self, *, create=True, fail=False, changed=False):
+        ident = ("/media/root-ro", "179:2", "ext4")
+        state = {"rw": False, "mount": "19"}
+        calls = []
+        store = Mock()
+        store.persist.active = True
+        store.persist.lower = ident[0]
+
+        def remount(path, rw):
+            self.assertEqual(path, ident[0])
+            state["rw"] = rw
+            calls.append(("remount", rw))
+            if rw and changed:
+                state["mount"] = "20"
+
+        def strict_identity(s):
+            # Reproduce system_mounts() refusing writable overlay backing.
+            self.assertFalse(state["rw"])
+            calls.append(("strict", False))
+            return ident, "179:0", "SD-UUID"
+
+        def mountinfo(path):
+            mode = "rw" if state["rw"] else "ro"
+            return [{"target": ident[0], "device": ident[1], "filesystem": ident[2],
+                     "root": "/", "id": state["mount"], "options": [mode], "super": [mode]}]
+
+        @contextlib.contextmanager
+        def directory(i):
+            self.assertEqual(i, ident)
+            self.assertFalse(state["rw"])
+            yield 55
+
+        @contextlib.contextmanager
+        def archive_directory(parent, i, *, create):
+            self.assertEqual(parent, 55)
+            self.assertEqual(i, ident)
+            self.assertEqual(state["rw"], create)
+            calls.append(("archive", create))
+            yield "/private"
+
+        store.persist._remount.side_effect = remount
+        store._directory.side_effect = directory
+        with patch.object(c, "ComputerStore", return_value=store), \
+             patch.object(c, "_system_identity", side_effect=strict_identity), \
+             patch.object(c, "_read_mountinfo", side_effect=mountinfo), \
+             patch.object(c, "_archive_directory", side_effect=archive_directory):
+            if fail or changed:
+                with self.assertRaises(identity.MigrationError):
+                    with c._system_volume(create=create):
+                        self.assertFalse(changed, "Changed mount must never reach archive creation")
+                        raise identity.MigrationError("fixture archive failure")
+            else:
+                with c._system_volume(create=create) as volume:
+                    self.assertEqual(volume, ("/private", "179:0", "SD-UUID"))
+        self.assertFalse(state["rw"])
+        self.assertEqual(calls[0], ("strict", False))
+        if create:
+            self.assertIn(("remount", True), calls)
+            self.assertIn(("remount", False), calls)
+        else:
+            self.assertNotIn(("remount", True), calls)
+        if changed:
+            self.assertNotIn(("archive", True), calls)
+        else:
+            self.assertEqual(calls[-1], ("strict", False))
+
+    def test_strict_checks_before_and_after_write_window(self):
+        self.exercise()
+
+    def test_failure_restores_readonly_backing(self):
+        self.exercise(fail=True)
+
+    def test_mount_replacement_blocks_archive_and_restores_readonly(self):
+        self.exercise(changed=True)
+
+    def test_read_only_archive_never_remounts(self):
+        self.exercise(create=False)
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -25,6 +25,7 @@ from .backup_verify import verify_encrypted_backup
 from .hardware_test_health import target_digest
 from .hardware_test_report import TestReportStore
 from .migration_identity import (MigrationError, TargetIdentity, _dev_id, _sysfs_number, active_target,
+                                 _assert_topology, _read_mountinfo, assert_mount_state,
                                  identify_target, revalidate_target)
 from .migration_proof import CopyProof, estimate_restore_bytes, _hash_stream
 from .persist import _LOCK
@@ -113,11 +114,10 @@ def inspect_source():
     return source, spare
 
 
-@contextlib.contextmanager
-def _system_volume(*, create=False):
-    """Verify root-private archive directory and physical system ancestry."""
-    store = ComputerStore()
-    root, device, filesystem = EnrollmentStore(store.persist)._durable_root()
+def _system_identity(store):
+    """Strictly resolve system ancestry while the overlay backing is read-only."""
+    identity = EnrollmentStore(store.persist)._durable_root()
+    root, device, filesystem = identity
     if filesystem != "ext4":
         raise MigrationError("Durable EXT4 system storage required")
     disks = physical_disks(device)
@@ -131,31 +131,80 @@ def _system_volume(*, create=False):
             uuids.append(p.name)
     if len(uuids) != 1 or not _ID.fullmatch(uuids[0]):
         raise MigrationError("System filesystem UUID unavailable")
-    with store._directory((root, device, filesystem)) as parent:
-        if create:
-            try:
-                os.mkdir(_DIRECTORY, 0o700, dir_fd=parent)
-                os.fsync(parent)
-            except FileExistsError:
-                pass
-        fd = os.open(_DIRECTORY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     dir_fd=parent)
-        try:
-            path = Path(root) / "etc" / _DIRECTORY
-            info = os.fstat(fd)
-            if (info.st_uid != 0 or info.st_mode & 0o077 or _dev_id(info.st_dev) != device
-                    or (path.stat().st_dev, path.stat().st_ino) != (info.st_dev, info.st_ino)):
-                raise MigrationError("Unsafe durable archive directory")
-            yield path, disk, uuids[0]
-            if EnrollmentStore(store.persist)._durable_root() != (root, device, filesystem):
-                raise MigrationError("System storage changed")
-        finally:
-            os.close(fd)
+    return identity, disk, uuids[0]
+
+
+def _system_mount(identity, *, writable=None):
+    """Check only the already pinned system mount; never select a new disk.
+
+    Strict system_mounts() must run before/after the controlled write window.
+    Within the window, compare the physical mount and expected access mode
+    directly rather than weakening global read-only overlay protection.
+    """
+    root, device, filesystem = identity
+    rows = [row for row in _read_mountinfo("/proc/self/mountinfo") if row["target"] == root]
+    if (len(rows) != 1 or rows[0]["device"] != device or rows[0]["filesystem"] != filesystem
+            or rows[0]["root"] != "/"):
+        raise MigrationError("System archive mount changed")
+    row = rows[0]
+    if writable is not None:
+        mode = "rw" if writable else "ro"
+        if mode not in row["options"] or mode not in row["super"]:
+            raise MigrationError("System archive mount access mode changed")
+    return row["id"]
 
 
 @contextlib.contextmanager
-def _writable_system():
+def _archive_directory(parent, identity, *, create):
+    root, device, _ = identity
+    if create:
+        try:
+            os.mkdir(_DIRECTORY, 0o700, dir_fd=parent)
+            os.fsync(parent)
+        except FileExistsError:
+            pass
+    fd = os.open(_DIRECTORY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 dir_fd=parent)
+    try:
+        path = Path(root) / "etc" / _DIRECTORY
+        info = os.fstat(fd)
+        if (info.st_uid != 0 or info.st_mode & 0o077 or _dev_id(info.st_dev) != device
+                or (path.stat().st_dev, path.stat().st_ino) != (info.st_dev, info.st_ino)):
+            raise MigrationError("Unsafe durable archive directory")
+        yield path
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def _system_volume(*, create=False):
+    """Pin trusted system storage before temporarily allowing ciphertext writes."""
     store = ComputerStore()
+    with (_LOCK if create else contextlib.nullcontext()):
+        identity, disk, uuid = _system_identity(store)
+        protected = store.persist.active
+        mount_id = _system_mount(identity, writable=False if protected else None)
+        with store._directory(identity) as parent:
+            try:
+                with (_writable_system(store) if create else contextlib.nullcontext()):
+                    expected = create if protected else None
+                    if _system_mount(identity, writable=expected) != mount_id:
+                        raise MigrationError("System archive mount identity changed")
+                    with _archive_directory(parent, identity, create=create) as path:
+                        yield path, disk, uuid
+                        if _system_mount(identity, writable=expected) != mount_id:
+                            raise MigrationError("System archive mount identity changed")
+            finally:
+                # This check runs after the write context remounts read-only,
+                # including after errors in archive creation.
+                if (_system_mount(identity, writable=False if protected else None) != mount_id
+                        or _system_identity(store) != (identity, disk, uuid)):
+                    raise MigrationError("System archive storage changed or SD protection not restored")
+
+
+@contextlib.contextmanager
+def _writable_system(store=None):
+    store = store or ComputerStore()
     with _LOCK:
         if store.persist.active:
             store.persist._remount(store.persist.lower, True)
@@ -188,14 +237,22 @@ def prepare(secret, source_confirmation):
                 + "-" + secrets.token_hex(8) + ".tar.age")
         with _scratch(original, False, inventory["source_device"]) as stage:
             snapshot = snapshot_frozen_database(original / "easyscreen/drives.db", stage / "snapshot.db")
-            with _writable_system(), _system_volume(create=True) as (directory, disk, uuid):
+            if inspect_source() != (source, spare):
+                raise MigrationError("USB identities changed")
+            with _system_volume(create=True) as (directory, disk, uuid):
                 if disk in (source.disk_device, spare.disk_device):
                     raise MigrationError("System archive is not independent")
                 if _space(directory) < (inventory["file_bytes"] + snapshot.stat().st_size +
                                         len(inventory["entries"]) * 8192 + _MARGIN):
                     raise MigrationError("Insufficient system SD space; retain at least 1 GiB free")
-                if inspect_source() != (source, spare):
-                    raise MigrationError("USB identities changed")
+                # Do not rescan critical overlay mounts while the verified SD
+                # is temporarily writable. Keep the original globally frozen
+                # and both exact block incarnations pinned; perform full USB
+                # exclusion again after the read-only remount.
+                _assert_topology(source)
+                _assert_topology(spare)
+                assert_mount_state(source, "frozen", mount_dir=ORIGINAL_MOUNT)
+                assert_mount_state(spare, "active")
                 created = create_encrypted_backup(original, inventory, snapshot, directory / name, secret, secret)
             with _system_volume() as volume:
                 if volume != (directory, disk, uuid):
