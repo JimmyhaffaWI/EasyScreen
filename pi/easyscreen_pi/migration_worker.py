@@ -324,30 +324,46 @@ def _execute_conversion(proof, confirmation, *, backup_passphrase, drive_passphr
     active = False
     phase = "prepared"
     try:
-        if replacement:
+        from . import computer_migration as computer
+        computer_mode = isinstance(proof, computer.ComputerProof)
+        if computer_mode:
+            if not replacement:
+                raise MigrationError("Computer migration is offline replacement only")
+            computer.validate_execution(proof, confirmation)
+        elif replacement:
             from .replacement import validate_execution
             validate_execution(proof, confirmation)
         else:
             migration_plan.validate_confirmation(proof.target, confirmation)
         dependencies = migration_plan.check_conversion_dependencies()
-        migration_plan.plan_conversion(proof.target, proof, dependencies)
-        with _offline_lock(), _pin_recovery_evidence(proof, timeout=timeout) as copies:
-            # Authenticate the actual supplied recovery secret before any write.
-            # A previously verified archive does not prove this secret is correct.
-            from .backup_jobs import _backup_volume, _scratch, _file_identity
-            from .backup_verify import verify_encrypted_backup
-            with _backup_volume(mount_path=proof.primary.mount) as volume:
-                if (volume[3], volume[4]) != (proof.primary.disk_device, proof.primary.filesystem_uuid):
-                    raise MigrationError("Recovery disk changed before conversion")
-                with _scratch(volume[0], volume[5]) as stage:
-                    result = verify_encrypted_backup(volume[0] / proof.primary.name,
-                                                     backup_passphrase, staging_directory=stage,
-                                                     timeout=max(0.001, deadline-time.monotonic()))
-                if (result.get("recovery_verified") is not True or
-                        result["ciphertext_sha256"] != proof.primary.ciphertext_sha256 or
-                        result["manifest_sha256"] != proof.primary.manifest_sha256 or
-                        _file_identity(os.fstat(copies[0].fileno())) != proof.primary.identity):
-                    raise MigrationError("Recovery secret or backup evidence invalid")
+        if not computer_mode:
+            migration_plan.plan_conversion(proof.target, proof, dependencies)
+        with _offline_lock(), contextlib.ExitStack() as evidence:
+            if computer_mode:
+                computer.validate_execution(proof, confirmation)
+                record = computer.ComputerStore().load()
+                copy, stream, result = evidence.enter_context(computer.authenticated_archive(
+                    record, backup_passphrase, proof.target.disk_device, deadline=deadline))
+                if copy != proof.primary:
+                    raise MigrationError("Computer recovery archive changed")
+                copies = (stream,)
+            else:
+                copies = evidence.enter_context(_pin_recovery_evidence(proof, timeout=timeout))
+                # Authenticate the supplied passphrase before any write.
+                from .backup_jobs import _backup_volume, _scratch, _file_identity
+                from .backup_verify import verify_encrypted_backup
+                with _backup_volume(mount_path=proof.primary.mount) as volume:
+                    if (volume[3], volume[4]) != (proof.primary.disk_device, proof.primary.filesystem_uuid):
+                        raise MigrationError("Recovery disk changed before conversion")
+                    with _scratch(volume[0], volume[5]) as stage:
+                        result = verify_encrypted_backup(volume[0] / proof.primary.name,
+                                                         backup_passphrase, staging_directory=stage,
+                                                         timeout=max(0.001, deadline-time.monotonic()))
+                    if (result.get("recovery_verified") is not True or
+                            result["ciphertext_sha256"] != proof.primary.ciphertext_sha256 or
+                            result["manifest_sha256"] != proof.primary.manifest_sha256 or
+                            _file_identity(os.fstat(copies[0].fileno())) != proof.primary.identity):
+                        raise MigrationError("Recovery secret or backup evidence invalid")
             require_service_stopped()
             if replacement:
                 from .migration_proof import estimate_restore_bytes
@@ -355,9 +371,13 @@ def _execute_conversion(proof, confirmation, *, backup_passphrase, drive_passphr
                         estimate_restore_bytes(result["payload_bytes"], result["member_count"],
                                                proof.target.capacity_bytes) > proof.target.capacity_bytes):
                     raise MigrationError("Authenticated payload cannot fit on the tested replacement")
-                from .replacement import validate_execution, mark_provisioning
-                validate_execution(proof, confirmation)
-                mark_provisioning(proof)
+                if computer_mode:
+                    computer.validate_execution(proof, confirmation)
+                    computer.mark_provisioning(proof)
+                else:
+                    from .replacement import validate_execution, mark_provisioning
+                    validate_execution(proof, confirmation)
+                    mark_provisioning(proof)
             # Pending record and evidence survive a car power cut before/during
             # the first destructive write; key is never regenerated on retry.
             enrollment = store.prepare_pending(proof.target)
@@ -423,7 +443,7 @@ def _execute_conversion(proof, confirmation, *, backup_passphrase, drive_passphr
         # Failure may leave a verified mapping mounted. Never unmount or close
         # it outside the offline lock; supervised recovery must inspect it.
 
-def resume_pending_restore(backup_passphrase, *, timeout=43200, replacement=False, drive_passphrase=None):
+def resume_pending_restore(backup_passphrase, *, timeout=43200, replacement=False, drive_passphrase=None, computer=False):
     """Supervised retry only after verified filesystem creation; never format.
 
     A fully published and hash-matching restore can be activated after a power
@@ -449,50 +469,59 @@ def resume_pending_restore(backup_passphrase, *, timeout=43200, replacement=Fals
         if enrollment is None or enrollment.state != "pending":
             raise MigrationError("No pending recovery enrollment")
         checkpoint = store.load_checkpoint(enrollment)
+        if computer != (checkpoint["version"] == 2) or (computer and not replacement):
+            raise MigrationError("Use the matching supervised migration recovery command")
         if replacement:
-            from .replacement import validate_resume
-            validate_resume(enrollment, checkpoint)
             validate_passphrase(drive_passphrase)
             if backup_passphrase == drive_passphrase:
                 raise MigrationError("Independent drive recovery passphrase required")
         if checkpoint["phase"] not in ("filesystem_created", "restoring", "restore_failed", "restored"):
             raise MigrationError("Earlier conversion stage interrupted; supervised inspection required")
         raw, mappings = _raw_volume(enrollment)
-        first = stack.enter_context(_backup_volume(mount_path=BACKUP_MOUNT))
-        second = stack.enter_context(_backup_volume(mount_path=BACKUP_COPY_MOUNT))
-        if replacement:
-            from .replacement import _assert_disks, ReplacementStore
-            record = ReplacementStore().load()
-            _assert_disks(usb_system_exclusion(), raw.disk, (first[3], second[3]), source_ids=record["source_ids"])
-        if len({raw.disk, first[3], second[3]}) != 3 or len(
-                {enrollment.filesystem_uuid, first[4], second[4]}) != 3:
-            raise MigrationError("Both independent recovery drives required")
-        copies = []
-        for volume, location, prefix in ((first, BACKUP_MOUNT, "primary"),
-                                         (second, BACKUP_COPY_MOUNT, "secondary")):
-            directory, fd, mount, disk, uuid, encrypted = volume
-            if uuid != checkpoint[prefix + "_uuid"]:
-                raise MigrationError("Wrong independent recovery drive")
-            seq = _sysfs_number(disk, "diskseq")
-            name = checkpoint[prefix + "_name"]
-            with _scratch(directory, encrypted) as stage:
-                result = verify_encrypted_backup(directory / name, backup_passphrase,
-                                                 staging_directory=stage, include_manifest=True,
-                                                 timeout=max(0.001, deadline-time.monotonic()))
-            if (result.get("recovery_verified") is not True or
-                    result["ciphertext_sha256"] != checkpoint["ciphertext_sha256"] or
-                    result["manifest_sha256"] != checkpoint["manifest_sha256"] or
-                    _sysfs_number(disk, "diskseq") != seq):
-                raise MigrationError("Recovery copy does not match durable evidence")
-            info = result["file_identity"]
-            identity = (info["device"], info["inode"], result["size_bytes"],
-                        info["mtime_ns"], info["ctime_ns"])
-            stream = stack.enter_context(_open_archive(directory, name))
-            if _file_identity(os.fstat(stream.fileno())) != identity:
-                raise MigrationError("Recovery archive changed")
-            copies.append((CopyProof(location, disk, seq, uuid, name, identity,
-                                     checkpoint["ciphertext_sha256"], checkpoint["manifest_sha256"]),
-                           stream, result))
+        if computer:
+            from . import computer_migration as cm
+            record = cm.validate_resume(enrollment, checkpoint, raw)
+            copies = [stack.enter_context(cm.authenticated_archive(
+                record, backup_passphrase, raw.disk, deadline=deadline))]
+        else:
+            if replacement:
+                from .replacement import validate_resume
+                validate_resume(enrollment, checkpoint)
+            first = stack.enter_context(_backup_volume(mount_path=BACKUP_MOUNT))
+            second = stack.enter_context(_backup_volume(mount_path=BACKUP_COPY_MOUNT))
+            if replacement:
+                from .replacement import _assert_disks, ReplacementStore
+                record = ReplacementStore().load()
+                _assert_disks(usb_system_exclusion(), raw.disk, (first[3], second[3]), source_ids=record["source_ids"])
+            if len({raw.disk, first[3], second[3]}) != 3 or len(
+                    {enrollment.filesystem_uuid, first[4], second[4]}) != 3:
+                raise MigrationError("Both independent recovery drives required")
+            copies = []
+            for volume, location, prefix in ((first, BACKUP_MOUNT, "primary"),
+                                             (second, BACKUP_COPY_MOUNT, "secondary")):
+                directory, fd, mount, disk, uuid, encrypted = volume
+                if uuid != checkpoint[prefix + "_uuid"]:
+                    raise MigrationError("Wrong independent recovery drive")
+                seq = _sysfs_number(disk, "diskseq")
+                name = checkpoint[prefix + "_name"]
+                with _scratch(directory, encrypted) as stage:
+                    result = verify_encrypted_backup(directory / name, backup_passphrase,
+                                                     staging_directory=stage, include_manifest=True,
+                                                     timeout=max(0.001, deadline-time.monotonic()))
+                if (result.get("recovery_verified") is not True or
+                        result["ciphertext_sha256"] != checkpoint["ciphertext_sha256"] or
+                        result["manifest_sha256"] != checkpoint["manifest_sha256"] or
+                        _sysfs_number(disk, "diskseq") != seq):
+                    raise MigrationError("Recovery copy does not match durable evidence")
+                info = result["file_identity"]
+                identity = (info["device"], info["inode"], result["size_bytes"],
+                            info["mtime_ns"], info["ctime_ns"])
+                stream = stack.enter_context(_open_archive(directory, name))
+                if _file_identity(os.fstat(stream.fileno())) != identity:
+                    raise MigrationError("Recovery archive changed")
+                copies.append((CopyProof(location, disk, seq, uuid, name, identity,
+                                         checkpoint["ciphertext_sha256"], checkpoint["manifest_sha256"]),
+                               stream, result))
         require_service_stopped()
         fresh, mappings = _raw_volume(enrollment)
         if fresh != raw:
@@ -538,6 +567,12 @@ def resume_pending_restore(backup_passphrase, *, timeout=43200, replacement=Fals
                                                    replacement=True)
                 verify_health(since=started_at)
             store.activate_after_restore(enrollment, receipt)
+            if replacement:
+                _close_pending(enrollment, session, MOUNT)
+                _settle(replacement=True)
+                _, mappings = _raw_volume(enrollment)
+                if mappings or os.path.lexists("/dev/mapper/" + mapper_name(enrollment)):
+                    raise MigrationError("Replacement mapping cleanup not verified")
             return {"restored": True, "activated": True, "restart_required": True}
         except Exception:
             if store.load() == enrollment:
