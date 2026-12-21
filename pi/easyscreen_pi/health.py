@@ -22,6 +22,24 @@ def power_status(run=None):
         return None
 
 
+def power_health(flags):
+    """Interpret flags for ordinary equipment status only, not storage authorization."""
+    if type(flags) is not int or not 0 <= flags <= 0xffffffff:
+        return "wait", "power diagnostic unavailable or invalid"
+    active = flags & 0xf
+    historical = (flags >> 16) & 0xf
+    labels = ("undervoltage", "frequency capped", "throttled", "thermal limit")
+    if active:
+        return "down", "active: " + ", ".join(label for bit, label in enumerate(labels)
+                                              if active & (1 << bit)) + " (0x%x)" % flags
+    if historical:
+        return "wait", "occurred since boot: " + ", ".join(label for bit, label in enumerate(labels)
+                                                          if historical & (1 << bit)) + " (0x%x)" % flags
+    if flags:
+        return "wait", "unrecognized power flags (0x%x)" % flags
+    return "ok", "no power or thermal flags"
+
+
 def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
     """[{name, state, why}] for the display link, the Spotter, each SDR dongle, the GPS puck and the USB drive."""
     now = time.time() if now is None else now
@@ -75,12 +93,8 @@ def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
         add("Drive database", "ok")
     flags = power_status()
     if flags is not None:
-        if flags & 1:
-            add("Power", "down", "undervoltage detected (0x%x)" % flags)
-        elif flags & 0x10000:
-            add("Power", "wait", "undervoltage occurred since boot (0x%x)" % flags)
-        else:
-            add("Power", "ok", "flags 0x%x" % flags)
+        state, why = power_health(flags)
+        add("Power", state, why)
     return out
 
 
