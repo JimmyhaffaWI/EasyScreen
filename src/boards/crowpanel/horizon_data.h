@@ -65,7 +65,7 @@ static crowhorizon::Data makeHorizonData(const View& v,const LiveSnapshot& s,con
   snprintf(d.title,sizeof d.title,"PI ALERT");
   snprintf(d.band,sizeof d.band,"%s",piKindWord(pv.kind));
   snprintf(d.detail,sizeof d.detail,"%s%s",pv.tag,pv.appr?" - APPROACHING":"");
-  if(gAlertBtns){d.actions=true;snprintf(d.mute,sizeof d.mute,"MUTE");snprintf(d.lock,sizeof d.lock,"NOT POLICE");}
+  if(gAlertBtns){d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",piPoliceLabel());snprintf(d.lock,sizeof d.lock,"NOT POLICE");}
  }
  return d;
 }

@@ -158,9 +158,9 @@ static void scCorner(const char* s, uint16_t col, const ScCol& p) {   // MUTED /
 }
 // Bottom of the panel. Idle: the sensitivity mode (or pairing) and the phone. Alert: one button, LOCK OUT / UNLOCK where the
 // detector can lock out this alert, else MUTE / UNMUTE. Also owns the touch areas.
-static void scBottom(bool alert, const char* btn, uint8_t btnAct, const char* word, bool phone, const ScCol& p) {
+static void scBottom(bool alert, const char* btn, uint8_t btnAct, const char* word, bool phone, const ScCol& p, const char* leftBtn = "") {
   char pm[12]; piMarkText(gPv, pm, sizeof pm);
-  char key[64]; snprintf(key, sizeof key, "%d|%s|%d|%s|%d|%d|%s", (int)alert, btn, (int)btnAct, word, (int)phone, (int)gAlertBtns, pm);
+  char key[64]; snprintf(key, sizeof key, "%d|%s|%d|%s|%d|%d|%s|%s", (int)alert, btn, (int)btnAct, word, (int)phone, (int)gAlertBtns, pm, leftBtn);
   if (!chg(7, key)) return;
   tft.fillRect(246, 216, 74, 24, p.bg);
   hitClear();
@@ -173,6 +173,13 @@ static void scBottom(bool alert, const char* btn, uint8_t btnAct, const char* wo
     char t[12]; strlcpy(t, btn, sizeof t); cut(t, SM7, 66);
     drawT(t, 282, 227, MC_DATUM, p.hi, SM7);
     hitAdd(240, 208, 80, 32, btnAct);
+    if (leftBtn[0]) {                                              // a second button (the Pi's POLICE), left of the panel
+      tft.fillRoundRect(52, 216, 72, 22, 3, p.face);
+      tft.drawRoundRect(52, 216, 72, 22, 3, p.ring);
+      strlcpy(t, leftBtn, sizeof t); cut(t, SM7, 66);
+      drawT(t, 88, 227, MC_DATUM, p.hi, SM7);
+      hitAdd(48, 208, 80, 32, A_MUTE);                              // piHitsRemap: POLICE
+    }
     return;
   }
   if (!pm[0]) {
