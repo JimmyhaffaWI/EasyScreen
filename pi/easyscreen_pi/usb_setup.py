@@ -51,7 +51,7 @@ def candidate(inventory=None):
     if any(_ids_match(ids, disk) for ids in _protected_originals()):
         raise MigrationError("This is your retained original drive. It will not be erased")
     parts = disk["partitions"]
-    if len(parts) == 1 and parts[0]["filesystem"]["type"] == "crypto_LUKS":
+    if len(parts) == 1 and parts[0]["filesystem"]["type"] == "crypto_luks":
         raise MigrationError("This drive is already encrypted. It will not be erased here")
     if len(parts) != 1 or parts[0]["filesystem"]["type"] not in _PLAIN:
         raise MigrationError("The drive needs a single exFAT, FAT32 or EXT4 partition. "

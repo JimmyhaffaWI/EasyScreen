@@ -139,7 +139,7 @@ class CandidateTests(unittest.TestCase):
         self.refused([disk(system=True)], "Plug in the USB")
         self.refused([disk(system=None)], "system disk")
         self.refused([disk(), disk(number=16)], "exactly one")
-        self.refused([disk("crypto_LUKS")], "already encrypted")
+        self.refused([disk("crypto_luks")], "already encrypted")
         self.refused([disk(parts=2)], "single")
         self.refused([disk("ntfs")], "single")
 

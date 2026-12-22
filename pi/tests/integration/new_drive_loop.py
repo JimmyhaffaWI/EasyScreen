@@ -158,7 +158,7 @@ def scenario(drives, current, mount, store):
                          input=FIRST.encode(), timeout=120)
     assert key.returncode == 0, "recovery passphrase does not open the drive"
     assert "already encrypted" in refused(usb_setup.candidate)
-    print("PASS new drive: both keys, boot unlock, encrypted drive refused")
+    print("PASS new drive: both keys, boot unlock, encrypted drive refused", flush=True)
 
     # Switching drives, interrupted after the new encryption exists, then cancelled.
     current[0] = drives[1]
@@ -171,7 +171,7 @@ def scenario(drives, current, mount, store):
     assert store.load() == first
     current[0] = drives[0]
     boot_unlock(store, mount)
-    print("PASS interrupted switch: storage blocked, cancel restores the first drive")
+    print("PASS interrupted switch: storage blocked, cancel restores the first drive", flush=True)
 
     current[0] = drives[1]
     # The interrupted attempt left this spare encrypted, which setup refuses by design.
@@ -182,7 +182,7 @@ def scenario(drives, current, mount, store):
     usb_setup.quick_initialize(request(SECOND, replace_enrolled=True), stages.append)
     assert store.load().luks_uuid != first.luks_uuid
     boot_unlock(store, mount)
-    print("PASS switched to the second drive")
+    print("PASS switched to the second drive", flush=True)
 
 
 if __name__ == "__main__":
