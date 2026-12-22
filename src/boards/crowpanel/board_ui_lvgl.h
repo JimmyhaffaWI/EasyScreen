@@ -1171,7 +1171,7 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   d.mode=crowclassic::Mode::Pi;d.bandColor=pv.kind=='C'?0xA855F7:0x448AFF;d.strength=pv.str;d.meter=true;
   snprintf(d.band,sizeof d.band,"%s",piKindWord(pv.kind));
   snprintf(d.state,sizeof d.state,"%s%s",pv.tag,pv.appr?" - APPROACHING":"");
-  if(gAlertBtns){d.actions=true;snprintf(d.mute,sizeof d.mute,"MUTE");snprintf(d.lock,sizeof d.lock,"NOT POLICE");}
+  if(gAlertBtns){d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",piPoliceLabel());snprintf(d.lock,sizeof d.lock,"NOT POLICE");}
  }else{
   d.mode=crowclassic::Mode::Idle;
   snprintf(d.band,sizeof d.band,"%s",!v.linkOn?"LINK OFF":!v.connected?"SEARCHING":!fresh?"NO DATA":"CLEAR");
@@ -1471,7 +1471,7 @@ static void loop(const View& v){
      else if(action==A::Lock)alertTap(v,200,220);
     }else if(presentation==Presentation::Camera&&action==A::Mute)queueDetectorCommand("BTreqMUTE:1");
     else if(presentation==Presentation::Pi&&samePi){
-     if(action==A::Lock)piLockOut(currentPi);else if(action==A::Mute)piMute(currentPi);
+     if(action==A::Lock)piLockOut(currentPi);else if(action==A::Mute)piManualMark(currentPi);else if(gAlertBtns)piMute(currentPi);
     }
    }
 #elif CROWPANEL_NATIVE_RADAR
@@ -1498,22 +1498,23 @@ static void loop(const View& v){
      if(action==crowclassic::Action::Mute)alertTap(v,80,220);
      else if(action==crowclassic::Action::Lock)alertTap(v,200,220);
     }else if(presentation==Presentation::Camera&&action==crowclassic::Action::Mute)queueDetectorCommand("BTreqMUTE:1");
-    else if(presentation==Presentation::Pi&&(action==crowclassic::Action::Mute||action==crowclassic::Action::Lock)){
+    else if(presentation==Presentation::Pi){
      const auto currentPi=piView();
      if(currentPi.link==1&&currentPi.on&&currentPi.proto==pv.proto&&currentPi.kind==pv.kind&&strcmp(currentPi.id,pv.id)==0){
-      if(action==crowclassic::Action::Lock)piLockOut(currentPi);else piMute(currentPi);
+      if(action==crowclassic::Action::Lock)piLockOut(currentPi);else if(action==crowclassic::Action::Mute)piManualMark(currentPi);else if(gAlertBtns)piMute(currentPi);
      }
     }
    }
 #else
    if(alert){
     if(presentation==Presentation::Detector){if(!multi)alertTap(v,ux,uy);}
-    else if(presentation==Presentation::Pi&&gAlertBtns&&uy>=203&&uy<240&&ux>=0&&ux<320){
+    else if(presentation==Presentation::Pi&&gAlertBtns&&ux>=0&&ux<320&&uy>=0&&uy<240&&!(ux>=272&&uy<32)){
      const auto currentPi=piView();
      if(currentPi.link==1&&currentPi.on&&currentPi.proto==pv.proto&&
         currentPi.kind==pv.kind&&strcmp(currentPi.id,pv.id)==0){
-      if(ux>=160)piLockOut(currentPi);
-      else if(ux<159)piMute(currentPi);
+      if(uy<203)piMute(currentPi);                  // anywhere above the buttons
+      else if(ux>=160)piLockOut(currentPi);
+      else if(ux<159)piManualMark(currentPi);       // POLICE
      }
     }
    }
@@ -1600,7 +1601,7 @@ static void loop(const View& v){
    warning.dir='N';warning.bar=true;
    warning.strength=pv.str;
    snprintf(warning.note,sizeof warning.note,"%s%s",pv.tag,pv.appr?" - APPROACHING":"");
-   if(gAlertBtns&&pv.link==1){warning.mute="MUTE";warning.lock="NOT POLICE";}
+   if(gAlertBtns&&pv.link==1){warning.mute=piPoliceLabel();warning.lock="NOT POLICE";}
   }else{
    snprintf(warning.title,sizeof warning.title,"ALERT");
    snprintf(warning.note,sizeof warning.note,"Specialty alert - experimental");

@@ -1510,9 +1510,10 @@ static void runCalibration() {
 }
 
 // Optional Pi alert screen. Radar alerts continue to use the normal alert renderer.
-static struct PiPanel { Status status; Slot word, tag, approach; lv_obj_t* seg[8]; } gPiPanel;
+static struct PiPanel { Status status; Slot word, tag, approach; lv_obj_t* seg[8]; lv_obj_t* police; } gPiPanel;
 static void piPressMute(intptr_t) { piMute(gPv); }
 static void piPressLock(intptr_t) { piLockOut(gPv); }
+static void piPressPolice(intptr_t) { piManualMark(gPv); }
 static void buildPi(lv_obj_t* scr, const r8::DetSettings& d) {
   gPiPanel = PiPanel();
   gPiPanel.status = statusMake(scr, W);
@@ -1522,14 +1523,17 @@ static void buildPi(lv_obj_t* scr, const r8::DetSettings& d) {
   const int gap = 5, sw = (W-16-7*gap)/8;
   for (int i=0; i<8; i++) gPiPanel.seg[i] = box(scr, 8+i*(sw+gap), 150, sw, 22, COL_UNLIT, 3);
   const uint32_t acc = accentRGB(d);
-  Tile m = tile(scr, 8, 184, 148, 48, "MUTE", acc, &cyd_b24, false);
+  Tile m = tile(scr, 8, 184, 148, 48, "POLICE", acc, &cyd_b24, false);
   Tile n = tile(scr, 164, 184, 148, 48, "NOT POLICE", acc, &cyd_b24, false);
-  onTap(m.btn, "Mute Pi", piPressMute);
+  onTap(m.btn, "Log police", piPressPolice);
+  gPiPanel.police = m.title;
   onTap(n.btn, "Mark Pi alert", piPressLock);
   onTap(scr, "Mute Pi screen", piPressMute);
 }
 static void updatePi(const View& v) {
   statusUpdate(gPiPanel.status, v);
+  const char* police = piPoliceLabel();
+  if (strcmp(lv_label_get_text(gPiPanel.police), police)) lv_label_set_text(gPiPanel.police, police);
   const uint32_t c = gPv.kind == 'C' ? 0xB066FF : 0x2F7BFF;
   setColor(gPiPanel.word.l, c);
   slotText(gPiPanel.word, piKindWord(gPv.kind), &cyd_b28);

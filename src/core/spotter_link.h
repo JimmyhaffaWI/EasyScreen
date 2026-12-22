@@ -224,6 +224,14 @@ static void piManualStatus(char* buf,size_t n,unsigned& color) {
     color=gManualState==3?0x55E080:0xFF3B30;
   }
 }
+// The POLICE button on a Pi alert shows what became of the tap: LOGGING, LOGGED or NOT SAVED, then POLICE again.
+static const char* piPoliceLabel() {
+  static char out[12]; unsigned color = 0; out[0] = 0;
+  piManualStatus(out, sizeof out, color);
+  if (!out[0]) return "POLICE";
+  for (char* p = out; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
+  return out;
+}
 static void piMute(const PiView& pv) { if (pv.on) piQuietAdd(pv.id); }
 static void piLockOut(const PiView& pv) {                 // NOT POLICE: quiet here, and the Pi counts it against the device
   if (!pv.on) return;
