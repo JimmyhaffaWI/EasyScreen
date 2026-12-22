@@ -84,7 +84,7 @@ to the display's Spotter characteristic (service `e5c0a000-7d3b-4c6e-9e1d-53706f
 | Line | Meaning |
 |---|---|
 | `I\|<fw>\|<label>\|<position>\|<schema>` | hello, on every connect |
-| `H\|<b\|w\|r>\|<address>\|<P\|R\|F\|C\|L>\|<score>\|<best>\|<rssi>\|<rule>\|<name>[\|<tag>]` | a match: new, every 10 s while heard, or at once when 6 dB stronger. `tag` (from the Pi box, 0.3.1+): the short name the display shows for an alert, like a laser gun's name ("Body cam", "Flock cam", "Router + Ka") |
+| `H\|<b\|w\|r>\|<address>\|<P\|R\|F\|C\|L>\|<score>\|<best>\|<rssi>\|<rule>\|<name>[\|<tag>]` | a match: new, every 10 s while heard, or at once when 6 dB closer or (0.3.2+) a stronger identifying signal turns up. `tag` (from the Pi box, 0.3.1+): the short name the display shows for an alert, like a laser gun's name ("Body cam", "Flock cam", "Router + Ka") |
 | `G\|<b\|w\|r>\|<address>` | not heard for 60 s |
 | `S\|<uptime s>\|<ble adv/s>\|<wifi frames/s>\|<tracked>` | status, every 5 s in Spotter 0.3.1 (30 s in older versions) |
 | `W\|<n>\|<names>` | (Pi box 0.3.3+) how many of the Pi's inputs aren't working, and which (Spotter, SDR1/SDR2, USB drive). The display shows `+PI ?` in amber while n > 0, and the names in Diagnostics |

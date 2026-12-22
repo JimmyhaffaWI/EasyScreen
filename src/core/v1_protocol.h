@@ -248,6 +248,7 @@ class State {
       if (r.count == 0) { pending_.clear(); expect_ = 0; bool ch = !table.empty(); table.clear(); return ch; }
       if (r.index < 1 || r.index > r.count) return false;
       if (r.index == 1 || r.count != expect_) { pending_.clear(); expect_ = r.count; }
+      if (r.index != (int)pending_.size() + 1) { pending_.clear(); expect_ = 0; return false; }   // a row was missed
       pending_.push_back(r);
       if (r.index == r.count) {
         table = pending_; pending_.clear(); expect_ = 0;

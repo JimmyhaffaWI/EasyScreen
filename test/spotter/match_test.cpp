@@ -49,6 +49,13 @@ int main() {
   std::vector<uint8_t> cad = {0x0C, 0x16, 0x6C, 0xFE}; const char* cs = "X87002FP4"; for (int i = 0; i < 9; i++) cad.push_back(cs[i]);
   r = ble(cad, {0x5a, 1, 2, 3, 4, 5}, 1);
   CHECK(!r.alert());
+  // 8. Re-sighting: a stronger identifying signal replaces a label made of weak hints, even with a lower total.
+  SpotResult seen, later;
+  seen.add(45, SC_FLEET, "maker id"); seen.add(30, SC_FLEET, "prefix");
+  later.add(70, SC_POLICE, "police name");
+  CHECK(spotMerge(seen, later) && seen.alert() && seen.cat == SC_POLICE && seen.score == 75);
+  SpotResult weak; weak.add(30, SC_FLEET, "prefix");
+  CHECK(!spotMerge(seen, weak) && seen.cat == SC_POLICE && seen.best == 70 && seen.score == 75);
   printf("%d signatures, %s\n", SPOT_SIG_N, fails ? "FAILED" : "all passed");
   return fails ? 1 : 0;
 }
