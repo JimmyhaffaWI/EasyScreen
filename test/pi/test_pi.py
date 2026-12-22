@@ -835,7 +835,8 @@ class HealthAndAccuracy(unittest.TestCase):
         log._count(True, {}, None, 9000)                  # police nobody alerted on
         now[0] = 10000
         a = log.accuracy()
-        self.assertEqual(a["total"], {"encounters": 5, "right": 1, "wrong": 1, "unknown": 3, "hints": 1})
+        self.assertEqual(a["total"], {"encounters": 5, "right": 1, "wrong": 1, "unknown": 3, "hints": 1,
+                                      "guess_right": 0, "guess_wrong": 0})
         self.assertEqual((a["police_marks"], a["not_marks"], a["device_marks"], a["no_pi_alert"], a["no_detector_alert"]), (3, 2, 2, 1, 3))
         self.assertIsNone(a["rules"][0]["percent"])
 
@@ -846,9 +847,21 @@ class HealthAndAccuracy(unittest.TestCase):
         log.mark(True, t=1005, info={"basis": "believed"})
         a = log.accuracy()
         self.assertEqual((a["total"]["right"], a["total"]["unknown"], a["police_marks"], a["guessed_marks"]), (0, 1, 0, 1))
+        self.assertEqual((a["total"]["guess_right"], a["versions"][0]["guess_right_of"]), (1, [0.5, 0.5]))
         log.mark(True, t=1006, info={"basis": "seen"})
         a = log.accuracy()
         self.assertEqual((a["total"]["right"], a["police_marks"], a["seen_marks"]), (1, 1, 1))
+
+    def test_guess_counts_half_when_learning(self):
+        from easyscreen_pi import eventlog
+        log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 2000.0)
+        log.seen(["oui:00:11:22"], t=1000)
+        for _ in range(3):
+            log.mark(True, t=1001, info={"basis": "believed"})
+        self.assertEqual(log.learn_table()["suggest_police"], [])                  # 1.5: not yet two sightings' worth
+        log.mark(True, t=1001, info={"basis": "believed"})
+        self.assertEqual(log.learn_table()["suggest_police"][0]["pos"], 2)
+        self.assertEqual(log.share_patterns()[0]["pos"], 2)
 
     def test_private_looking_rows_are_left_out(self):
         from easyscreen_pi.privacy import safe_rows

@@ -66,6 +66,9 @@ def km(lat1, lon1, lat2, lon2):
     return 12742 * math.asin(math.sqrt(min(1.0, a)))
 
 
+GUESS_WEIGHT = 0.5      # a mark tapped without seeing the source counts half as much as a sighting
+
+
 def guessed(mark):
     """Tapped without seeing the source. Older marks and display taps have no basis and are not guesses."""
     return mark["info"].get("basis") == "believed"
@@ -92,6 +95,10 @@ class EventLog:
             CREATE TABLE IF NOT EXISTS learn (key TEXT PRIMARY KEY, descr TEXT, pos INTEGER DEFAULT 0, neg INTEGER DEFAULT 0,
                 status TEXT DEFAULT 'candidate', first REAL, last REAL);
         """)
+        have = {c[1] for c in self.db.execute("PRAGMA table_info(learn)")}
+        for col in ("gpos", "gneg"):                      # guesses, counted apart from pos / neg
+            if col not in have:
+                self.db.execute("ALTER TABLE learn ADD COLUMN %s INTEGER DEFAULT 0" % col)
         self.db.commit()
         self._status = {r[0]: r[1] for r in self.db.execute("SELECT key, status FROM learn WHERE status != 'candidate'")}
         self.recent = []                                      # (t, [feature keys]) of the last few minutes, for marks
@@ -246,7 +253,7 @@ class EventLog:
 
     def _count(self, police, keys, pos, t, info=None):
         """The counts and the mark's own log entry go in ONE transaction: all of it is saved, or none of it."""
-        col = "pos" if police else "neg"
+        col = ("g" if (info or {}).get("basis") == "believed" else "") + ("pos" if police else "neg")
         lat, lon = (pos or (None, None))[:2]
         ignored = []
         with self.lock:
@@ -255,7 +262,8 @@ class EventLog:
                     self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (k, d, t, t))
                     self.db.execute("UPDATE learn SET %s = %s + 1, last = ? WHERE key = ?" % (col, col), (t, k))
                     if not police and k.startswith("id:"):            # one device marked "not police" twice, never police
-                        row = self.db.execute("SELECT pos, neg, status FROM learn WHERE key = ?", (k,)).fetchone()
+                        row = self.db.execute("SELECT pos + gpos * %s, neg + gneg * %s, status FROM learn WHERE key = ?" % (GUESS_WEIGHT, GUESS_WEIGHT),
+                                              (k,)).fetchone()
                         if row and row[0] == 0 and row[1] >= 2 and row[2] == "candidate":
                             self.db.execute("UPDATE learn SET status = 'ignore' WHERE key = ?", (k,))
                             ignored.append(k)
@@ -299,9 +307,11 @@ class EventLog:
     # ---- reading (phone page)
     def learn_table(self):
         with self.lock:
-            rows = self.db.execute("SELECT key, descr, pos, neg, status, last FROM learn ORDER BY last DESC LIMIT 400").fetchall()
+            rows = self.db.execute("SELECT key, descr, pos + gpos * %s, neg + gneg * %s, status, last FROM learn "
+                                   "ORDER BY last DESC LIMIT 400" % (GUESS_WEIGHT, GUESS_WEIGHT)).fetchall()
         out = {"rules": [], "ignored": [], "suggest_police": [], "suggest_ignore": []}
         for k, d, p, n, st, last in rows:
+            p, n = (int(x) if x == int(x) else x for x in (p, n))
             r = {"key": k, "desc": d, "pos": p, "neg": n, "last": last}
             if st == "rule":
                 out["rules"].append(r)
@@ -405,7 +415,7 @@ class EventLog:
             return e["label"] or e["kind"] or "?"
 
         def blank():
-            return {"encounters": 0, "right": 0, "wrong": 0, "unknown": 0, "hints": 0}
+            return {"encounters": 0, "right": 0, "wrong": 0, "unknown": 0, "hints": 0, "guess_right": 0, "guess_wrong": 0}
         encounters, rules, versions, total = [], {}, {}, blank()
         for e in ev:
             if e["src"] not in ("hit", "combo"):
@@ -418,20 +428,31 @@ class EventLog:
                 encounters[-1].append(e)
             else:
                 encounters.append([e])
+        guesses = [m for m in labels if guessed(m)]
         for alerts in encounters:
-            kinds = {m["kind"] for m in marks
-                     if any(m["t"] - MARK_BEFORE_S <= e["t"] <= m["t"] + MARK_AFTER_S for e in alerts)}
+            def covering(ms):
+                return {m["kind"] for m in ms
+                        if any(m["t"] - MARK_BEFORE_S <= e["t"] <= m["t"] + MARK_AFTER_S for e in alerts)}
+            kinds = covering(marks)
             outcome = "right" if kinds == {"police"} else "wrong" if kinds == {"not"} else "unknown"
+            hunch = covering(guesses) if not kinds else set()      # a sighting always decides over a guess
+            guess = "guess_right" if hunch == {"police"} else "guess_wrong" if hunch == {"not"} else None
             rows = [total]
             rows += [rules.setdefault(k, blank()) for k in {(rule(e), version(e)) for e in alerts}]
             rows += [versions.setdefault(v, blank()) for v in {version(e) for e in alerts}]
             for x in rows:
                 x["encounters"] += 1
                 x[outcome] += 1
+                if guess:
+                    x[guess] += 1
 
         def share(x):
             n = x["right"] + x["wrong"]
             x["percent"] = round(100.0 * x["right"] / n) if n >= SHOW_PERCENT_FROM else None
+            right = x["right"] + GUESS_WEIGHT * x["guess_right"]
+            total = n + GUESS_WEIGHT * (x["guess_right"] + x["guess_wrong"])
+            x["guess_right_of"] = [right, total]
+            x["guess_percent"] = round(100.0 * right / total) if total >= SHOW_PERCENT_FROM else None
             return x
         police_marks = [m for m in marks if m["kind"] == "police"]
 
@@ -510,7 +531,7 @@ class EventLog:
           device name ("Jim's iPhone");
         - only patterns that a mark or your own Learn-tab choice actually said something about."""
         with self.lock:
-            rows = self.db.execute("SELECT key, descr, pos, neg, status FROM learn").fetchall()
+            rows = self.db.execute("SELECT key, descr, pos + gpos / 2, neg + gneg / 2, status FROM learn").fetchall()
         out = []
         for k, d, p, n, st in rows:
             if k.startswith("id:") or not (p or n or st in ("rule", "ignore")):
