@@ -1,6 +1,6 @@
 # Batch 11A: what counts as a right or wrong alert
 
-Status: PROPOSED, for the owner to review. A definition only; no Pi or Windows app behavior changes.
+Status: approved by the owner (merged 2026-12-22). A definition only; no Pi or Windows app behavior changes.
 
 ## Terms
 - **Alert:** a Pi hit or combination with score 70 or higher. Lower scores are **hints** and are reported separately.
