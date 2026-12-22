@@ -55,7 +55,7 @@ strength. K frequencies alone do not prove the source is police.
 - **Share automatic learning — privacy filtered** in the Learn tab previews a cumulative JSON report containing only
   repeated allowlisted technical signatures, aggregate counts, mean phase peaks, and firmware versions. No individual
   encounters, routes, location/state, timestamps, box IDs, full MACs, randomized prefixes, serials, arbitrary
-  advertised names, or Wi-Fi SSIDs are exported. The user decides whether to send; configure a recipient under
+  advertised names, or Wi-Fi SSIDs are exported. The user decides whether to send; the default recipient is easyscreenpi@outlook.com and can be changed or cleared under
   Settings > Share email. Email opens the user's mail app, and they attach the downloaded report.
 - For maintainer review, run `python3 tools/summarize_radar_learning.py report1.json report2.json` with one latest
   report per contributor. Exact duplicates are ignored, but anonymous overlapping cumulative reports cannot be

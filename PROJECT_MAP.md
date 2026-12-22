@@ -304,3 +304,4 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 
 - `pi/tests/installer_simulator/index.html` — S4–S6 standalone offline fictional wizard.
 - `pi/tests/installer_simulator/simulator.test.cjs` — model and simulated DOM regression suite.
+- `pi/tests/test_report_recipient.py` — default intelligence report email and explicit recipient override/download-only regression.

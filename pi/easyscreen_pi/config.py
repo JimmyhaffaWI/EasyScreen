@@ -66,7 +66,7 @@ DEFAULTS = {
     # Share what it learned (Learn tab): the anonymous file goes by email to whoever keeps the community list.
     "learning": {"enabled": "yes", "min_strength": "5", "k_tolerance_mhz": "5"},
     "share": {
-        "email": "",                 # where the Email button sends it; empty: Download only
+        "email": "easyscreenpi@outlook.com",  # default report recipient; empty: Download only
     },
     "update": {
         "repo": "JimmyhaffaWI/EasyScreen",
