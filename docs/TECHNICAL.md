@@ -10,7 +10,7 @@ A browser-based tool (`tools/`, built into `R8-CYD-Tool.html`) flashes the firmw
 > **Unofficial.** This project is not made, endorsed or supported by Uniden. "Uniden", "R8", "R9" and the other names are the
 > property of their owners. The Bluetooth protocol was worked out by watching the detector's behaviour.
 > **Use at your own risk.** Radar detectors are restricted or illegal in some places, and a display must never distract you from driving.
-> The R9/R9W and T4-S3 support is untested on real hardware.
+> The R9 (non-W) has not been tested separately but should work the same as the R9W.
 
 ## Repository folders and building
 One firmware for every supported display: a shared core, a thin layer per board, and one PlatformIO environment per board
