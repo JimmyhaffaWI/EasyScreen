@@ -142,7 +142,7 @@ def boot_unlock(store, mount):
 def refused(action):
     try:
         action()
-    except MigrationError as exc:
+    except (MigrationError, enroll.SecureStorageError) as exc:
         return str(exc)
     raise AssertionError("Expected refusal")
 
