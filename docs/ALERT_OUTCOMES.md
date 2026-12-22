@@ -44,12 +44,10 @@ Show a percentage only from 30 right-or-wrong encounters; below that show the co
 only good to about 17 points either way, and at 100 about 10. Always show the count beside the percentage.
 Keep results from different Pi versions and different rules separate.
 
-## Where today's "How right has it been?" differs
-1. It counts every hit, so one police car with many hits counts many times.
-2. It includes hints in "right".
-3. It shows a percentage from any sample size.
-4. NOT POLICE on a Pi alert is stored as an ordinary "Not police" mark, so it can mark nearby hits wrong.
-   (LOCK OUT on a radar alert goes to the detector and saves no Pi mark.)
-5. Marks do not record Seen or Believed.
+## The Accuracy page (Pi 0.3.32)
+It follows the rules above: counted per encounter, hints apart, device-only marks label nothing, percentages from 30,
+and rules and Pi versions kept separate.
 
-Changing these is a later batch. Item 4 should go first, because it affects marks being collected now.
+Still different:
+- Marks do not record Seen or Believed, so every "Police here" or "Not police" counts the same.
+- The "Share what it learned" file still counts every hit (its format is unchanged).

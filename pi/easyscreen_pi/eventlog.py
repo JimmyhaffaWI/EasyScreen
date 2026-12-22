@@ -19,6 +19,8 @@ from .learning import Evidence, Capture
 log = logging.getLogger("learning")
 
 MARK_BEFORE_S = 120          # a mark covers what was around in the two minutes before it...
+ENCOUNTER_GAP_S = 60       # a new encounter after this long with no alert (docs/ALERT_OUTCOMES.md)
+SHOW_PERCENT_FROM = 30     # right-or-wrong encounters needed before a percentage is shown
 MARK_AFTER_S = 15            # ...and just after
 COMMON_CIDS = {"004c", "0006", "00e0", "0075", "0087", "0157", "038f", "02e5"}   # Apple, Microsoft, Google, Samsung, ...
 
@@ -231,7 +233,7 @@ class EventLog:
     def mark_keys(self, police, keys, pos=None, t=None, descs=None):
         """A mark on one device (the display's LOCK OUT on a Pi alert): only its own feature keys count."""
         t = self.clock() if t is None else t
-        return self._count(police, {k: (descs or {}).get(k, k) for k in keys}, pos, t)
+        return self._count(police, {k: (descs or {}).get(k, k) for k in keys}, pos, t, info={"scope": "device"})
 
     def _count(self, police, keys, pos, t, info=None):
         """The counts and the mark's own log entry go in ONE transaction: all of it is saved, or none of it."""
@@ -351,7 +353,75 @@ class EventLog:
         }
 
     def accuracy(self, t0=0, t1=None):
-        """How right the Pi has been, from your marks. A hit or combination counts for the mark that covers it (the
+        """The Accuracy page, as docs/ALERT_OUTCOMES.md defines it: counted per encounter, not per hit.
+
+        Alerts (score 70+) less than a minute apart are one encounter. It is right if "Police here" covers it, wrong if
+        "Not police" does, unknown with no mark or both. NOT POLICE on a Pi alert judges that device only, so it labels
+        nothing here. Hints are counted apart. A percentage appears only from SHOW_PERCENT_FROM right-or-wrong."""
+        ev = self.events(t0, t1, srcs=("det", "hit", "combo", "mark", "lockout"), limit=200000)
+        lockouts = [e["t"] for e in ev if e["src"] == "lockout"]
+
+        def device_only(m):     # marks saved before 0.3.32 have no scope: the lockout logged with them says so
+            return m["info"].get("scope") == "device" or (
+                m["kind"] == "not" and "scope" not in m["info"] and any(0 <= t - m["t"] <= 2 for t in lockouts))
+        marks = [e for e in ev if e["src"] == "mark" and not device_only(e)]
+
+        def version(e):
+            return e["info"].get("v") or "before 0.3.3"
+
+        def rule(e):
+            if e["src"] == "combo":
+                return "Combination: " + (e["info"].get("parts") or "?")
+            return e["label"] or e["kind"] or "?"
+
+        def blank():
+            return {"encounters": 0, "right": 0, "wrong": 0, "unknown": 0, "hints": 0}
+        encounters, rules, versions, total = [], {}, {}, blank()
+        for e in ev:
+            if e["src"] not in ("hit", "combo"):
+                continue
+            if (e["score"] or 0) < 70:
+                rules.setdefault((rule(e), version(e)), blank())["hints"] += 1
+                versions.setdefault(version(e), blank())["hints"] += 1
+                total["hints"] += 1
+            elif encounters and e["t"] - encounters[-1][-1]["t"] < ENCOUNTER_GAP_S:
+                encounters[-1].append(e)
+            else:
+                encounters.append([e])
+        for alerts in encounters:
+            kinds = {m["kind"] for m in marks
+                     if any(m["t"] - MARK_BEFORE_S <= e["t"] <= m["t"] + MARK_AFTER_S for e in alerts)}
+            outcome = "right" if kinds == {"police"} else "wrong" if kinds == {"not"} else "unknown"
+            rows = [total]
+            rows += [rules.setdefault(k, blank()) for k in {(rule(e), version(e)) for e in alerts}]
+            rows += [versions.setdefault(v, blank()) for v in {version(e) for e in alerts}]
+            for x in rows:
+                x["encounters"] += 1
+                x[outcome] += 1
+
+        def share(x):
+            n = x["right"] + x["wrong"]
+            x["percent"] = round(100.0 * x["right"] / n) if n >= SHOW_PERCENT_FROM else None
+            return x
+        police_marks = [m for m in marks if m["kind"] == "police"]
+
+        def missed(srcs, min_score=0):
+            return [not any(e["src"] in srcs and (e["score"] or 0) >= min_score
+                            and m["t"] - MARK_BEFORE_S <= e["t"] <= m["t"] + MARK_AFTER_S for e in ev) for m in police_marks]
+        no_pi, no_detector = missed(("hit", "combo"), 70), missed(("det",))
+        return {
+            "total": total,  # no percentage: it would mix rules and versions
+            "rules": sorted(({"name": n, "version": v, **share(x)} for (n, v), x in rules.items()),
+                            key=lambda r: (-(r["right"] + r["wrong"]), r["name"], r["version"])),
+            "versions": sorted(({"name": k, **share(x)} for k, x in versions.items()), key=lambda r: r["name"]),
+            "police_marks": len(police_marks), "not_marks": sum(1 for m in marks if m["kind"] == "not"),
+            "device_marks": sum(1 for e in ev if e["src"] == "mark" and device_only(e)),
+            "no_pi_alert": sum(no_pi), "no_detector_alert": sum(no_detector),
+            "percent_from": SHOW_PERCENT_FROM,
+        }
+
+    def hit_accuracy(self, t0=0, t1=None):
+        """Per-hit counts, kept unchanged for the "Share what it learned" file (format 1). How right the Pi has been, from your marks. A hit or combination counts for the mark that covers it (the
         mark's 2 minutes before / 15 s after; the nearest one if two do): "police", "not police", or unmarked.
         Per rule and kind of combination, per program version, and how many police marks the Pi and your detector
         had alerted on."""
