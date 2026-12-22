@@ -59,6 +59,16 @@ struct SpotResult {
   }
 };
 
+// A later sighting of the same device: the score only grows, and a stronger identifying signal takes over the label even
+// when its total is lower, so weak hints that added up can't hide an alert. True when the strongest signal got stronger.
+static inline bool spotMerge(SpotResult& seen, const SpotResult& now) {
+  const int score = now.score > seen.score ? now.score : seen.score;
+  const bool stronger = now.best > seen.best;
+  if (stronger) seen = now;
+  seen.score = score;
+  return stronger;
+}
+
 // ------------------------------------------------------------------ helpers
 static inline void spotMacStr(const uint8_t a[6], char out[18]) {   // a in display order
   snprintf(out, 18, "%02x:%02x:%02x:%02x:%02x:%02x", a[0], a[1], a[2], a[3], a[4], a[5]);
