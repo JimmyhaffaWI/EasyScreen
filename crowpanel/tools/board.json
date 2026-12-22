@@ -1,6 +1,6 @@
 {
   "id": "crowpanel",
-  "button": "CroPanel Advance 3.5",
+  "button": "CrowPanel Advance 3.5",
   "ds1": true,
   "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
   "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin",
@@ -8,7 +8,7 @@
     {
       "name": "Strata",
       "by": "Jimmyhaffa",
-      "desc": "Native 480 \u00d7 320 Strata dashboard.",
+      "desc": "Seven selectable home panels, vehicle branding, clock, full-width single-radar alerts and optional Pi status. Current firmware geometry rendered with sample data and host fonts.",
       "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
       "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin",
       "shots": [
@@ -21,16 +21,36 @@
           "Compass"
         ],
         [
-          "docs/images/crowpanel-strata-theme/brand.png",
-          "Vehicle logo and compass"
-        ],
-        [
           "docs/images/crowpanel-strata-theme/clock.png",
           "Clock"
         ],
         [
+          "docs/images/crowpanel-strata-theme/brand-compass.png",
+          "Brand and compass"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/brand-heading.png",
+          "Brand and heading"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/brand-links.png",
+          "Brand and connections"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/brand-only.png",
+          "Brand only"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/connecting.png",
+          "Disconnected"
+        ],
+        [
+          "docs/images/crowpanel-strata-theme/pi-idle.png",
+          "Connected Pi indicator"
+        ],
+        [
           "docs/images/crowpanel-strata-theme/alert.png",
-          "Front Ka alert"
+          "Single radar alert"
         ],
         [
           "docs/images/crowpanel-strata-theme/laser.png",
@@ -71,7 +91,7 @@
     {
       "name": "Uniden",
       "by": "Vortex Radar",
-      "desc": "EasyScreen Uniden look tailored to the 480 \u00d7 320 CrowPanel.",
+      "desc": "480 \u00d7 320 Uniden look with selectable information panel, optional scanning bar, status icons and connected Pi controls.",
       "real": "crowpanel_uniden/dist/crowpanel_uniden-full-0x0.bin",
       "demo": "crowpanel_uniden/dist/crowpanel_uniden_demo-full-0x0.bin",
       "optionalUntilPublished": true,

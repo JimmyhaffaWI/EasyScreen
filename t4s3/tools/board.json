@@ -131,7 +131,7 @@
   {
    "name": "Horizon",
    "by": "Jimmyhaffa",
-   "desc": "An ambient dashboard: a night sky over layered hills and a road, your speed big in the middle with Detector and Phone cards and a status bar. An alert is one rounded amber panel (red for laser, grey when muted or locked out) with the band, frequency, a direction badge and strength bars. Four scenes: Twilight, Desert, Forest, Midnight.",
+   "desc": "An ambient dashboard: a night sky over layered hills and a road, your speed big in the middle with Detector and Phone cards and a status bar. An alert is one rounded amber panel (red for laser, grey when muted or locked out) with the band, frequency, a direction badge and strength bars. Four scenes: Twilight, Desert, Forest, Midnight. Older preview captures may show the previous Horizon title; the current dashboard omits it.",
    "shots": [
     [
      "docs/images/t4s3-horizon-theme/landscape-01_idle.png",
@@ -193,7 +193,7 @@
   {
    "name": "Strata",
    "by": "Jimmyhaffa",
-   "desc": "Horizontal status rails, selectable speedometer, compass, clock and vehicle brand panels. Screenshots from the device UI simulator.",
+   "desc": "Seven selectable home panels, vehicle branding, clock, full-width single-radar alerts and optional Pi status. Current firmware geometry rendered with sample data and host fonts.",
    "real": "t4s3/dist/t4s3_strata-full-0x0.bin",
    "demo": "t4s3/dist/t4s3_strata_demo-full-0x0.bin",
    "shots": [
@@ -230,20 +230,12 @@
      "Disconnected"
     ],
     [
+     "docs/images/t4s3-strata-theme/pi-idle.png",
+     "Connected Pi indicator"
+    ],
+    [
      "docs/images/t4s3-strata-theme/alert.png",
-     "Radar alert (shared alert screen)"
-    ],
-    [
-     "docs/images/t4s3-strata-theme/menu.png",
-     "Home panel settings"
-    ],
-    [
-     "docs/images/t4s3-strata-theme/vehicle-settings.png",
-     "Vehicle logo and model settings"
-    ],
-    [
-     "docs/images/t4s3-strata-theme/clock-settings.png",
-     "Local clock settings"
+     "Single radar alert"
     ]
    ]
   }

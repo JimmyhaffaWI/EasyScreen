@@ -17,13 +17,13 @@ A standalone Bluetooth touchscreen display for your radar detector. See radar an
 
 | Display | Status |
 | --- | --- |
-| Cheap Yellow Display (CYD), ESP32-2432S028R, 2.8-inch | Supported |
-| LilyGO T4-S3 | Supported |
-| Elecrow CrowPanel Advance ESP32-S3, 3.5-inch IPS | Coming soon |
+| Cheap Yellow Display (CYD), ESP32-2432S028R, 2.8-inch (320 × 240) | Supported; eight looks |
+| LilyGO T4-S3, 2.41-inch AMOLED (600 × 450) | Supported; eight looks |
+| Elecrow CrowPanel Advance 3.5-inch ESP32-S3 IPS (480 × 320) | Supported; Strata, Classic, Uniden and Horizon |
 
 ### Radar detectors
 
-Both supported displays share the same detector protocol code and support the same detector models:
+All three display families share the same detector protocol code and support the same detector models:
 
 - **Uniden:** R4, R4W, R8, R8W, R9 and R9W
 - **Radenso:** DS1
@@ -33,7 +33,7 @@ Some combinations still need physical testing. R9 (non-W) remains untested; DS1 
 
 ## Choose your look
 
-Eight themes, each with its own style. Here are examples of the home and radar alert screens.
+Eight looks are available on CYD and LilyGO T4-S3; the CrowPanel Advance supports Strata, Classic, Uniden and Horizon. Choose your exact board in the installer to see its available looks. Here are examples of the home and radar alert screens.
 
 | Look | Home | Radar alert |
 | --- | --- | --- |
@@ -46,6 +46,18 @@ Eight themes, each with its own style. Here are examples of the home and radar a
 | **Nexus** | <img src="docs/images/cyd-nexus-theme/idle.png" alt="Nexus home" width="150"> | <img src="docs/images/cyd-nexus-theme/alert.png" alt="Nexus alert" width="150"> |
 | **Strata** | <img src="docs/images/cyd-strata-theme/idle.png" alt="Strata home" width="150"> | <img src="docs/images/cyd-strata-theme/alert.png" alt="Strata alert" width="150"> |
 
+### Strata on each display
+
+The current Strata layout has seven selectable home panels, vehicle branding, clock and connection indicators. The single-radar alert screen shows direction and strength instead of speed. The optional Pi indicator appears when connected.
+
+| Display | Speedometer | Vehicle & compass | Radar alert |
+| --- | --- | --- | --- |
+| CYD 2.8 | <img src="docs/images/cyd-strata-theme/idle.png" width="180" alt="CYD Strata speedometer"> | <img src="docs/images/cyd-strata-theme/brand-compass.png" width="180" alt="CYD Strata vehicle compass"> | <img src="docs/images/cyd-strata-theme/alert.png" width="180" alt="CYD Strata single alert"> |
+| LilyGO T4-S3 | <img src="docs/images/t4s3-strata-theme/idle.png" width="180" alt="LilyGO Strata speedometer"> | <img src="docs/images/t4s3-strata-theme/brand-compass.png" width="180" alt="LilyGO Strata vehicle compass"> | <img src="docs/images/t4s3-strata-theme/alert.png" width="180" alt="LilyGO Strata single alert"> |
+| CrowPanel Advance 3.5 | <img src="docs/images/crowpanel-strata-theme/idle.png" width="180" alt="CrowPanel Strata speedometer"> | <img src="docs/images/crowpanel-strata-theme/brand-compass.png" width="180" alt="CrowPanel Strata vehicle compass"> | <img src="docs/images/crowpanel-strata-theme/alert.png" width="180" alt="CrowPanel Strata single alert"> |
+
+Strata previews render the current shared firmware drawing code at each board's landscape resolution, with sample telemetry and host substitute fonts. They are not physical screen captures.
+
 [More theme previews](docs/THEMES.md)
 
 ## Getting started
@@ -54,13 +66,13 @@ Eight themes, each with its own style. Here are examples of the home and radar a
 2. Connect your display with a USB data cable.
 3. Select your board, look and Real or Demo build, then flash it.
 4. Put your detector into Bluetooth pairing mode and power on EasyScreen.
-5. Open the display menu to customize brightness, colors and layout.
+5. Open the display menu to customize brightness, colors and layout. Step 4 of the installer shows only the supported USB settings for the selected board/look; it also explains settings that must be adjusted on the display. Connect and confirm the installed look before changing values.
 
 Demo mode shows simulated alerts without a detector. For compatible phone apps such as R/Tach, pair the phone with EasyScreen after pairing the detector; see the [setup guide](docs/SETUP.md).
 
 ## Updates
 
-After the initial USB installation, use **Menu > Software Update** (or **Update**) to connect to Wi-Fi, check for updates and install the latest version. Your installed look is retained. The [setup guide](docs/SETUP.md) explains pairing and recovery; the CYD also supports a local Wi-Fi update upload.
+After the initial USB installation, use **Menu > Software Update** (or **Update**) to connect to Wi-Fi, check for updates and install the latest version. Your installed look is retained. The [setup guide](docs/SETUP.md) explains pairing and recovery; the CYD also supports a local Wi-Fi update upload. On CrowPanel, use Settings > Connections > Wi-Fi setup and Settings > System > Software update.
 
 ## Optional Pi + Spotter system
 

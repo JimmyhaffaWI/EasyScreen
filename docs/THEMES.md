@@ -1,6 +1,6 @@
 # Theme preview
 
-Two displays, several looks. The default look on both is **Uniden** (by Vortex Radar; formerly called Vortex), next to Classic, Scope, Redline, Valentine One and Horizon.
+Three display families, eight looks on CYD and LilyGO T4-S3; CrowPanel Advance 3.5 supports Strata, Classic, Uniden and Horizon. Uniden retains Vortex Radar attribution (formerly called Vortex).
 The T4-S3 shots are captured from the display over USB; the CYD shots below are rendered from the real drawing code on a PC
 (see [CYD themes](#cyd-themes)), not photographed.
 
@@ -168,7 +168,7 @@ Text is Share Tech Mono (SIL Open Font License 1.1), made into GFX fonts with `t
 
 Rendered with `test/cyd_classic_sim/build.sh scope`.
 
-## Horizon (CYD and T4-S3)
+## Horizon (CYD, T4-S3 and CrowPanel Advance 3.5)
 
 An ambient "dashboard" look: a night sky over three layers of hills, a soft moon and a road, with your speed big in the
 middle, a **Detector** card and a **Phone** card beside it, a status pill ("No active radar alerts") and a status bar along
@@ -182,13 +182,15 @@ Midnight (preference key `hzscene`). Text is FreeSans (GNU FreeFont).
 |---|---|---|
 | CYD (320 x 240) | `cyd_horizon`, `cyd_horizon_demo` (Wi-Fi updates from `cyd_horizon/dist/`) | `src/boards/cyd/cyd_horizon.h` (flag `-DCYD_HORIZON=1`) |
 | T4-S3 (600 x 450, 450 x 600) | `t4s3_horizon`, `t4s3_horizon_demo` (`t4s3/dist/latest-horizon.json`) | `src/boards/t4s3/t4s3_horizon.h` (flag `-DTHEME_HORIZON=1`) |
-| CrowPanel 3.5" (test-branch, untested) | `crowpanel_horizon`, `crowpanel_horizon_demo` (`crowpanel_horizon/dist/`) | the CYD's `cyd_horizon.h`, drawn at 320 x 240 like the other CrowPanel screens until its 480 x 320 layout pass |
+| CrowPanel Advance 3.5" | `crowpanel_horizon`, `crowpanel_horizon_demo` (`crowpanel_horizon/dist/`) | native 480 × 320 Horizon rendition (`src/boards/crowpanel/horizon_native.h`) |
 
 With a Pi box linked, the Phone card and the PHONE cell show the "+PI" mark, a radar alert's head line adds "+POLICE" or
 "+CAMERA" while the Pi has one, and a Pi alert on its own gets a Horizon panel of its own (blue police, purple camera)
 with MUTE and NOT POLICE (CYD, test-branch).
 
 The scene is drawn from the 480 x 320 design at one scale (the screen's height), so the moon stays round in portrait.
+
+The LilyGO Horizon pictures below are earlier captures; the current renderer no longer shows the previous Horizon title.
 
 | | |
 |---|---|
@@ -219,16 +221,19 @@ The gallery is rendered by the existing host simulators using the native UI:
 `test/t4s3_ui_sim/build.sh /tmp/nexus nexus land` (or `port`).
 
 ### Strata
-Native horizontal status rails and a shared center-panel layout for CYD and T4-S3.
-Tap the idle middle to cycle seven panels: arc speed, compass, local clock, brand + compass,
-brand + heading, brand + connections and brand only. Choose a panel and brand under
-Info Box (CYD) or Home panel (T4-S3); preferences persist separately from other looks.
-Vehicle setup offers make, editable model, make logo, text-only and the existing Dodge / R/T custom logo choices. The compressed logo library is shared across both boards, with one decoded logo cached in RAM.
-Heading comes from the current detector's cardinal report (not an invented exact degree).
-Clock settings offers time zone (US, UTC and selected international presets), 12/24 hour format, and automatic daylight saving for zones that observe it. Enter local date/time in YYYYMMDDHHMM 24-hour form (for example, 202612161430 for December 16, 2026 at 2:30 PM), or set up Wi-Fi and tap Sync / restart while parked; this temporarily pauses Bluetooth, synchronizes time, and restarts without checking for or installing firmware. Zone and format are saved. The ESP32 clock cannot track elapsed time across a complete power loss without an independent RTC, so set/sync again when the clock is unset. No Pi or phone is required.
-The existing common alert, mute, lockout, camera and settings screens are retained.
-Main has no persistent Pi or laser accessory link telemetry: no speculative status rows
-are rendered. Accessory integration can be added when a validated main-branch link API exists.
-The installer previews are rendered by the native CYD/T4-S3 host UI simulators, with simulated telemetry, including alert and settings examples.
+
+Available on CYD (320 × 240), LilyGO T4-S3 (600 × 450 landscape) and CrowPanel Advance 3.5 (480 × 320). Strata uses horizontal status rails and a shared layout with seven home panels: arc speed, compass, local clock, brand + compass, brand + heading, brand + connections and brand only.
+
+Choose the home panel, vehicle make/model, logo style, and accent on the device. The CrowPanel's grouped Display menu includes Information panel, Accent color and Vehicle branding; Clock includes format, time zone, local clock and RTC status. CYD and LilyGO expose their own device menus. Set or synchronize the clock while parked. Clock retention across power loss requires a valid RTC; CrowPanel supports an RTC and exposes its status. No Pi or phone is required for normal operation.
+
+Single radar alerts use Strata's current full-width banner, arrows, strength meter and available alert controls, without a speed readout. Specialty/multiple-alert layouts are board- and alert-dependent. Connected optional Pi status is conditional; manual reporting is acknowledged by the Pi rather than creating a synthetic radar alert.
+
+| Board | Gallery |
+| --- | --- |
+| CYD | [Home](images/cyd-strata-theme/idle.png) · [Brand/compass](images/cyd-strata-theme/brand-compass.png) · [Clock](images/cyd-strata-theme/clock.png) · [Alert](images/cyd-strata-theme/alert.png) |
+| LilyGO | [Home](images/t4s3-strata-theme/idle.png) · [Brand/compass](images/t4s3-strata-theme/brand-compass.png) · [Clock](images/t4s3-strata-theme/clock.png) · [Alert](images/t4s3-strata-theme/alert.png) |
+| CrowPanel | [Home](images/crowpanel-strata-theme/idle.png) · [Brand/compass](images/crowpanel-strata-theme/brand-compass.png) · [Clock](images/crowpanel-strata-theme/clock.png) · [Alert](images/crowpanel-strata-theme/alert.png) |
+
+The gallery is generated by [the documentation preview renderer](preview_tools/render_strata.py), which compiles the actual shared Strata drawing code with synthetic data. It uses host substitute fonts at the native landscape resolutions, not physical captures or a complete board UI simulation. Menu and specialty screens that are not reproduced by the shared renderer are not represented as newly rendered screenshots.
 
 The release version is in src/core/fw_version.h, included by all PlatformIO builds.

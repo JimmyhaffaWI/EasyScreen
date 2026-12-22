@@ -14,7 +14,9 @@ def select(paths):
             continue
         # Installer-only source, checks and generated HTML do not change firmware inputs.
         if path in ("tools/tool_template.html", "tools/test_installer_settings.py",
-                    "crowpanel/tools/board.json", "tools/test_crowpanel_catalog.py",
+                    "cyd/tools/board.json", "t4s3/tools/board.json", "crowpanel/tools/board.json",
+                    "cyd/tools/board_info.html", "t4s3/tools/board_info.html", "crowpanel/tools/board_info.html",
+                    "tools/test_crowpanel_catalog.py",
                     "tools/select_ci.py", ".github/workflows/pi-storage-validation.yml",
                     ".github/workflows/installer-settings.yml",
                     ".github/workflows/installer-refresh.yml", "index.html") or re.fullmatch(r"dist/EasyScreen-\d+\.\d+(?:\.\d+)?\.html", path):

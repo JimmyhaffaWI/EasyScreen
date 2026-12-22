@@ -161,7 +161,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <div class="row"><button id="bUpd">Download update file</button><button id="bWifi">Start Wi-Fi update mode</button><span class="mu" id="updMsg"></span></div>
 </div>
 <div data-bd="t4s3" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bd,#ddd)">
- <div class="row"><b>Update over Wi-Fi</b><span class="mu">New in 1.3.0. No USB cable needed once 1.3.0 or later is on the display (flash it with the button above one time first).</span></div>
+ <div class="row"><b>Update over Wi-Fi</b><span class="mu">Once EasyScreen is installed, update the chosen look over Wi-Fi without a USB cable.</span></div>
  <div class="mu" style="margin:6px 0">On the display open Menu &gt; <b>Update</b> &gt; <b>Wi-Fi network</b>, pick your home Wi-Fi and type the password on the on-screen keyboard, then tap <b>Install latest update</b>. It downloads the newest version of the look you installed from GitHub, checks it and restarts. Hold BOOT to cancel.</div>
 </div>
  </div>
@@ -169,7 +169,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 
 <div class="card" id="setCard"><h2><i>4</i> Settings Adjustments</h2>
  <div class="row"><b id="setProfile">Choose a board and look in step 3</b></div>
- <div class="mu" id="setMsg" role="status">Connect to your display to read and change its saved settings.</div>
+ <div class="mu" id="setMsg" role="status">Connect your display to read its saved USB-editable settings. On-device options are listed separately below.</div>
  <div class="row" id="confirmLookRow" hidden><button id="bConfirmLook" type="button">Confirm installed look</button><span class="mu">LilyGO firmware reports its board, but not its look. Check the display before confirming.</span></div>
  <fieldset id="setBody" disabled hidden>
   <div class="row" data-cap="bright"><b>Brightness</b><span id="gBright"></span></div>
@@ -336,7 +336,7 @@ function onReply(l) {
   const p = l.split(" ");
   switch (p[0]) {
     case "@VER": { const m = {}; l.slice(5).split(" ").forEach(kv => { const i = kv.indexOf("="); if (i > 0) m[kv.slice(0, i)] = kv.slice(i + 1); });
-      const el = $("pVer"); el.style.display = ""; el.textContent = ((m.board||"").startsWith("crowpanel") ? "CroPanel " : (m.board||"").startsWith("t4s3") ? "T4-S3 " : "CYD ") + (m.mode || "?") + " firmware";
+      const el = $("pVer"); el.style.display = ""; el.textContent = ((m.board||"").startsWith("crowpanel") ? "CrowPanel " : (m.board||"").startsWith("t4s3") ? "T4-S3 " : "CYD ") + (m.mode || "?") + " firmware";
       identifyDisplay(m); el.className = "pill ok"; el.title = l; verOk = true; break; }
     case "@B": lists.B[+p[1]] = p[2]; break;
     case "@L": lists.L[+p[1]] = p.slice(2).join(" "); break;
@@ -421,8 +421,11 @@ const SETTINGS_CAPS = {
   crowpanel: {Strata: [], Classic: ["layout"], Uniden: ["layout"], Horizon: []}
 };
 const DEVICE_TIPS = {
-  Strata: "Use the display menu for information panel, vehicle make/model, logo style, accent color, clock format and time zone.",
+  Strata: "On the display, choose your home panel, vehicle make/model, logo style, accent color, clock format and time zone. Manual Pi reporting is available when the Pi is linked.",
   Horizon: "Use Horizon Settings on the display to change the scene.",
+  Classic: "Use the display menu for any information-box and color options not available over USB.",
+  Uniden: "Use the display menu for information-box choices and other look-specific options not shown over USB.",
+  Nexus: "Use the display menu for look-specific information and color settings not shown over USB.",
   Scope: "Use Scope Settings on the display to change phosphor color, speed and compass.",
   Redline: "Use Colors on the display to adjust the Redline palette.",
   "Valentine One": "Use Colors on the display to adjust the Valentine palette."
@@ -502,7 +505,7 @@ function setValue(key, value, second) {
 function refreshSettings() {
   const look = selectedLook(), caps = profileFor(board, look);
   const ready = canEdit(), device = connectedDisplay;
-  $("setProfile").textContent = caps ? `${board === "cyd" ? "CYD 2.8″" : board === "t4s3" ? "LilyGO T4-S3" : "CroPanel Advance 3.5"} · ${look}` : "Choose a board and look in step 3";
+  $("setProfile").textContent = caps ? `${board === "cyd" ? "CYD 2.8″" : board === "t4s3" ? "LilyGO T4-S3" : "CrowPanel Advance 3.5"} · ${look}` : "Choose a board and look in step 3";
   $("setBody").hidden = !caps; $("setBody").disabled = !ready;
   $("confirmLookRow").hidden = !(device?.id === "t4s3" && board === "t4s3" && caps && confirmedLook !== look);
   $("bConfirmLook").textContent = `Confirm installed look: ${look || ""}`;
@@ -520,7 +523,15 @@ function refreshSettings() {
   $("gCols").querySelectorAll("select").forEach(el => el.disabled = ready && !canSet("acol"));
   $("bFind").hidden = device?.mode === "demo";
   let tip = caps ? DEVICE_TIPS[look] || "" : "";
-  if (board === "crowpanel") tip += look === "Classic" ? " Use Settings > Display for information box and colors; Settings > Alert buttons for controls." : look === "Uniden" ? " Use Settings > Display for colors." : " Alert buttons are in Settings.";
+  if (board === "crowpanel" && caps) {
+    const tips = {
+      Strata: "Settings > Display: Information panel, Accent color, Vehicle branding and (when connected) Pi indicator. Settings > Clock: format, time zone, local clock and RTC status. Settings > Alert buttons: alert controls.",
+      Classic: "Settings > Display: Information panel, Accent color and Screen layout. Settings > Alert buttons: alert controls.",
+      Uniden: "Settings > Display: Information panel, Accent color, Screen layout and Scanning bar (on/off).",
+      Horizon: "Settings > Display: Landscape scene. Settings > Alert buttons: alert controls."
+    };
+    tip = tips[look] + " Settings > Connections: Wi-Fi setup. Settings > System: Software update and Diagnostics.";
+  }
   $("setDeviceTips").hidden = !tip;
   $("setTips").textContent = tip;
 }
@@ -714,7 +725,7 @@ async function doFlash(bd, which, data, ui) {
         try { await transport.disconnect(); } catch (e) {}
         port = null;                                     // reconnect cleanly on the next try
         throw Object.assign(new Error(isS3 || isClassic
-          ? (bd === "spotter" ? "this is not a classic ESP32 (it looks like " + (isS3 ? "an ESP32-S3" : "a display") + "). The Spotter firmware needs a classic ESP32 board. Nothing was changed on it." : "wrong display picked. This looks like a " + (isS3 ? "ESP32-S3 display (LilyGO or CroPanel)" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display.")
+          ? (bd === "spotter" ? "this is not a classic ESP32 (it looks like " + (isS3 ? "an ESP32-S3" : "a display") + "). The Spotter firmware needs a classic ESP32 board. Nothing was changed on it." : "wrong display picked. This looks like a " + (isS3 ? "ESP32-S3 display (LilyGO or CrowPanel)" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display.")
           : "this display isn't one EasyScreen supports yet. Nothing was changed on it."), {wrongBoard: true});
       }
     }
