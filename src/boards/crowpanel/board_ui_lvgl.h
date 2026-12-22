@@ -466,6 +466,7 @@ static void updateTask(void*){
  else {
   gLinkEnabled=false;
 #if !DEMO_MODE
+  linkStopNow("software update");   // a pairing under way must not hold the BLE task past the wait below
   relayStop();
 #endif
   if(dg::wifiOn)dg::wifiStop();

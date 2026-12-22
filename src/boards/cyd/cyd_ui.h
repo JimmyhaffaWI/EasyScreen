@@ -1816,6 +1816,7 @@ static void runUpdateBody() {                                         // always 
   drawT("BOOT button = cancel", 160, 222, MC_DATUM, K_GREY, F2);
   gLinkEnabled = false;
 #if !DEMO_MODE
+  linkStopNow("software update");   // a pairing under way must not hold the BLE task past the wait below
   relayStop();
 #endif
   if (dg::wifiOn) dg::wifiStop();   // free the radio and the memory: Bluetooth is off until the restart
