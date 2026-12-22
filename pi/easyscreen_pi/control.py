@@ -160,7 +160,7 @@ class App:
     # ---- Share what it learned (no addresses, places or times: see EventLog.share_patterns)
     def share(self):
         ev = self._events()
-        acc = ev.accuracy(0, None)
+        acc = ev.hit_accuracy(0, None)
         merged = {}                                         # your own learned gear is named after what it saw: one row
         for r in acc["rules"]:
             name = "Learned gear (your own)" if r["name"].startswith("Learned:") else r["name"]

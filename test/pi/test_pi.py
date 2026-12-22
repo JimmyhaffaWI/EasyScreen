@@ -819,7 +819,37 @@ class HealthAndAccuracy(unittest.TestCase):
         self.assertIn("W|2|SDR2,USB drive", h.snapshot())                                    # and on every reconnect
         h.set_health([]); self.assertEqual(out[-1], "W|0|")
 
-    def test_accuracy(self):
+    def test_accuracy_counts_encounters(self):
+        from easyscreen_pi import eventlog
+        now = [0.]
+        log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: now[0])
+        hit = lambda t, score=90, label="Body cam": log.add("hit", "P", label=label, score=score, info={"v": "0.3.32"}, t=t)
+        for t in (1000, 1020, 1070):                      # one police car, many hits: one encounter
+            hit(t)
+        hit(1080, 60)                                     # a hint never counts as right
+        log._count(True, {}, None, 1075)
+        hit(2000); log._count(False, {}, None, 2010)      # wrong
+        hit(3000); log._count(True, {}, None, 3005); log._count(False, {}, None, 3010)    # both kinds: unknown
+        hit(4000); now[0] = 4005; log.mark_keys(False, ["oui:00:11:22"])                  # that device only
+        hit(5000); log._count(False, {}, None, 5005); log.add("lockout", "P", t=5005.5)   # the same, saved before 0.3.32
+        log._count(True, {}, None, 9000)                  # police nobody alerted on
+        now[0] = 10000
+        a = log.accuracy()
+        self.assertEqual(a["total"], {"encounters": 5, "right": 1, "wrong": 1, "unknown": 3, "hints": 1})
+        self.assertEqual((a["police_marks"], a["not_marks"], a["device_marks"], a["no_pi_alert"], a["no_detector_alert"]), (3, 2, 2, 1, 3))
+        self.assertIsNone(a["rules"][0]["percent"])
+
+    def test_accuracy_percentage_needs_thirty(self):
+        from easyscreen_pi import eventlog
+        log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 1e9)
+        for i in range(30):
+            if i == 29:
+                self.assertIsNone(log.accuracy()["versions"][0]["percent"])
+            log.add("hit", "P", label="Body cam", score=90, info={"v": "0.3.32"}, t=1000 * i)
+            log._count(i % 3 != 0, {}, None, 1000 * i + 5)
+        self.assertEqual(log.accuracy()["rules"][0]["percent"], 67)
+
+    def test_hit_accuracy_for_sharing(self):
         from easyscreen_pi import eventlog
         log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 1e9)
         t = 10000.0
@@ -833,7 +863,7 @@ class HealthAndAccuracy(unittest.TestCase):
         log.add("combo", "P", key="combo", label="Likely police vehicle", score=85, info={"parts": "gear+radio"}, t=t + 8000)
         log._count(True, {}, None, t + 8010)
         log._count(True, {}, None, t + 9000)                                     # police nobody caught
-        a = log.accuracy()
+        a = log.hit_accuracy()
         r = {x["name"]: x for x in a["rules"]}
         self.assertEqual((r["Axon body cam"]["alerts"], r["Axon body cam"]["police"], r["Axon body cam"]["unmarked"], r["Axon body cam"]["right"]), (2, 1, 1, 100))
         self.assertEqual((r["Cradlepoint (OUI)"]["hints"], r["Cradlepoint (OUI)"]["not"], r["Cradlepoint (OUI)"]["right"]), (1, 1, 0))

@@ -161,7 +161,7 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - EXE exports a counts-only package; Pi Service tools page inspects it and keeps nothing. Trust rules in REVIEW_PACKAGE_CONTRACT.md.
 - NOT run: the Windows window itself, a Pi, a browser. No release or merge.
 
-## Sharing policy fixes (branch pi-sharing-policy, unmerged, 2026-12-22)
+## Sharing policy fixes (merged, 2026-12-22)
 - Pi 0.3.29: blank share email falls back to easyscreenpi@outlook.com (custom addresses kept); the learned-data page shows the exact file before sending and states month, state and random box ID.
 - docs/SHARING_CONSENT.md: owner decided keep, no withdrawal, permanent use, import report only; short notice shown beside both sharing buttons.
 - Owner to decide: whether state and month stay in the learned-data report (unchanged here).
@@ -169,10 +169,14 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 ### Display release preparation — 1.5.14
 - Pi alert screen gets POLICE and NOT POLICE buttons (PR #40, CI passed). Released at owner request; not tried on display hardware.
 
-## Learn tab list (branch pi-learn-list, unmerged, 2026-12-22)
+## Learn tab list (merged, 2026-12-22)
 - Pi 0.3.30: Recurring signature candidates starts closed, shows the count, and scrolls inside 60% of the screen height.
 
-## Batch 11B: encounter timeline and sensor health (branch pi-batch-11b, unmerged, 2026-12-22)
+## Batch 11B: encounter timeline and sensor health (merged, 2026-12-22)
 - Pi 0.3.31: each automatic or manual encounter also saves one reading per signal per second (radar class strength included) from 30 s before to its end, plus input health (checked every 15 s; missing means unknown).
 - New tables auto_timeline and auto_health stay on the drive; no shared report reads them; clearing automatic learning clears them.
 - Not tried on a Pi or a drive. Limits: 6000 readings per encounter; dropouts shorter than the health check interval can be missed.
+
+## Accuracy page follows 11A (branch pi-accuracy-11a, unmerged, 2026-12-22)
+- Pi 0.3.32: the page counts encounters, not hits; device-only NOT POLICE marks (including older ones, recognised by their lockout entry) label nothing; percentages only from 30.
+- The shared learned-data file is unchanged. Not tried on a Pi or a phone browser.
