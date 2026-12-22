@@ -395,7 +395,7 @@ class EventLog:
         return dict(replay.run([(s, end, inputs.get(i)) for i, s, end in rows], marks, proposed,
                                MARK_BEFORE_S, MARK_AFTER_S, SHOW_PERCENT_FROM), left_out=left_out)
 
-    def accuracy(self, t0=0, t1=None):
+    def accuracy(self, t0=0, t1=None, rename=None):
         """The Accuracy page, as docs/ALERT_OUTCOMES.md defines it: counted per encounter, not per hit.
 
         Alerts (score 70+) less than a minute apart are one encounter. It is right if "Police here" covers it, wrong if
@@ -412,7 +412,8 @@ class EventLog:
         def rule(e):
             if e["src"] == "combo":
                 return "Combination: " + (e["info"].get("parts") or "?")
-            return e["label"] or e["kind"] or "?"
+            name = e["label"] or e["kind"] or "?"
+            return rename(name) if rename else name
 
         def blank():
             return {"encounters": 0, "right": 0, "wrong": 0, "unknown": 0, "hints": 0, "guess_right": 0, "guess_wrong": 0}
@@ -479,7 +480,7 @@ class EventLog:
         Per rule and kind of combination, per program version, and how many police marks the Pi and your detector
         had alerted on."""
         ev = self.events(t0, t1, srcs=("det", "hit", "combo", "mark"), limit=200000)
-        marks = [e for e in ev if e["src"] == "mark"]
+        marks = [e for e in ev if e["src"] == "mark" and not guessed(e)]     # guesses travel only in encounter_accuracy
 
         def mark_for(e):
             best = None

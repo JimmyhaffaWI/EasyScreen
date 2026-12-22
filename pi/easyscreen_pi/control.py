@@ -178,6 +178,14 @@ class App:
             m["right"] = round(100.0 * m["police"] / n) if n else None
         acc["rules"] = safe_rows(merged.values())
         acc["versions"] = safe_rows(acc["versions"])
+        enc = ev.accuracy(0, None, rename=lambda n: "Learned gear (your own)" if n.startswith("Learned:") else n)
+        counts = ("encounters", "right", "wrong", "unknown", "hints", "guess_right", "guess_wrong")
+        by_encounter = {
+            "rules": safe_rows({k: r[k] for k in ("name", "version") + counts} for r in enc["rules"]),
+            "versions": safe_rows({k: r[k] for k in ("name",) + counts} for r in enc["versions"]),
+            **{k: enc[k] for k in ("police_marks", "not_marks", "guessed_marks", "seen_marks", "no_pi_alert",
+                                   "no_detector_alert")},
+        }
         st = self.cfg.load_state()
         box = st.get("share_id") if isinstance(st.get("share_id"), str) else ""
         if not box:                                         # a random name for this box, so its files are counted once
@@ -195,6 +203,7 @@ class App:
                 "patterns": safe_rows(ev.share_patterns()),
                 "accuracy": {k: acc[k] for k in ("rules", "versions", "police_marks", "not_marks", "pi_caught",
                                                   "detector_caught", "both_missed", "pi_only")},
+                "encounter_accuracy": by_encounter,
             },
             "email": self.cfg.share_email,
         }
