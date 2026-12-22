@@ -134,6 +134,7 @@ class Hub:
         self.sp_last = 0.0
         self.sp_rates = (0, 0, 0)
         self.hits = {}                                 # (proto, id) -> Hit
+        self.locked_keys = set()                       # devices locked out on the display
         self.det = {}                                  # (band, GHz) -> DetPart: your detector's alerts right now
         self.odo = 0.0
         self.speed_t = None
@@ -259,10 +260,15 @@ class Hub:
         if h is None:
             return 0
         h.locked = True
+        if (proto, ident) != COMBO_KEY:
+            self.locked_keys.add((proto, ident))     # still locked when it times out and is heard again
         self._publish(h)
         n = 0
         if self.events and h.keys:
-            n = len(self.events.mark_keys(False, h.keys, self.position(), descs=self.descs))
+            try:
+                n = len(self.events.mark_keys(False, h.keys, self.position(), descs=self.descs))
+            except Exception as e:                   # hidden all the same; the rest of the display's lines still count
+                log.warning("lock-out not saved: %s", e)
         self._log("lockout", h.cat, key="%s %s" % (proto, ident), label=h.rule, score=h.best, rssi=h.rssi, info={"keys": n})
         log.info("locked out on the display: %s %s (%s), %d features marked not police", proto, ident, h.rule, n)
         return n
@@ -349,6 +355,7 @@ class Hub:
         if h is None:
             h = self.hits[key] = Hit(proto, ident, now, self.odo)
             h.ride = ident in self.ride_ids
+            h.locked = key in self.locked_keys
             pos = self.position()
             if pos and self.places:
                 from .maps import near_police
