@@ -54,3 +54,10 @@ jobs:
           sudo unshare --mount --propagation private env \
             GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
             PYTHONPATH="$GITHUB_WORKSPACE/pi" /usr/bin/python3 -m easyscreen_pi.hardware_test_fixture
+      - name: New-drive setup on a disposable disk image
+        if: steps.scope.outputs.storage != 'false'
+        run: |
+          sudo apt-get install -y -qq dosfstools fdisk
+          sudo unshare --mount --propagation private env \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            PYTHONPATH="$GITHUB_WORKSPACE/pi" /usr/bin/python3 pi/tests/integration/new_drive_loop.py

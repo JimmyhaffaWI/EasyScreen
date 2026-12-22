@@ -329,6 +329,44 @@ class App:
             return {"message": "Done; the Pi restarts now (about a minute)."}
         raise ValueError("unknown action")
 
+    # ---- Encrypted storage setup (runs outside this service; see setup_worker)
+    def usb_setup_status(self):
+        from . import setup_worker, usb_setup
+        result = usb_setup.status()
+        result["migration"] = usb_setup.migration_facts()
+        job = setup_worker.read_status()
+        if job and job["stage"] == "starting" and time.time() - job["time"] > 60:
+            job.update(running=False, error="The setup job did not start; nothing was changed")
+        result["job"] = job
+        if getattr(self, "setup_pending", False) and job and not job["running"]:
+            self.maintenance_pending = self.setup_pending = False
+        return result
+
+    def usb_setup_action(self, form):
+        from . import setup_worker, usb_setup
+        action = form.get("action")
+        with self.op_lock:
+            self._not_busy()
+            if self.maintenance_pending:
+                raise ValueError("A restart or storage job is already pending")
+            if action == "mount-original":
+                usb_setup.mount_original()
+                return {"done": True}
+            if action == "release-original":
+                usb_setup.release_original()
+                return {"done": True}
+            if action not in setup_worker.ACTIONS:
+                raise ValueError("Unknown storage action")
+            if action == "new":
+                usb_setup.check_request(form)          # reject mistakes before anything stops
+            self.maintenance_pending = self.setup_pending = True
+            try:
+                setup_worker.launch(form, self.conf_path)
+            except BaseException:
+                self.maintenance_pending = self.setup_pending = False
+                raise
+        return {"started": True}
+
     # ---- Update (one job at a time, in a thread; the page polls /api/job)
     def _not_busy(self):
         """Do not change or restart the service while a storage job is active."""
