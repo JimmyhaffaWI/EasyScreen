@@ -953,7 +953,7 @@ async function loadUsbSetup(){
   const job=q.job,busy=!!job?.running,d=q.drive,m=q.migration;
   const mins=job?Math.max(0,Math.round(((busy?Date.now()/1000:job.time)-job.started)/60)):0;
   $("setupstatus").textContent=job?job.label+(job.error?": "+job.error:"")+(job.untouched?". Nothing was erased.":"")+(mins?" ("+mins+" min)":""):(q.reason||(q.enrolled?"This Pi already uses an encrypted drive.":"Ready."));
-  $("setuprows").innerHTML=d?row("Drive",d.model+" · "+storageSize(d.capacity_bytes))+row("Current format",d.filesystem)+row("Data on it",d.used_bytes==null?"Unknown: check on a computer":storageSize(d.used_bytes)+" used","warn")+row("Confirmation",d.confirmation,"warn"):(job&&q.reason?row("Drive",q.reason,"warn"):"");
+  $("setuprows").innerHTML=d?row("Drive",d.model+" · "+storageSize(d.capacity_bytes))+row("Current format",d.filesystem)+row("Data on it",d.used_bytes==null?"Unknown: check on a computer":storageSize(d.used_bytes)+" used","warn")+(d.current_data?row("Warning","This drive holds your current drive log and maps. Erasing it deletes them.","warn"):"")+row("Confirmation",d.confirmation,"warn"):(job&&q.reason?row("Drive",q.reason,"warn"):"");
   $("setupform").hidden=busy||!d||q.unfinished;$("setupswitch").hidden=!q.enrolled;$("setupcancel").hidden=busy||!q.cancellable;$("setuprecover").hidden=busy||!q.cancellable;
   $("backupmount").disabled=busy||q.backup_mounted;$("backuprelease").disabled=busy||!q.backup_mounted;
   if(!busy)await loadRestoreChoices(q.backup_mounted);
