@@ -29,7 +29,7 @@ All three display families share the same detector protocol code and support the
 - **Radenso:** DS1
 - **Valentine One:** Gen2
 
-Some combinations still need physical testing. R9 (non-W) remains untested; DS1 support is early, and DS1 and V1 Gen2 have been physically tested on the T4-S3 but not yet on the CYD. Shared code does not mean every combination has been hardware-validated. Check the installer for current support details.
+Some combinations still need physical testing. R9 (non-W) has not been tested separately but should work the same as the R9W; DS1 support is early, and DS1 and V1 Gen2 have been physically tested on the T4-S3 but not yet on the CYD. Shared code does not mean every combination has been hardware-validated. Check the installer for current support details.
 
 ## Choose your look
 
