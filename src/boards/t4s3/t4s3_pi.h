@@ -1,8 +1,8 @@
 // t4s3_pi.h - a Pi box alert (spotter_link.h piView) full screen on the T4-S3, while your detector is quiet. Laid out like a
 // laser alert: POLICE (blue) or CAMERA (purple) where the band goes, the Pi's tag ("Body cam", "Router + Ka") where the
 // laser gun's name goes, "APPROACHING" when it is getting stronger fast, the 8 strength bars in its colour, and two buttons:
-// MUTE (quiet until the Pi stops sending it) and NOT POLICE (quiet, and the Pi counts it against the device). A tap anywhere
-// else mutes. No direction: the Spotter can't tell front from rear. Under a radar alert the status line says "+POLICE".
+// POLICE (the Pi records a police observation) and NOT POLICE (quiet, and the Pi counts it against the device). A tap anywhere
+// else mutes (quiet until the Pi stops sending it). No direction: the Spotter can't tell front from rear. Under a radar alert the status line says "+POLICE".
 // One LVGL screen for every look (the look's own accent colour on the buttons). Included by t4s3_ui.h inside namespace ui.
 #pragma once
 
@@ -21,6 +21,7 @@ struct PiUi {
 
 static void piTapMute(intptr_t) { piMute(gPv); }          // the screen goes back to idle at once: that is the feedback
 static void piTapLock(intptr_t) { piLockOut(gPv); }
+static void piTapPolice(intptr_t) { piManualMark(gPv); }
 
 static void piBuild(lv_obj_t* scr, const r8::DetSettings& d) {
   PU = PiUi();
@@ -40,7 +41,7 @@ static void piBuild(lv_obj_t* scr, const r8::DetSettings& d) {
   const int gap = 8, sw = (W - 24 - 7 * gap) / 8;
   for (int i = 0; i < 8; i++) PU.seg[i] = box(scr, 12 + i * (sw + gap), barY, sw, barH, COL_UNLIT, 6);
   const int bw = (W - 36) / 2;
-  static const char* const T[2] = {"MUTE", "NOT POLICE"};
+  static const char* const T[2] = {"POLICE", "NOT POLICE"};
   for (int i = 0; i < 2; i++) {
     lv_obj_t* b = lv_btn_create(scr);
     lv_obj_set_pos(b, 12 + i * (bw + 12), btnY);
@@ -53,7 +54,7 @@ static void piBuild(lv_obj_t* scr, const r8::DetSettings& d) {
     PU.lbl[i] = label(b, &font_mont_b32, COL_TEXT, "");
     fitText(PU.lbl[i], T[i], bw - 44, btnH - 16, &font_mont_b32);
     lv_obj_center(PU.lbl[i]);
-    onTap(b, T[i], i ? piTapLock : piTapMute);
+    onTap(b, T[i], i ? piTapLock : piTapPolice);
     PU.btn[i] = b;
   }
 }
@@ -62,6 +63,8 @@ static void piUpdate(const View& v, const Snap& s) {
   (void)s;
   statusUpdate(PU.st, v);
   const PiView& pv = gPv;
+  const char* police = piPoliceLabel();
+  if (strcmp(lv_label_get_text(PU.lbl[0]), police)) lv_label_set_text(PU.lbl[0], police);
   char key[48]; snprintf(key, sizeof key, "%c|%s|%d|%d", pv.kind, pv.tag, (int)pv.str, (int)pv.appr);
   if (!strcmp(key, PU.lastKey)) return;
   strlcpy(PU.lastKey, key, sizeof PU.lastKey);

@@ -33,8 +33,8 @@ static void piScreen(const View& v, const Snap& s) {
   if (!::gShot) ccMenuBtn(acc);
 #endif
   ccStrip(v, true);
-  snprintf(key, sizeof key, "pi|%d", (int)gAlertBtns);
-  if (chg(7, key)) { ccButtons(true, "MUTE", "NOT POLICE", true, CC_AMBER); piButtonsDone(); }
+  snprintf(key, sizeof key, "pi|%d|%s", (int)gAlertBtns, piPoliceLabel());
+  if (chg(7, key)) { ccButtons(true, piPoliceLabel(), "NOT POLICE", true, CC_AMBER); piButtonsDone(); }
 }
 
 #elif CYD_REDLINE
@@ -56,8 +56,8 @@ static void piScreen(const View& v, const Snap& s) {
   if (chg(6, key)) rlBars(pv.str, c, dim565(c, 20));
   char st[40]; snprintf(st, sizeof st, "%s%s", pv.tag, pv.appr ? "  -  APPROACHING" : "");
   if (chg(8, st)) rlStatus(st, K_GREY);
-  snprintf(key, sizeof key, "pi|%u|%d", (unsigned)acc, (int)gAlertBtns);
-  if (chg(7, key)) { rlButtons(true, true, "MUTE", "NOT POLICE", acc, false); piButtonsDone(); }
+  snprintf(key, sizeof key, "pi|%u|%d|%s", (unsigned)acc, (int)gAlertBtns, piPoliceLabel());
+  if (chg(7, key)) { rlButtons(true, true, piPoliceLabel(), "NOT POLICE", acc, false); piButtonsDone(); }
 }
 
 #elif CYD_SCOPE
@@ -81,7 +81,7 @@ static void piScreen(const View& v, const Snap& s) {
   scBars(pv.str, c, p);
   scText(8, 201, 14, t2, strcmp(t2, "PI BOX") ? K_WHITE : p.mid, SC_TINY, 1, p);
   scCorner("", p.bg, p);
-  scBottom(true, "NOT POL", A_LOCK, "", false, p);                // tap the scope: mute; the button: NOT POLICE
+  scBottom(true, "NOT POL", A_LOCK, "", false, p, piPoliceLabel());   // buttons: POLICE, NOT POLICE; tap the scope: mute
   piButtonsDone();
 }
 
@@ -134,9 +134,9 @@ static void piScreen(const View& v, const Snap& s) {
     }
   }
   HzCell c[5]; int nc;
-  if (gAlertBtns) { c[0] = hzCell("MUTE", "", A_MUTE, 3, 0); c[1] = hzCell("NOT POLICE", "", A_LOCK, 2, 0); nc = 2; }
+  if (gAlertBtns) { c[0] = hzCell(piPoliceLabel(), "", A_MUTE, 3, 0); c[1] = hzCell("NOT POLICE", "", A_LOCK, 2, 0); nc = 2; }
   else { hzStatusCells(v, s, c); nc = 4; }
-  snprintf(key, sizeof key, "pi|%d|%d", nc, (int)gAlertBtns);
+  snprintf(key, sizeof key, "pi|%d|%d|%s", nc, (int)gAlertBtns, piPoliceLabel());
   hzBar(c, nc, key);
   if (gAlertBtns && nHits < 48 && (nHits == 0 || hits[0].id != A_MUTEANY)) {   // anywhere else: mute
     for (int i = nHits; i > 0; i--) hits[i] = hits[i - 1];
@@ -173,7 +173,7 @@ static void piScreen(const View& v, const Snap& s) {
     const int x0 = 8, w = 304, gap = 4, sw = (w - 7 * gap) / 8;
     for (int i = 0; i < 8; i++) tft.fillRoundRect(x0 + i * (sw + gap), 156, sw, 18, 4, i < pv.str ? dim565(c, 60 + i * 5) : K_UNLIT);
   }
-  snprintf(key, sizeof key, "pi|%u|%d", (unsigned)acc, (int)gAlertBtns);
-  if (chg(7, key)) { paintButtons(true, "MUTE", "NOT POLICE", acc, false, acc); piButtonsDone(); }
+  snprintf(key, sizeof key, "pi|%u|%d|%s", (unsigned)acc, (int)gAlertBtns, piPoliceLabel());
+  if (chg(7, key)) { paintButtons(true, piPoliceLabel(), "NOT POLICE", acc, false, acc); piButtonsDone(); }
 }
 #endif
