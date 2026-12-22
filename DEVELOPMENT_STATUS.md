@@ -171,3 +171,8 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 
 ## Learn tab list (branch pi-learn-list, unmerged, 2026-12-22)
 - Pi 0.3.30: Recurring signature candidates starts closed, shows the count, and scrolls inside 60% of the screen height.
+
+## Batch 11B: encounter timeline and sensor health (branch pi-batch-11b, unmerged, 2026-12-22)
+- Pi 0.3.31: each automatic or manual encounter also saves one reading per signal per second (radar class strength included) from 30 s before to its end, plus input health (checked every 15 s; missing means unknown).
+- New tables auto_timeline and auto_health stay on the drive; no shared report reads them; clearing automatic learning clears them.
+- Not tried on a Pi or a drive. Limits: 6000 readings per encounter; dropouts shorter than the health check interval can be missed.

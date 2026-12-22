@@ -171,6 +171,11 @@ class Hub:
         return ([self.hello_line(), "Z|snapshot"] + [h.line() for h in self.hits.values() if h.shown] + [self.status_line()] +
                 ([protocol.net(*self.net)] if any(self.net) else []) + [protocol.health(self.health_down)])
 
+    def record_health(self, items):
+        """Kept with automatic encounters, so a silent input isn't later read as "nothing there"."""
+        if self.events:
+            self.events.auto_health(items, self.clock())
+
     def set_health(self, down):
         """The names of the inputs that are down (health.check); the display hears about each change."""
         down = list(down)

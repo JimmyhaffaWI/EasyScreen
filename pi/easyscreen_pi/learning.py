@@ -15,6 +15,8 @@ STALE = 5
 MAX_RECENT = 8192
 MAX_FEATURES = 512
 CHECKPOINT = 15
+MAX_TIMELINE = 6000      # timed readings per encounter; more marks the encounter limited
+HEALTH_STALE = 45        # health is checked every 15 s: anything older says nothing about "now"
 TRIGGERS = ("Ka", "Laser", "K24.125", "K24.150")
 PUBLIC_SDR = {"band14_ul", "ps700", "ps800",
               "local_700_p", "local_700_e", "local_800_p", "local_800_e",
@@ -72,6 +74,14 @@ CREATE TABLE IF NOT EXISTS auto_feature (
     PRIMARY KEY(encounter, source, key)
 );
 CREATE INDEX IF NOT EXISTS auto_feature_key ON auto_feature(source,key);
+CREATE TABLE IF NOT EXISTS auto_timeline (
+    encounter TEXT, second INTEGER, source TEXT, key TEXT, value REAL,
+    PRIMARY KEY(encounter, second, source, key)
+);
+CREATE TABLE IF NOT EXISTS auto_health (
+    encounter TEXT, second INTEGER, name TEXT, state TEXT,
+    PRIMARY KEY(encounter, second, name)
+);
 CREATE TABLE IF NOT EXISTS auto_background (
     source TEXT, key TEXT, windows INTEGER, last_window INTEGER,
     PRIMARY KEY(source,key)
@@ -104,6 +114,12 @@ class Evidence:
                 """INSERT INTO auto_feature VALUES (?,?,?,?,?,?)
                    ON CONFLICT(encounter,source,key) DO UPDATE SET pre=excluded.pre,during=excluded.during,after=excluded.after""",
                 [(e["id"], source, key, *peaks) for (source, key), peaks in e["features"].items()])
+            # Only what changed since the last checkpoint. These two tables stay on the drive: no report reads them.
+            self.db.executemany("INSERT OR REPLACE INTO auto_timeline VALUES (?,?,?,?,?)",
+                                [(e["id"], *k, e["timeline"][k]) for k in e["dirty"]])
+            self.db.executemany("INSERT OR REPLACE INTO auto_health VALUES (?,?,?,?)",
+                                [(e["id"], *k, state) for k, state in e["health"].items()])
+        e["dirty"].clear()
 
     def background(self, groups):
         if not groups:
@@ -126,7 +142,7 @@ class Evidence:
 
     def clear(self):
         with self.lock, self.db:
-            for table in ("auto_feature","auto_encounter","auto_background","auto_review"):
+            for table in ("auto_timeline","auto_health","auto_feature","auto_encounter","auto_background","auto_review"):
                 self.db.execute("DELETE FROM "+table)
 
     def report(self, public=False):
@@ -146,7 +162,9 @@ class Evidence:
                 GROUP BY f.source,f.key ORDER BY COUNT(*) DESC,f.source,f.key
             """).fetchall()
             recent = [] if public else self.db.execute(
-                "SELECT started,ended,triggers,complete,limited FROM auto_encounter ORDER BY started DESC LIMIT 30").fetchall()
+                "SELECT started,ended,triggers,complete,limited,"
+                "(SELECT COUNT(*) FROM auto_timeline t WHERE t.encounter=auto_encounter.id) "
+                "FROM auto_encounter ORDER BY started DESC LIMIT 30").fetchall()
         result = []
         for source,key,n,ka,laser,k125,k150,manual,pre,during,after,avgpre,avgduring,avgafter,bg,pos,neg,status in rows:
             if public and (not shareable(key) or n < 2):
@@ -164,8 +182,8 @@ class Evidence:
         if public:
             return {"kind":"easyscreen-radar-learning","format":1,"completed_encounters":counts[1],"patterns":result}
         return {"completed_encounters":counts[1],"partial_encounters":counts[0]-counts[1],"patterns":result,
-                "recent":[{"started":t,"ended":end,"triggers":json.loads(tr),"complete":bool(c),"limited":bool(l)}
-                          for t,end,tr,c,l in recent]}
+                "recent":[{"started":t,"ended":end,"triggers":json.loads(tr),"complete":bool(c),"limited":bool(l),"readings":n}
+                          for t,end,tr,c,l,n in recent]}
 
 
 class Capture:
@@ -178,6 +196,53 @@ class Capture:
         self.last_frame = None
         self.last_save = 0
         self.background_pending = set()
+        self.radar_recent = deque()       # (time, class, strength) for the pre-window
+        self.health_recent = deque()      # (time, {input: state}) from the periodic input check
+
+    def _timed(self, t, source, key, value):
+        """One reading per signal per second (the strongest), at its offset from the encounter's start."""
+        k = (math.floor(t - self.enc["start"]), source, key)
+        line = self.enc["timeline"]
+        if k not in line and len(line) >= MAX_TIMELINE:
+            self.enc["limited"] = True
+            return
+        if k not in line or value > line[k]:
+            line[k] = value
+            self.enc["dirty"].add(k)
+
+    def _timed_health(self, t, states):
+        second = math.floor(t - self.enc["start"])
+        for name, state in states.items():
+            self.enc["health"][(second, name)] = state
+
+    def health(self, items, now):
+        """health.check()'s list, plus whether radar detector frames are arriving. No reading means unknown."""
+        if not self.enabled:
+            return
+        states = {i["name"]: i["state"] for i in items}
+        states["Detector feed"] = "ok" if self.last_frame is not None and now-self.last_frame <= STALE else "down"
+        self.health_recent.append((now, states))
+        while self.health_recent[0][0] < now-WINDOW-HEALTH_STALE:
+            self.health_recent.popleft()
+        if self.enc is not None:
+            self._timed_health(now, states)
+
+    def _begin(self, now, pos):
+        self.enc = {"id":uuid.uuid4().hex,"start":now,"last":now,"pos":pos,"triggers":{},
+                    "features":{},"limited":len(self.recent)==MAX_RECENT,
+                    "timeline":{},"dirty":set(),"health":{}}
+        self.last_save = now-CHECKPOINT
+        for item in self.recent:
+            self._add(item[1],item[2],item[3],0)
+            self._timed(item[0],item[1],item[2],item[3])
+            item[4] = True
+        for t,label,strength in self.radar_recent:
+            if now-t <= WINDOW:
+                self._timed(t,"d",label,strength)
+        # The last reading before the start, so a short encounter still says what was working.
+        before = [h for h in self.health_recent if now-h[0] <= HEALTH_STALE]
+        if before:
+            self._timed_health(*before[-1])
 
     def _age(self, now):
         # Delay background classification until the observation can no longer be in an encounter's pre-window.
@@ -212,6 +277,7 @@ class Capture:
         for key in local_keys(keys):
             if self.enc is not None:
                 self._add(source,key,value,1 if self.active else 2)
+                self._timed(now,source,key,value)
                 if len(self.recent)==MAX_RECENT:
                     self.enc["limited"]=True
             self.recent.append([now,source,key,value,self.enc is not None,eligible])
@@ -223,12 +289,7 @@ class Capture:
         self._advance(now)
         self._age(now)
         if self.enc is None:
-            self.enc = {"id":uuid.uuid4().hex,"start":now,"last":now,"pos":pos,"triggers":{},
-                        "features":{},"limited":len(self.recent)==MAX_RECENT}
-            self.last_save = now-CHECKPOINT
-            for item in self.recent:
-                self._add(item[1],item[2],item[3],0)
-                item[4] = True
+            self._begin(now,pos)
         self.enc["triggers"]["Manual"] = {"confirmed": True}
         self.enc["last"] = now
         self.evidence.save(self.enc, False)
@@ -242,12 +303,15 @@ class Capture:
         classified = [(radar_class(b,f,self.tolerance),f,s,d) for b,f,s,d in alerts]
         strong = [(k,f,s,d) for k,f,s,d in classified if k and s>=self.threshold]
         if self.enc is None and strong:
-            self.enc = {"id":uuid.uuid4().hex,"start":now,"last":now,"pos":pos,"triggers":{},
-                        "features":{},"limited":len(self.recent)==MAX_RECENT}
-            self.last_save = now-CHECKPOINT
-            for item in self.recent:
-                self._add(item[1],item[2],item[3],0)
-                item[4] = True
+            self._begin(now,pos)
+        while self.radar_recent and self.radar_recent[0][0] < now-WINDOW:
+            self.radar_recent.popleft()
+        for k,f,strength,d in classified:
+            if k:
+                if len(self.radar_recent) < MAX_RECENT:
+                    self.radar_recent.append((now,k,strength))
+                if self.enc is not None:
+                    self._timed(now,"d",k,strength)
         if self.enc is None:
             return
         for k,f,s,d in strong:
