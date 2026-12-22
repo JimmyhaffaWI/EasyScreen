@@ -1,5 +1,6 @@
-import os, sys, unittest
+import gzip, os, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "pi"))
+from easyscreen_pi import freqs
 from easyscreen_pi.eventlog import EventLog
 from easyscreen_pi.hub import Hub
 
@@ -32,6 +33,14 @@ class BugHuntTest(unittest.TestCase):
         for i in range(5):
             log.add("hit", t=100.0 + i)
         self.assertEqual([e["t"] for e in log.events(0, 200, limit=2)], [103.0, 104.0])
+
+    def test_damaged_channel_files_read_as_missing(self):
+        good = gzip.compress(b'{"rows": []}' * 50)
+        with tempfile.TemporaryDirectory() as d:
+            for bad in (good[:20], good[:10] + b"\xff" * 40):
+                with open(os.path.join(d, "WI.json.gz"), "wb") as f:
+                    f.write(bad)
+                self.assertIsNone(freqs.load(d, "WI"))
 
 
 if __name__ == "__main__":

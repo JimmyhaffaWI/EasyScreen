@@ -21,7 +21,7 @@ police], ...]}. "police" is 1 when the licensee name says so (police, sheriff, p
 systems (Dane County's DaneCom, WISCOM) are licensed to the county or state, not "police", so they come out as 0 and
 show as public safety: the Pi still counts them, at a lower score.
 """
-import argparse, gzip, io, json, math, os, re, sys, time, zipfile
+import argparse, gzip, zlib, io, json, math, os, re, sys, time, zipfile
 
 SERVICES = {"PW", "YW", "GE", "GF", "GP", "YE", "YF", "YP", "SG", "SY", "SL", "QM"}
 POLICE_RE = re.compile(r"POLICE|SHERIFF|PATROL|LAW ENF|TROOPER|MARSHAL|CONSTABLE|PUBLIC SAFETY|CORRECTIONS|CAPITOL POL",
@@ -145,7 +145,7 @@ def load(freqs_dir, state):
     try:
         with gzip.open(p, "rt", encoding="utf-8") as g:
             return json.load(g)
-    except (OSError, ValueError):
+    except (OSError, ValueError, EOFError, zlib.error):     # cut short or damaged: same as missing
         return None
 
 
