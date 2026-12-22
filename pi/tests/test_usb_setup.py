@@ -37,7 +37,17 @@ class SwitchTests(unittest.TestCase):
         os.chmod(root / "etc", 0o755)
         info = root.stat()
         identity = (str(root), f"{os.major(info.st_dev)}:{os.minor(info.st_dev)}", "ext4")
+        real_fstat = os.fstat
+
+        def owned_by_root(fd):
+            # The key files must be root's; CI runs these tests as an ordinary user.
+            seen = real_fstat(fd)
+            fields = {n: getattr(seen, n) for n in dir(seen) if n.startswith("st_")}
+            fields["st_uid"] = 0
+            return SimpleNamespace(**fields)
+
         for p in (patch.object(enroll.EnrollmentStore, "_durable_root", return_value=identity),
+                  patch.object(enroll.os, "fstat", owned_by_root),
                   patch.object(enroll, "require_service_stopped")):
             p.start()
             self.addCleanup(p.stop)
