@@ -17,6 +17,7 @@ MAX_FEATURES = 512
 CHECKPOINT = 15
 MAX_TIMELINE = 6000      # timed readings per encounter; more marks the encounter limited
 HEALTH_STALE = 45        # health is checked every 15 s: anything older says nothing about "now"
+MAX_INPUTS = 2000        # changes to what the combination rule saw, per encounter
 TRIGGERS = ("Ka", "Laser", "K24.125", "K24.150")
 PUBLIC_SDR = {"band14_ul", "ps700", "ps800",
               "local_700_p", "local_700_e", "local_800_p", "local_800_e",
@@ -82,6 +83,9 @@ CREATE TABLE IF NOT EXISTS auto_health (
     encounter TEXT, second INTEGER, name TEXT, state TEXT,
     PRIMARY KEY(encounter, second, name)
 );
+CREATE TABLE IF NOT EXISTS auto_inputs (
+    encounter TEXT, at REAL, state TEXT, PRIMARY KEY(encounter, at)
+);
 CREATE TABLE IF NOT EXISTS auto_background (
     source TEXT, key TEXT, windows INTEGER, last_window INTEGER,
     PRIMARY KEY(source,key)
@@ -119,7 +123,10 @@ class Evidence:
                                 [(e["id"], *k, e["timeline"][k]) for k in e["dirty"]])
             self.db.executemany("INSERT OR REPLACE INTO auto_health VALUES (?,?,?,?)",
                                 [(e["id"], *k, state) for k, state in e["health"].items()])
+            self.db.executemany("INSERT OR REPLACE INTO auto_inputs VALUES (?,?,?)",
+                                [(e["id"], at, state) for at, state in e["inputs"]])
         e["dirty"].clear()
+        e["inputs"].clear()
 
     def background(self, groups):
         if not groups:
@@ -142,7 +149,7 @@ class Evidence:
 
     def clear(self):
         with self.lock, self.db:
-            for table in ("auto_timeline","auto_health","auto_feature","auto_encounter","auto_background","auto_review"):
+            for table in ("auto_inputs","auto_timeline","auto_health","auto_feature","auto_encounter","auto_background","auto_review"):
                 self.db.execute("DELETE FROM "+table)
 
     def report(self, public=False):
@@ -198,6 +205,7 @@ class Capture:
         self.background_pending = set()
         self.radar_recent = deque()       # (time, class, strength) for the pre-window
         self.health_recent = deque()      # (time, {input: state}) from the periodic input check
+        self.inputs_recent = deque()      # (time, JSON) each time the combination rule's inputs changed
 
     def _timed(self, t, source, key, value):
         """One reading per signal per second (the strongest), at its offset from the encounter's start."""
@@ -215,6 +223,27 @@ class Capture:
         for name, state in states.items():
             self.enc["health"][(second, name)] = state
 
+    def _timed_input(self, at, state):
+        if self.enc["input_count"] >= MAX_INPUTS:
+            self.enc["limited"] = True
+            return
+        self.enc["input_count"] += 1
+        self.enc["inputs"].append((at, state))
+
+    def inputs(self, state, now):
+        """What the combination rule was looking at, kept only when it changes. Stays on the drive."""
+        if not self.enabled:
+            return
+        state = json.dumps(state, separators=(",", ":"), sort_keys=True)
+        if self.inputs_recent and self.inputs_recent[-1][1] == state:
+            return
+        self.inputs_recent.append((now, state))
+        # keep one entry older than the pre-window: it is what was true when the window began
+        while len(self.inputs_recent) > 1 and self.inputs_recent[1][0] <= now-WINDOW or len(self.inputs_recent) > MAX_INPUTS:
+            self.inputs_recent.popleft()
+        if self.enc is not None:
+            self._timed_input(now, state)
+
     def health(self, items, now):
         """health.check()'s list, plus whether radar detector frames are arriving. No reading means unknown."""
         if not self.enabled:
@@ -230,7 +259,8 @@ class Capture:
     def _begin(self, now, pos):
         self.enc = {"id":uuid.uuid4().hex,"start":now,"last":now,"pos":pos,"triggers":{},
                     "features":{},"limited":len(self.recent)==MAX_RECENT,
-                    "timeline":{},"dirty":set(),"health":{}}
+                    "timeline":{},"dirty":set(),"health":{},
+                    "inputs":[],"input_count":0}
         self.last_save = now-CHECKPOINT
         for item in self.recent:
             self._add(item[1],item[2],item[3],0)
@@ -239,6 +269,9 @@ class Capture:
         for t,label,strength in self.radar_recent:
             if now-t <= WINDOW:
                 self._timed(t,"d",label,strength)
+        for i, (t, state) in enumerate(self.inputs_recent):
+            if t >= now-WINDOW or i+1 == len(self.inputs_recent) or self.inputs_recent[i+1][0] > now-WINDOW:
+                self._timed_input(t, state)
         # The last reading before the start, so a short encounter still says what was working.
         before = [h for h in self.health_recent if now-h[0] <= HEALTH_STALE]
         if before:
