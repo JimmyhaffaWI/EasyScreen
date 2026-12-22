@@ -25,13 +25,16 @@ your name. To avoid linking a report to you, do not submit it from a personal ad
 including future versions. Improvements are published as open-source software. Your report and the combined
 database are not published or distributed. Your identity is not published.
 
+**It is kept.** Submitted reports are kept with no removal date, cannot be withdrawn once sent, and the permission
+above is permanent. If you email a report, the saved email, including your address, may be kept with it.
+
 **By sending a report you agree to this use.**
 
-## Owner decisions still needed
-- Retention: how long are original reports kept?
-- Withdrawal: can a contributor ask for removal, by what contact, and what happens to results already derived?
-- Attribution: how long is the box ID or email sender linked to reports?
-- Licence: is the permission to use reports for future development permanent?
+## Owner decisions (2026-12-22)
+- Retention: submitted reports are kept in the Intelligence Manager; no removal date.
+- Withdrawal: not offered.
+- Future use: permission is permanent.
+- Open: how long the box ID or sender address stays attached. An imported saved email is kept whole, sender included.
 
 ## Not yet built
 - A privacy check of each report before export beyond the existing field filtering.
