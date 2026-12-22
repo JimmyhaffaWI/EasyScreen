@@ -11,6 +11,7 @@ import os
 import sqlite3
 import subprocess
 import tempfile
+import traceback
 from pathlib import Path
 from unittest.mock import patch
 
@@ -222,7 +223,11 @@ def restore_scenario(drives, current, mount, store, stages):
          patch("easyscreen_pi.migration_identity._sysfs_number",
                lambda device, name: 1 if device == "0:0" else _sysfs_number(device, name)):
         details = request(FIRST, replace_enrolled=True, name=name, backup=passphrase)
-        usb_setup.restore(details, stages.append)
+        try:
+            usb_setup.restore(details, stages.append)
+        except Exception as exc:
+            traceback.print_exception(exc.__context__ or exc)   # disposable data only
+            raise
     boot_unlock(store, mount)
     opened = secure.EncryptedStorage(store=store)
     root, _, _ = opened.ensure_mounted(mount)
