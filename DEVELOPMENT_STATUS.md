@@ -191,7 +191,7 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Pi 0.3.34: device lock-outs outlast the hit timeout; a drive error no longer breaks LOCK OUT; long logs keep the newest events; replay counts what it leaves out; two bad-input guards.
 - Reviewed: hub, main service, web request handling, control, replay. Bug hunt 2: damaged channel file or index no longer blocks startup or updates; GPS finder compares real port paths. Also reviewed: updater, display link, Spotter/GPS/SDR, backup jobs, restore, setup worker, maps, config, health. Not yet: USB setup/migration internals, hardware test, display and Spotter firmware.
 
-## Firmware bug hunt (merged 2026-12-22, not released)
+## Firmware bug hunt (merged 2026-12-22, released in display 1.5.15)
 
 - Spotter 0.3.2: a later identifying signal now takes over from earlier weak hints, so the device alerts.
 - Displays: polled and notified alert data no longer share unlocked strings (rare crash risk).
@@ -199,7 +199,7 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - CYD, CYD Vortex, CrowPanel: picking a detector cancels a connection or pairing already under way.
 - CYD, CrowPanel: a software update ends a pairing under way first, as the T4-S3 does.
 - Checked: firmware host tests and Spotter matcher test pass; `cyd` and `spotter_esp32` build. Not tried on boards.
-- Display firmware version not bumped yet; do that at release.
+- Released as display 1.5.15 at the owner's request, without board testing. Spotter fix ships as 0.3.3.
 - Read: Spotter, Spotter link, Uniden/V1/Escort/DS1 parsers, BLE task sessions, mute hold, link policy, relay,
   update download, CYD alert/menu/picker/Wi-Fi/update screens, parts of the T4-S3 screens.
   Not read: theme drawing files, most CrowPanel and CYD Vortex screens.
