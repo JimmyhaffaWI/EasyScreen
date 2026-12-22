@@ -135,12 +135,12 @@ the GPS puck and the USB drive. *Working*, *not working* (with why: unplugged, n
 (starting, no GPS fix yet) or *not used*. A quiet Pi looks just like "no police around", so anything not working is
 also sent to the display: `+PI ?` in amber after Phone, and the names in Menu › Diagnostics.
 
-**Accuracy tab.** Worked out from your Police here / Not police marks (all drives, or one):
+**Accuracy tab.** Worked out per encounter from your Police here / Not police marks (all drives, or one). See
+[docs/ALERT_OUTCOMES.md](../docs/ALERT_OUTCOMES.md). Guesses are not counted. In detail:
 - **Your police marks:** how many the Pi alerted on, how many your detector alerted on, how many only the Pi caught,
   and how many neither did.
-- **By rule and combination:** alerts and hints, how many were marked police / not police / not at all, and
-  **Right**: of the marked ones, the share that were police. A hit counts for the mark that covers it (the 2 minutes
-  before it, the nearest if two do). Unmarked hits count neither way, so mark generously.
+- **By rule and combination:** encounters that were right, wrong or unknown, and hints apart. Alerts less than a
+  minute apart are one encounter. A percentage appears only from 30 right-or-wrong encounters.
 - **By program version:** the same per Pi version (logged since 0.3.3), to see whether an update helped.
 
 ## Share what it learned (helps everyone)

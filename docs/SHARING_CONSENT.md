@@ -35,7 +35,10 @@ above is permanent.
 - The owner copies only the report (pasted report text or the JSON attachment) out of the email. Do not import
   saved `.eml` files: the Intelligence Manager keeps an imported file whole, sender included.
 
+## Checks on each report
+Each report carries `consent`, the version of the text above (currently 1). Before it is offered, rows that look like
+they hold an email, Bluetooth / Wi-Fi or IP address, or coordinate are left out (`privacy.py`). This is a pattern
+check, not a guarantee.
+
 ## Not yet built
-- A privacy check of each report before export beyond the existing field filtering.
-- Recording that a contributor agreed, and to which version of this text.
 - A per-item sharing selector (today only individual patterns can be unticked).

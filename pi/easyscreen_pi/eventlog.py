@@ -66,6 +66,11 @@ def km(lat1, lon1, lat2, lon2):
     return 12742 * math.asin(math.sqrt(min(1.0, a)))
 
 
+def guessed(mark):
+    """Tapped without seeing the source. Older marks and display taps have no basis and are not guesses."""
+    return mark["info"].get("basis") == "believed"
+
+
 class EventLog:
     def __init__(self, path, clock=time.time, auto_enabled=True, auto_threshold=5, auto_tolerance=5):
         self.path, self.clock = path, clock
@@ -367,7 +372,8 @@ class EventLog:
         """Saved encounters run through today's combination rule and a proposed one (replay.py). Changes nothing."""
         ev = self.events(t0, None if t1 is None else t1 + MARK_BEFORE_S, srcs=("mark", "lockout"), limit=200000)
         device_only = self._device_only([e["t"] for e in ev if e["src"] == "lockout"])
-        marks = [(e["t"], e["kind"]) for e in ev if e["src"] == "mark" and not device_only(e)]
+        marks = [(e["t"], e["kind"]) for e in ev
+                 if e["src"] == "mark" and not device_only(e) and not guessed(e)]
         with self.lock:
             rows = self.db.execute("SELECT id, started, ended FROM auto_encounter WHERE complete=1 AND limited=0 "
                                    "AND started>=? AND started<=?", (t0, self.clock() + 1 if t1 is None else t1)).fetchall()
@@ -387,7 +393,8 @@ class EventLog:
         nothing here. Hints are counted apart. A percentage appears only from SHOW_PERCENT_FROM right-or-wrong."""
         ev = self.events(t0, t1, srcs=("det", "hit", "combo", "mark", "lockout"), limit=200000)
         device_only = self._device_only([e["t"] for e in ev if e["src"] == "lockout"])
-        marks = [e for e in ev if e["src"] == "mark" and not device_only(e)]
+        labels = [e for e in ev if e["src"] == "mark" and not device_only(e)]
+        marks = [e for e in labels if not guessed(e)]     # a guess labels nothing (docs/ALERT_OUTCOMES.md)
 
         def version(e):
             return e["info"].get("v") or "before 0.3.3"
@@ -439,6 +446,8 @@ class EventLog:
             "versions": sorted(({"name": k, **share(x)} for k, x in versions.items()), key=lambda r: r["name"]),
             "police_marks": len(police_marks), "not_marks": sum(1 for m in marks if m["kind"] == "not"),
             "device_marks": sum(1 for e in ev if e["src"] == "mark" and device_only(e)),
+            "guessed_marks": len(labels) - len(marks),
+            "seen_marks": sum(1 for m in marks if m["info"].get("basis") == "seen"),
             "no_pi_alert": sum(no_pi), "no_detector_alert": sum(no_detector),
             "percent_from": SHOW_PERCENT_FROM,
         }

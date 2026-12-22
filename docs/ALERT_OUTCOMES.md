@@ -31,7 +31,7 @@ Unknown is never counted as wrong or right. Always show how many encounters are 
 | Device only | NOT POLICE on a Pi alert: a judgment about that device, not the whole encounter |
 
 Baselines use Seen. Believed is shown separately. Device-only marks teach the device list but does not label an encounter.
-The owner should only tap "Police here" or "Not police" after seeing, until the Pi can record the basis.
+Display taps record no basis, so tap the display only after seeing.
 
 ## Measures
 - **Share right** = right / (right + wrong). Counted per encounter, not per hit.
@@ -49,5 +49,6 @@ It follows the rules above: counted per encounter, hints apart, device-only mark
 and rules and Pi versions kept separate.
 
 Still different:
-- Marks do not record Seen or Believed, so every "Police here" or "Not police" counts the same.
+- The phone page records Seen or Believed; guesses label nothing. Older marks and display taps record neither and
+  still count. "Believed" is shown only as a count, not as its own baseline.
 - The "Share what it learned" file still counts every hit (its format is unchanged).

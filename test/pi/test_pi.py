@@ -839,6 +839,23 @@ class HealthAndAccuracy(unittest.TestCase):
         self.assertEqual((a["police_marks"], a["not_marks"], a["device_marks"], a["no_pi_alert"], a["no_detector_alert"]), (3, 2, 2, 1, 3))
         self.assertIsNone(a["rules"][0]["percent"])
 
+    def test_guessed_marks_label_nothing(self):
+        from easyscreen_pi import eventlog
+        log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 2000.0)
+        log.add("hit", "P", label="Body cam", score=90, info={"v": "0.3.35"}, t=1000)
+        log.mark(True, t=1005, info={"basis": "believed"})
+        a = log.accuracy()
+        self.assertEqual((a["total"]["right"], a["total"]["unknown"], a["police_marks"], a["guessed_marks"]), (0, 1, 0, 1))
+        log.mark(True, t=1006, info={"basis": "seen"})
+        a = log.accuracy()
+        self.assertEqual((a["total"]["right"], a["police_marks"], a["seen_marks"]), (1, 1, 1))
+
+    def test_private_looking_rows_are_left_out(self):
+        from easyscreen_pi.privacy import safe_rows
+        keep = [{"key": "oui:00:30:44"}, {"key": "svc:0000fe6b-0000-1000-8000-00805f9b34fb"}, {"name": "Pi 0.3.35"}]
+        drop = [{"desc": "a@b.com"}, {"desc": "AA:BB:CC:DD:EE:FF"}, {"desc": "192.168.1.4"}, {"x": ["43.07312"]}]
+        self.assertEqual(safe_rows(keep + drop), keep)
+
     def test_accuracy_percentage_needs_thirty(self):
         from easyscreen_pi import eventlog
         log = eventlog.EventLog(os.path.join(tempfile.mkdtemp(), "d.db"), clock=lambda: 1e9)
@@ -915,7 +932,7 @@ class ShareLearned(unittest.TestCase):
         a = app.share(); b = app.share()
         self.assertEqual(a["email"], "jim@example.com")
         self.assertEqual(a["data"]["box"], b["data"]["box"])                     # the same random name every time
-        self.assertEqual(set(a["data"]), {"kind", "format", "box", "month", "pi", "spotter", "state", "patterns", "accuracy"})
+        self.assertEqual(set(a["data"]), {"kind", "format", "box", "month", "pi", "spotter", "state", "patterns", "accuracy", "consent"})
         self.assertRegex(a["data"]["month"], r"^\d{4}-\d{2}$")
 
     def test_merge_needs_several_boxes(self):
