@@ -589,7 +589,7 @@ static void detectorTap(int x,int y){
   strlcpy(gPickName,shownDet[i].name,sizeof gPickName);
   gPickType=shownDet[i].type?shownDet[i].type:1;
  }
- gPickState=1;gPickGo=true;menuDirty=true;
+ pickRequest();menuDirty=true;   // cancels a connect or link setup to another detector (ble_task.h)
 }
 #endif
 static char edit[24]="";

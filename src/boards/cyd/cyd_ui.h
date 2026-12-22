@@ -1712,7 +1712,9 @@ static void pickSlot(int k) {
     for (int i = 0; i < gPickN; i++) if (!strcasecmp(gPick[i].addr, pAddr[k])) {
       strlcpy(gPickAddr, gPick[i].addr, sizeof gPickAddr); strlcpy(gPickName, gPick[i].name, sizeof gPickName); gPickType = gPick[i].type; } }
   if (!gPickAddr[0]) return;
-  gPickState = 1; gPickGo = true;
+  if (!strchr(gPickName, '@')) { std::string rn = detNameFor(gPickAddr);   // takes the lock itself
+    if (!rn.empty()) { Guard gd; strlcpy(gPickName, rn.c_str(), sizeof gPickName); } }
+  if (!pickRequest()) return;                                      // cancels a connect or link setup to another detector
   dlog("[ui] picked detector %s", gPickName);
 #else
   (void)k;
