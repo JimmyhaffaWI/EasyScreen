@@ -156,3 +156,7 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - R13A: killed jobs restart the service and show as failed; interrupted setup shows recovery steps. R13B: elapsed time and "nothing was erased" on early failures; no percentage bar. R13C: mocked unit tests and a restore step in new_drive_loop.py.
 - Hosted Pi storage validation passed, including the disposable-image restore. NOT run: any Pi hardware. The owner chose to skip the live trial before merging.
 - Next: spare-drive backup and restore trial on a Pi.
+
+## Batch 10D view-only review package (branch, unreleased, 2026-12-21)
+- EXE exports a counts-only package; Pi Service tools page inspects it and keeps nothing. Trust rules in REVIEW_PACKAGE_CONTRACT.md.
+- NOT run: the Windows window itself, a Pi, a browser. No release or merge.
