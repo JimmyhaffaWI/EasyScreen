@@ -51,6 +51,7 @@ and rules and Pi versions kept separate.
 
 Still different:
 - The phone page records Seen or Believed; older marks and display taps record neither and
-  count as sightings. Replay leaves guesses out. Shared files carry whole numbers: two guesses make one, and a
-  single guess is not sent.
-- The "Share what it learned" file still counts every hit (its format is unchanged).
+  count as sightings. Replay leaves guesses out. Shared pattern counts are whole numbers: two guesses make one, and a
+  single guess is not sent. Shared accuracy also carries `encounter_accuracy`, counted as on the Accuracy page.
+- The "Share what it learned" file also keeps the older per-hit `accuracy` section (guesses count as unmarked there),
+  so older Intelligence Managers still read it.

@@ -157,7 +157,7 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Hosted Pi storage validation passed, including the disposable-image restore. NOT run: any Pi hardware. The owner chose to skip the live trial before merging.
 - Next: spare-drive backup and restore trial on a Pi.
 
-## Batch 10D view-only review package (branch, unreleased, 2026-12-21)
+## Batch 10D view-only review package (merged, 2026-12-21)
 - EXE exports a counts-only package; Pi Service tools page inspects it and keeps nothing. Trust rules in REVIEW_PACKAGE_CONTRACT.md.
 - NOT run: the Windows window itself, a Pi, a browser. No release or merge.
 
@@ -177,7 +177,7 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - New tables auto_timeline and auto_health stay on the drive; no shared report reads them; clearing automatic learning clears them.
 - Not tried on a Pi or a drive. Limits: 6000 readings per encounter; dropouts shorter than the health check interval can be missed.
 
-## Accuracy page follows 11A (branch pi-accuracy-11a, unmerged, 2026-12-22)
+## Accuracy page follows 11A (merged, 2026-12-22)
 - Pi 0.3.32: the page counts encounters, not hits; device-only NOT POLICE marks (including older ones, recognised by their lockout entry) label nothing; percentages only from 30.
 - The shared learned-data file is unchanged. Not tried on a Pi or a phone browser.
 
@@ -215,8 +215,12 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Covers Strata, Horizon, Scope, Redline and Valentine One (CYD, T4-S3) and all four CrowPanel looks. CYD Uniden, Classic and Nexus already used the core settings.
 - Needs a new firmware release; older firmware shows the previous controls. Builds compile and the installer DOM test passes; not tried on a board.
 
-## Mark basis and Batch 13 safeguards (branch marks-basis-batch-13, unmerged, 2026-12-22)
+## Mark basis and Batch 13 safeguards (merged, Pi 0.3.36, 2026-12-22)
 - Phone-page marks record seen or believed; guesses count half in pattern learning and in the "With guesses" column, not in Replay. Display taps record no basis. New columns learn.gpos / gneg.
 - Reports carry consent version 1; rows that look like emails, addresses or coordinates are left out.
-- Release order: Intelligence Manager (branch batch-13-privacy) first, because older versions reject automatic reports with `consent`.
-- NOT run: a browser, a Pi. No version bump or release.
+- Owner reports the v0.2.3 app, Pi update and CrowPanel update installed successfully (2026-12-22).
+
+## Encounter counts in shared reports (branch encounter-accuracy, unmerged, 2026-12-22)
+- Optional `encounter_accuracy` section in easyscreen-learned format 1; per-hit `accuracy` kept, guesses unmarked there.
+- Intelligence Manager shows it on an Encounters tab. Either side can be released first.
+- NOT run: the Windows window, a Pi.
