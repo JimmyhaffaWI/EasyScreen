@@ -19,10 +19,9 @@ from .backup_encrypt import _HEADER, create_encrypted_backup
 from .backup_format import confirm_passphrase, validate_passphrase
 from .backup_prepare import backup_inventory, snapshot_database
 from .backup_verify import verify_encrypted_backup
-from .storage import BACKUP_COPY_MOUNT, BACKUP_MOUNT, MOUNT
+from .storage import BACKUP_COPY_MOUNT, BACKUP_DIR, BACKUP_MOUNT, MOUNT
 from .storage_diagnostics import usb_system_exclusion
 
-BACKUP_DIR = "easyscreen-backups"
 _NAME = re.compile(r"easyscreen-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.tar\.age")
 _DATABASE = "easyscreen/drives.db"
 _MARGIN = 32 * 1024 * 1024
