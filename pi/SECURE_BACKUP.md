@@ -1,4 +1,7 @@
-# Secure USB backups (development branch)
+# Secure USB backups (design and development notes)
+
+To back up or restore, follow [BACKUP.md](BACKUP.md). This file records how the feature was built and checked; some
+sections describe earlier stages.
 
 The USB backups page creates a portable `.tar.age` encrypted archive, verifies
 every payload hash and the SQLite snapshot, and supplies an authenticated file
