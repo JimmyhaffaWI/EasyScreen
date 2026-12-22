@@ -12,7 +12,7 @@ Decisions:
     police gear); one you (or two "not police" marks) set to ignore is never shown and never counts.
   - Police stations (OpenStreetMap, with a GPS fix): a hit first heard within 200 m of one is shown but never alerts
     and doesn't count in combinations (squads parked at the station).
-  - Combinations: different kinds of evidence first heard within COMBO_WINDOW_S of each other become one "police
+  - Combinations: different kinds of evidence first heard within the rule's window (rules.py) of each other become one "police
     vehicle" hit: a fleet router, police Bluetooth / Wi-Fi gear, a Band 14 burst, a public-safety radio keying up, and
     your detector's own alerts (Ka or laser counts like police gear; K is weaker). Two kinds with police gear, a
     police radio or a Ka / laser alert among them: an alert (75). Three or more: 85. +5 while getting stronger fast
@@ -24,6 +24,7 @@ from collections import deque
 
 from . import SHORT, VERSION, protocol
 from .eventlog import features
+from .rules import combine
 
 log = logging.getLogger("hub")
 SPOTTER_STALE_S = 75
@@ -33,7 +34,6 @@ RIDE_GAP_S = 30
 RIDE_RSSI = -62
 RIDE_RSSI_SDR = -75
 RIDE_MAX = 16
-COMBO_WINDOW_S = 60
 COMBO_ACTIVE_S = 20
 SHOW_MIN = 50
 LEARNED_SCORE = 65
@@ -41,7 +41,6 @@ STATION_M = 200
 APPROACH_DB = 6               # stronger by this much within APPROACH_S: approaching
 APPROACH_S = 20
 COMBO_KEY = ("r", "combo")
-STRONG_KINDS = {"gear", "radio", "radarS"}
 KIND_LABEL = {"router": "router", "gear": "gear", "lte": "B14", "radio": "radio", "psradio": "PS radio",   # display: 24 chars
               "radarS": "Ka/laser", "radarW": "K"}
 # A combination's tag on the display ("Radio + gear", "Router + Ka"): its two most telling parts, in this order
@@ -400,15 +399,16 @@ class Hub:
         now = self.clock()
         parts = [h for h in self.hits.values() if not h.ride and h.kind() and now - h.last <= COMBO_ACTIVE_S]
         parts += [a for a in self.det.values() if a.kind() and now - a.last <= COMBO_ACTIVE_S]
-        parts.sort(key=lambda h: h.first)
-        best_set, best_score = [], 0
-        for i, a in enumerate(parts):
-            grp = [b for b in parts[i:] if b.first - a.first <= COMBO_WINDOW_S]
-            kinds = {b.kind() for b in grp}
-            strong = bool(kinds & STRONG_KINDS)
-            score = 85 if len(kinds) >= 3 else 75 if len(kinds) == 2 and strong else 60 if len(kinds) == 2 else 0
-            if score > best_score:
-                best_set, best_score = grp, score
+        sightings = [(p.first, p.kind(), p.approaching(now), p) for p in parts]
+        best_score, best_set = combine(sightings)
+        if self.events:
+            cur = self.hits.get(COMBO_KEY)
+            self.events.auto_inputs({
+                "parts": sorted([round(f, 1), k, int(a)] for f, k, a, _ in sightings),
+                # a single device that alerts by itself: replay keeps it whatever the combination rule says
+                "direct": int(any(k != COMBO_KEY and h.shown and not h.station and h.best >= protocol.ALERT_BEST
+                                  for k, h in self.hits.items())),
+                "muted": int(bool(cur and cur.locked))}, now)
         cur = self.hits.get(COMBO_KEY)
         if not best_score:
             if cur:
@@ -417,8 +417,6 @@ class Hub:
                 self.combo_score_logged = 0
             return
         appr = any(b.approaching(now) for b in best_set)
-        if appr:
-            best_score = min(95, best_score + 5)
         kinds = sorted({b.kind() for b in best_set})
         name = "+".join(KIND_LABEL[k] for k in kinds)
         rule = ("Likely police vehicle" if best_score >= protocol.ALERT_BEST else "Possible police vehicle") + (" approaching" if appr else "")
