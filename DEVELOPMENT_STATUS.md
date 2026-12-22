@@ -180,3 +180,9 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 ## Accuracy page follows 11A (branch pi-accuracy-11a, unmerged, 2026-12-22)
 - Pi 0.3.32: the page counts encounters, not hits; device-only NOT POLICE marks (including older ones, recognised by their lockout entry) label nothing; percentages only from 30.
 - The shared learned-data file is unchanged. Not tried on a Pi or a phone browser.
+
+## Batch 12: historical replay (merged, 2026-12-22)
+- Pi 0.3.33: saves the combination rule's inputs with each encounter; Accuracy tab compares today's rule with a changed one (docs/REPLAY.md).
+- The rule moved to pi/easyscreen_pi/rules.py, used by both the live hub and replay; live behavior unchanged.
+- Tests: test/pi/run.sh and pi/tests passed locally. Not tried on a Pi, a drive or a phone browser.
+- Next: bug hunt and tighten-up, then user documents. Batch 13 (statistics) waits on recorded, marked encounters.
