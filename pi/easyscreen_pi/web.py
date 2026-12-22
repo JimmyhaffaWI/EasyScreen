@@ -653,10 +653,10 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card wide"><h2>By program version</h2><div class="mu">After an update, compare: did "right" go up without catching fewer police marks?</div><div id="avers" class="mu"></div></div></section>
 <section id="t-settings" hidden><div class="card wide"><h2>Configuration</h2><div id="set" class="settingsgrid"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
 <section id="t-backups" hidden>
-<div class="card wide"><h2>Encrypted USB backups</h2><p class="mu">Back up all files on the active EasyScreen USB, including maps and a consistent copy of your intelligence database. Keep the Pi parked and powered, with both USB drives connected. Do not run other programs that write to either drive. Nothing here formats or restores a drive.</p>
+<div class="card wide"><h2>Encrypted USB backups</h2><p class="mu">Back up all files on the active EasyScreen USB, including maps and a consistent copy of your intelligence database. Keep the Pi parked and powered, with both USB drives connected. Do not run other programs that write to either drive. Creating or verifying a backup never formats a drive. To restore one, use Prepare encrypted storage below.</p>
 <div id="backupstatus" role="status" class="mu">Checking backup readiness…</div><div id="backupcapacity"></div>
-<details id="backuphelp"><summary>Connection and storage requirements</summary><p class="mu">For privacy, open this installer through an SSH tunnel from your computer, not the normal Wi-Fi address. In a terminal use:</p><pre>ssh -L 127.0.0.1:8080:127.0.0.1:80 &lt;pi-user&gt;@easyscreen-pi.local</pre><p class="mu">Verify the Pi SSH host key against your existing trusted connection. Keep SSH connected, then open <a href="http://127.0.0.1:8080" class="btnl">Local installer</a>. Use the Pi's configured web port instead of 80 if different. A separate EXT4 backup USB must already be mounted by an administrator at /mnt/easyscreen-backups. Unencrypted backup media also requires safe RAM staging with no active swap. Do not unplug either drive during a job.</p></details>
-<div class="btns"><button id="backuprefresh">Refresh</button></div></div>
+<details id="backuphelp"><summary>Connection and storage requirements</summary><p class="mu">For privacy, open this installer through an SSH tunnel from your computer, not the normal Wi-Fi address. In a terminal use:</p><pre>ssh -L 127.0.0.1:8080:127.0.0.1:80 &lt;pi-user&gt;@easyscreen-pi.local</pre><p class="mu">Verify the Pi SSH host key against your existing trusted connection. Keep SSH connected, then open <a href="http://127.0.0.1:8080" class="btnl">Local installer</a>. Use the Pi's configured web port instead of 80 if different. The secure (https) page also works. Plug in a separate EXT4 backup USB and press Mount backup drive. Unencrypted backup media also requires safe RAM staging with no active swap. Do not unplug either drive during a job.</p></details>
+<div class="btns"><button id="backupmount">Mount backup drive</button><button id="backuprelease">Release backup drive</button><button id="backuprefresh">Refresh</button></div><div id="backupdrivenote" class="mu" role="status"></div></div>
 <div class="card"><h2>Create backup</h2><p class="mu">Choose an independent recovery passphrase of at least 16 printable characters. Keep it somewhere safe; it is required even if the original Pi is lost.</p>
 <label for="backupsecret">Recovery passphrase</label><input id="backupsecret" type="password" autocomplete="new-password" disabled>
 <label for="backupconfirm">Confirm recovery passphrase</label><input id="backupconfirm" type="password" autocomplete="new-password" disabled>
@@ -672,10 +672,13 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div id="setupform" hidden><label>Type the displayed confirmation<input id="setuptyped" autocomplete="off"></label>
 <label>New drive recovery passphrase (write it down; it cannot be reset)<input id="setuppass" type="password" autocomplete="new-password"></label>
 <label>Repeat passphrase<input id="setuprepeat" type="password" autocomplete="new-password"></label>
+<label>Start the drive with<select id="setuprestore"><option value="">An empty database</option></select></label>
+<div id="setuprestorepass" hidden><label>Passphrase of that backup<input id="setupbackup" type="password" autocomplete="off"></label></div>
 <label><input id="setupnodata" type="checkbox"> Nothing on this drive is needed.</label>
 <label><input id="setupthorough" type="checkbox"> Also overwrite the whole drive first (takes hours; not a guaranteed secure erase on flash).</label>
-<label id="setupswitch" hidden><input id="setupreplace" type="checkbox"> Switch this Pi to the new drive. It starts empty; your current drive's data is not copied, so keep that drive.</label>
+<label id="setupswitch" hidden><input id="setupreplace" type="checkbox"> Switch this Pi to the new drive. Your current drive's data is not copied unless you restore a backup of it, so keep that drive.</label>
 <button id="setupstart" class="pri">Erase and prepare drive</button></div>
+<div id="setuprecover" class="mu" hidden><p>A setup was interrupted. Your backups and earlier drive are unchanged. Press Cancel, format the half-prepared drive as exFAT on a computer, then start again.</p></div>
 <button id="setupcancel" hidden>Cancel the unfinished setup</button></div>
 <div class="card wide"><h2>Move to an encrypted USB using your computer</h2>
 <p class="mu">Keep the original USB intact. Keep the R8-tested spare in use, plug in the original and press Mount my original read-only. Use the secure page and stable power. The Pi temporarily makes the system SD writable to save one authenticated encrypted archive (requires at least 1 GiB of free space after the backup); save another on an independent Windows drive and select that saved file for full readback verification. No formatting occurs here.</p>
@@ -917,14 +920,24 @@ async function loadUsbSetup(){
   if(!q.secure){$("setuplink").hidden=!q.https_port;$("setuplink").href="https://"+location.hostname+":"+q.https_port+"/";
    $("setupprint").textContent=q.https_port?"Fingerprint: "+q.fingerprint:"The secure page could not start. Use the SSH tunnel.";return}
   const job=q.job,busy=!!job?.running,d=q.drive,m=q.migration;
-  $("setupstatus").textContent=job?job.label+(job.error?": "+job.error:""):(q.reason||(q.enrolled?"This Pi already uses an encrypted drive.":"Ready."));
+  const mins=job?Math.max(0,Math.round(((busy?Date.now()/1000:job.time)-job.started)/60)):0;
+  $("setupstatus").textContent=job?job.label+(job.error?": "+job.error:"")+(job.untouched?". Nothing was erased.":"")+(mins?" ("+mins+" min)":""):(q.reason||(q.enrolled?"This Pi already uses an encrypted drive.":"Ready."));
   $("setuprows").innerHTML=d?row("Drive",d.model+" · "+storageSize(d.capacity_bytes))+row("Current format",d.filesystem)+row("Data on it",d.used_bytes==null?"Unknown: check on a computer":storageSize(d.used_bytes)+" used","warn")+row("Confirmation",d.confirmation,"warn"):(job&&q.reason?row("Drive",q.reason,"warn"):"");
-  $("setupform").hidden=busy||!d||q.unfinished;$("setupswitch").hidden=!q.enrolled;$("setupcancel").hidden=busy||!q.cancellable;
+  $("setupform").hidden=busy||!d||q.unfinished;$("setupswitch").hidden=!q.enrolled;$("setupcancel").hidden=busy||!q.cancellable;$("setuprecover").hidden=busy||!q.cancellable;
+  $("backupmount").disabled=busy||q.backup_mounted;$("backuprelease").disabled=busy||!q.backup_mounted;
+  if(!busy)await loadRestoreChoices(q.backup_mounted);
   $("computersteps").hidden=busy||!(m&&m.phase==="prepared"&&m.pc_verified);$("computerresume").hidden=busy||m?.phase!=="provisioning";
   if(m){$("computerphrase").textContent=m.confirmation||"(connect the tested spare)";$("computerrelease").disabled=!m.original_mounted}
   if(busy)setupTimer=setTimeout(loadUsbSetup,3000);
  }catch(e){$("setupstatus").textContent="Waiting for the Pi…";setupTimer=setTimeout(loadUsbSetup,4000)}
 }
+async function loadRestoreChoices(mounted){
+ const list=$("setuprestore"),chosen=list.value;let names=[];
+ if(mounted)try{names=(await api("/api/backups")).backups.map(b=>b.name)}catch(e){}
+ list.innerHTML='<option value="">An empty database</option>'+names.map(n=>'<option value="'+esc(n)+'">Backup '+esc(n)+'</option>').join("");
+ list.value=names.includes(chosen)?chosen:"";$("setuprestorepass").hidden=!list.value;
+}
+$("setuprestore").onchange=()=>{$("setuprestorepass").hidden=!$("setuprestore").value};
 async function usbAction(body,secrets,button){
  button.disabled=true;
  try{await api("/api/usb-setup",body);await loadUsbSetup()}
@@ -933,7 +946,13 @@ async function usbAction(body,secrets,button){
 }
 $("setupinspect").onclick=loadUsbSetup;
 $("setupstart").onclick=e=>{if(!confirm("Erase this drive? This cannot be undone."))return;
- usbAction({action:"new",typed:$("setuptyped").value,recovery:$("setuppass").value,repeat:$("setuprepeat").value,no_data_needed:$("setupnodata").checked,thorough:$("setupthorough").checked,replace_enrolled:$("setupreplace").checked},["setuppass","setuprepeat"],e.target)};
+ const name=$("setuprestore").value;
+ usbAction({action:name?"restore":"new",name,backup:$("setupbackup").value,typed:$("setuptyped").value,recovery:$("setuppass").value,repeat:$("setuprepeat").value,no_data_needed:$("setupnodata").checked,thorough:$("setupthorough").checked,replace_enrolled:$("setupreplace").checked},["setuppass","setuprepeat","setupbackup"],e.target)};
+for(const [id,action] of [["backupmount","mount-backup"],["backuprelease","release-backup"]])$(id).onclick=async e=>{
+ e.target.disabled=true;
+ try{await api("/api/usb-setup",{action});$("backupdrivenote").textContent=""}
+ catch(x){$("backupdrivenote").textContent=x.message}
+ await loadUsbSetup();loadBackups()};
 $("setupcancel").onclick=e=>usbAction({action:"cancel"},[],e.target);
 $("computermount").onclick=async e=>{await usbAction({action:"mount-original"},[],e.target);loadComputer()};
 $("computerrelease").onclick=e=>usbAction({action:"release-original"},[],e.target);

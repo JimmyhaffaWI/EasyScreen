@@ -1,7 +1,8 @@
 """Guided setup of a new, empty encrypted USB drive, plus the facts the setup page shows.
 
 Destructive work happens only in setup_worker, with the normal service stopped.
-Existing data is never migrated here; that is computer_migration.
+A verified backup can be restored onto the new drive. Moving data off the
+original drive is computer_migration.
 """
 import contextlib
 import os
@@ -15,7 +16,7 @@ from .migration_identity import (MigrationError, _dev_id, _read_mountinfo, ident
                                  revalidate_target)
 from .secure_enrollment import EnrollmentStore
 from .secure_storage import _local_mounts, _raw_volume, _trusted, mapper_name
-from .storage import MOUNT, ORIGINAL_MOUNT
+from .storage import BACKUP_MOUNT, MOUNT, ORIGINAL_MOUNT
 from .storage_diagnostics import usb_system_exclusion
 
 _PLAIN = ("exfat", "vfat", "ext4")
@@ -43,7 +44,9 @@ def candidate(inventory=None):
     inventory = usb_system_exclusion() if inventory is None else inventory
     if any(d["system_disk"] not in (True, False) for d in inventory):
         raise MigrationError("A drive cannot be told apart from the system disk")
-    disks = [d for d in inventory if d["system_disk"] is False]
+    backup = {m["device"] for m in _local_mounts() if m["target"] == BACKUP_MOUNT}
+    disks = [d for d in inventory if d["system_disk"] is False
+             and not backup & {p["major_minor"] for p in d["partitions"]}]
     if len(disks) != 1:
         raise MigrationError("Plug in exactly one USB drive: the one to erase" if disks else
                              "Plug in the USB drive to prepare")
@@ -163,7 +166,7 @@ def _create_database(mount_dir):
     os.sync()
 
 
-def quick_initialize(request, stage, *, timeout=43200):
+def quick_initialize(request, stage, *, timeout=43200, fill=None):
     """LUKS2 + journaled EXT4 on an authorized empty drive. Offline only.
 
     Quick mode does not sanitize old plaintext; ``thorough`` overwrites and
@@ -199,7 +202,11 @@ def quick_initialize(request, stage, *, timeout=43200):
             session = worker._open_for_filesystem(target, enrollment, dependencies["cryptsetup"],
                         dependencies["mkfs_ext4"], dependencies["e2fsck"], replacement=True)
             worker._mount_pending(enrollment, session, MOUNT, replacement=True)
-            _create_database(MOUNT)
+            if fill is None:
+                _create_database(MOUNT)
+            else:
+                stage("restoring")
+                fill(enrollment)
             stage("verifying")
             for key in (key_bytes, enrollment.key):
                 worker._close_pending(enrollment, session, MOUNT)
@@ -220,6 +227,95 @@ def quick_initialize(request, stage, *, timeout=43200):
                 with contextlib.suppress(Exception):
                     worker._close_pending(enrollment, session, MOUNT)
             raise
+
+
+def mount_backup(*, run=subprocess.run):
+    """Mount the one unused EXT4 USB drive as the backup drive. Never formats."""
+    mounts = _local_mounts()
+    if any(m["target"] == BACKUP_MOUNT for m in mounts):
+        raise MigrationError("A backup drive is already mounted")
+    used = {m["device"] for m in mounts}
+    found = [d["partitions"][0] for d in usb_system_exclusion()
+             if d["system_disk"] is False and len(d["partitions"]) == 1
+             and d["partitions"][0]["filesystem"]["type"] == "ext4"
+             and d["partitions"][0]["major_minor"] not in used]
+    if len(found) != 1:
+        raise MigrationError("Plug in exactly one unused EXT4 USB drive for backups")
+    os.makedirs(BACKUP_MOUNT, mode=0o755, exist_ok=True)
+    if os.listdir(BACKUP_MOUNT):
+        raise MigrationError("The backup mount point is not empty")
+    mount = _trusted(("/usr/bin/mount", "/bin/mount"))
+    if run([mount, "-o", "rw,nodev,nosuid,noexec", found[0]["path"], BACKUP_MOUNT],
+           capture_output=True, timeout=60).returncode:
+        raise MigrationError("The backup drive could not be mounted")
+
+
+def release_backup(*, run=subprocess.run):
+    """Cleanly unmount the backup drive so it can be unplugged and kept."""
+    if not any(m["target"] == BACKUP_MOUNT for m in _local_mounts()):
+        return
+    umount = _trusted(("/usr/bin/umount", "/bin/umount"))
+    if run([umount, BACKUP_MOUNT], capture_output=True, timeout=60).returncode:
+        raise MigrationError("The backup drive is busy; try again")
+
+
+def backup_mounted():
+    return any(m["target"] == BACKUP_MOUNT for m in _local_mounts())
+
+
+def check_restore_request(request):
+    """Everything that can be refused before the service is stopped."""
+    from .backup_jobs import _NAME
+    name = request.get("name")
+    if not isinstance(name, str) or not _NAME.fullmatch(name):
+        raise MigrationError("Choose a backup to restore")
+    validate_passphrase(request.get("backup"))
+    if request.get("backup") == request.get("recovery"):
+        raise MigrationError("The new drive needs a passphrase different from the backup's")
+    if not backup_mounted():
+        raise MigrationError("Mount the backup drive first")
+    return check_request(request)
+
+
+def restore(request, stage, *, timeout=43200):
+    """Authenticate the whole backup, then prepare a new drive and restore onto it.
+
+    Nothing is erased unless the backup verifies first. The backup is only read.
+    """
+    from . import migration_worker as worker
+    from .backup_jobs import _backup_volume, _scratch, _open_archive, _file_identity
+    from .backup_restore import restore_into_pending, verify_restored_volume
+    from .backup_verify import verify_encrypted_backup
+    from .migration_identity import _sysfs_number
+    from .migration_proof import CopyProof
+    stage("checking")
+    worker.require_service_stopped()
+    target = check_restore_request(request)
+    name, secret = request["name"], request["backup"]
+    with _backup_volume(mount_path=BACKUP_MOUNT) as (directory, _, _, disk, uuid, encrypted):
+        if disk == target.disk_device:
+            raise MigrationError("The backup drive cannot also be the drive to erase")
+        stage("reading")
+        with _scratch(directory, encrypted) as scratch:
+            found = verify_encrypted_backup(directory / name, secret, staging_directory=scratch,
+                                            include_manifest=True, timeout=timeout)
+        # Leave room for LUKS2 and EXT4 overhead.
+        if found["payload_bytes"] > target.capacity_bytes * 9 // 10:
+            raise MigrationError("The new drive is too small for this backup")
+        info = found["file_identity"]
+        identity = (info["device"], info["inode"], found["size_bytes"], info["mtime_ns"], info["ctime_ns"])
+        with _open_archive(directory, name) as stream:
+            if _file_identity(os.fstat(stream.fileno())) != identity:
+                raise MigrationError("The backup changed after it was checked")
+            copy = CopyProof(BACKUP_MOUNT, disk, _sysfs_number(disk, "diskseq"), uuid, name, identity,
+                             found["ciphertext_sha256"], found["manifest_sha256"])
+
+            def fill(enrollment):
+                receipt = restore_into_pending(enrollment, copy, stream, secret,
+                                               mount_dir=MOUNT, timeout=timeout)
+                verify_restored_volume(enrollment, receipt, mount_dir=MOUNT, timeout=timeout)
+
+            quick_initialize(request, stage, timeout=timeout, fill=fill)
 
 
 def release_original(*, run=subprocess.run):

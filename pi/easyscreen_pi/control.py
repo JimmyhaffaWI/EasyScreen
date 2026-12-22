@@ -334,10 +334,9 @@ class App:
         from . import setup_worker, usb_setup
         result = usb_setup.status()
         result["migration"] = usb_setup.migration_facts()
-        job = setup_worker.read_status()
-        if job and job["stage"] == "starting" and time.time() - job["time"] > 60:
-            job.update(running=False, error="The setup job did not start; nothing was changed")
+        job = setup_worker.settle(setup_worker.read_status())
         result["job"] = job
+        result["backup_mounted"] = usb_setup.backup_mounted()
         if getattr(self, "setup_pending", False) and job and not job["running"]:
             self.maintenance_pending = self.setup_pending = False
         return result
@@ -349,6 +348,14 @@ class App:
             self._not_busy()
             if self.maintenance_pending:
                 raise ValueError("A restart or storage job is already pending")
+            if getattr(self, "backups", None) and self.backups.running:
+                raise ValueError("Wait for the backup to finish")
+            if action == "mount-backup":
+                usb_setup.mount_backup()
+                return {"done": True}
+            if action == "release-backup":
+                usb_setup.release_backup()
+                return {"done": True}
             if action == "mount-original":
                 usb_setup.mount_original()
                 return {"done": True}
@@ -359,6 +366,8 @@ class App:
                 raise ValueError("Unknown storage action")
             if action == "new":
                 usb_setup.check_request(form)          # reject mistakes before anything stops
+            elif action == "restore":
+                usb_setup.check_restore_request(form)
             self.maintenance_pending = self.setup_pending = True
             try:
                 setup_worker.launch(form, self.conf_path)
