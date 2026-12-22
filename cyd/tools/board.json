@@ -183,7 +183,7 @@
   {
    "name": "Strata",
    "by": "Jimmyhaffa",
-   "desc": "Horizontal status rails, selectable speedometer, compass, clock and vehicle brand panels. Screenshots from the device UI simulator.",
+   "desc": "Seven selectable home panels, vehicle branding, clock, full-width single-radar alerts and optional Pi status. Current firmware geometry rendered with sample data and host fonts.",
    "real": "cyd_strata/dist/cyd_strata-full-0x0.bin",
    "demo": "cyd_strata/dist/cyd_strata_demo-full-0x0.bin",
    "shots": [
@@ -220,20 +220,12 @@
      "Disconnected"
     ],
     [
+     "docs/images/cyd-strata-theme/pi-idle.png",
+     "Connected Pi indicator"
+    ],
+    [
      "docs/images/cyd-strata-theme/alert.png",
-     "Radar alert (shared alert screen)"
-    ],
-    [
-     "docs/images/cyd-strata-theme/menu.png",
-     "Home panel settings"
-    ],
-    [
-     "docs/images/cyd-strata-theme/vehicle-settings.png",
-     "Vehicle logo and model settings"
-    ],
-    [
-     "docs/images/cyd-strata-theme/clock-settings.png",
-     "Local clock settings"
+     "Single radar alert"
     ]
    ]
   }
