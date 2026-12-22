@@ -178,7 +178,7 @@ def scenario(drives, current, mount, store):
     assert "already encrypted" in refused(usb_setup.candidate)
     run("wipefs", "--all", drives[1].part)
     run("mkfs.vfat", drives[1].part)
-    run("udevadm", "settle", "--timeout=15")
+    run("udevadm", "trigger", "--settle", drives[1].part)     # drop the cached LUKS signature
     usb_setup.quick_initialize(request(SECOND, replace_enrolled=True), stages.append)
     assert store.load().luks_uuid != first.luks_uuid
     boot_unlock(store, mount)
