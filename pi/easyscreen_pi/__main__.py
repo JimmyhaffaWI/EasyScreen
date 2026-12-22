@@ -129,7 +129,9 @@ async def cmd_run(cfg, conf_path):
                 hub.set_net(net["ip"], net["ssid"])
             if n >= 6 and n % 3 == 0:              # every 15 s after the first 30: is every input working? ("+PI ?")
                 try:
-                    hub.set_health(health.down(health.check(hub, None, reader, sdrs, gps, storage, cfg)[1:]))
+                    items = health.check(hub, None, reader, sdrs, gps, storage, cfg)[1:]
+                    hub.record_health(items)
+                    hub.set_health(health.down(items))
                 except Exception as e:
                     logging.debug("health: %s", e)
             if n % 6 == 0:                         # every 30 s: a USB drive plugged in or pulled out

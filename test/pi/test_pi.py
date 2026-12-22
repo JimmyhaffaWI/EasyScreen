@@ -1936,6 +1936,35 @@ class RadarLearning(unittest.TestCase):
         self.ev.auto_frame([("K",24.150,5,"F")],1001)
         self.assertIsNotNone(self.ev.capture.enc)
 
+    def test_encounter_timeline_and_sensor_health(self):
+        health = lambda sdr: [{"name":"SDR 1","state":sdr,"why":""}]
+        self.ev.auto_health(health("ok"), 990.)
+        self.ev.seen(["oui:00:11:22"], 995., source="b", value=-80)
+        self.ev.auto_frame([("Ka",34.7,3,"F")], 998.)
+        self.ev.auto_frame([("Ka",34.7,6,"F")], 1000.)
+        self.ev.seen(["oui:00:11:22"], 1002.2, source="b", value=-70)
+        self.ev.seen(["oui:00:11:22"], 1002.8, source="b", value=-60)
+        self.ev.auto_health(health("down"), 1003.)
+        self.ev.auto_frame([], 1004.)
+        self.ev.auto_tick(1040.)
+        rows = self.ev.db.execute("SELECT second,source,key,value FROM auto_timeline ORDER BY second,source").fetchall()
+        self.assertEqual(rows, [(-5,"b","oui:00:11:22",-80), (-2,"d","Ka",3), (0,"d","Ka",6), (2,"b","oui:00:11:22",-60)])
+        states = self.ev.db.execute("SELECT second,state FROM auto_health WHERE name='SDR 1' ORDER BY second").fetchall()
+        self.assertEqual(states, [(-10,"ok"), (3,"down")])
+        self.assertEqual(self.ev.automatic()["recent"][0]["readings"], 4)
+        public = json.dumps(self.ev.evidence.report(public=True))
+        self.assertNotIn("timeline", public)
+        self.assertNotIn("SDR 1", public)
+        self.ev.clear_automatic()
+        for table in ("auto_timeline","auto_health"):
+            self.assertEqual(self.ev.db.execute("SELECT COUNT(*) FROM "+table).fetchone()[0], 0)
+
+    def test_stale_health_is_left_unknown(self):
+        self.ev.auto_health([{"name":"GPS","state":"ok","why":""}], 900.)
+        self.ev.auto_frame([("Ka",34.7,6,"F")], 1000.)
+        self.ev.auto_tick(1001.)
+        self.assertEqual(self.ev.db.execute("SELECT COUNT(*) FROM auto_health").fetchone()[0], 0)
+
     def test_encounter_phases_release_and_privacy(self):
         from easyscreen_pi.learning import shareable
         h = hubmod.Hub(clock=lambda:self.now)
