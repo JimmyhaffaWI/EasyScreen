@@ -292,9 +292,9 @@ static void handleTelemetry(const std::string& s, bool fromNotify) {
 static void handleAlerts(const std::string& s, bool fromNotify) {
   gDetRxMs = millis() | 1;
   static std::string lastLogged;
-  const bool fresh = s != lastLogged;
+  bool fresh;                       // locked: a polled read (BLE task) and a notification (host task) can land together
+  { Guard gd; fresh = s != lastLogged; if (fresh) lastLogged = s; }
   if (fresh) {
-    lastLogged = s;
     dg::raw('A', s);
     Serial.printf("[alert] %s%s\n", fromNotify ? "" : "(read) ", s.c_str());
   }

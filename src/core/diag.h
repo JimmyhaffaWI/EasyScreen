@@ -170,9 +170,12 @@ static bool line(int i, char* out, size_t n, bool withTime = true) {
 // persist = false: kept in the RAM list below only, not written to the drive log (per-frame data while not tracing).
 static void raw(char tag, const std::string& s, bool persist = true) {
 #if DRIVE_LOG
-  if (persist) { static std::string lastA, lastT; static uint32_t tA = 0, tT = 0;   // skip repeats (alerts repeat several times a second)
-    std::string& last = tag == 'A' ? lastA : lastT; uint32_t& t = tag == 'A' ? tA : tT;
-    if (s != last || millis() - t > 10000) { last = s; t = millis(); dlAppend(tag, s.c_str()); } }
+  // Skip repeats (alerts repeat several times a second). A hash, not a kept string: two tasks call this, and copying
+  // into a shared std::string from both can corrupt the heap.
+  if (persist) { static uint32_t hA = 0, hT = 0, tA = 0, tT = 0;
+    uint32_t h = 2166136261u; for (char c : s) h = (h ^ (uint8_t)c) * 16777619u;
+    uint32_t& last = tag == 'A' ? hA : hT; uint32_t& t = tag == 'A' ? tA : tT;
+    if (h != last || millis() - t > 10000) { last = h; t = millis(); dlAppend(tag, s.c_str()); } }
 #else
   (void)persist;
 #endif
