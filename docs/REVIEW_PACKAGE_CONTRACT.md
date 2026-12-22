@@ -21,3 +21,17 @@ The pure standard-library review_package module and contract vectors are deliber
 
 ## Deferred
 Batch 10D and later: separately review trust and any proposed staging/recovery policy before wiring a package into a UI or workflow. Neither an inspection pass nor archive-quality counts imply deployment approval. No analytical profile or deployment, no archive schema migration, no physical USB/hardware changes.
+
+## Batch 10D: view-only inspection and trust rules
+
+The Intelligence Manager's **Export review package** button saves a v1 package.
+The Pi's **Service tools** page opens one and shows the four counts. The Pi
+keeps nothing: no staging, storage, database change or configuration change.
+
+A v1 package is unauthenticated: anyone can make one with a matching checksum.
+Before any package may change anything on a Pi, a later batch must add, and
+have reviewed, all of: a signature verified with a public key shipped in the Pi
+software, with the private key kept off the Pi and out of both repositories; a
+new format version (v1 stays inspection-only forever); replay and downgrade
+protection; a bounded, allow-listed payload with no code or paths; explicit
+owner confirmation on the Pi; and a tested rollback of whatever it changes.
