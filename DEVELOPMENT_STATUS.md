@@ -186,3 +186,13 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - The rule moved to pi/easyscreen_pi/rules.py, used by both the live hub and replay; live behavior unchanged.
 - Tests: test/pi/run.sh and pi/tests passed locally. Not tried on a Pi, a drive or a phone browser.
 - Next: bug hunt and tighten-up, then user documents. Batch 13 (statistics) waits on recorded, marked encounters.
+
+## Firmware bug hunt (branch fw-bughunt-1, not merged or released)
+
+- Spotter 0.3.2: a later identifying signal now takes over from earlier weak hints, so the device alerts.
+- Displays: polled and notified alert data no longer share unlocked strings (rare crash risk).
+- Valentine One: an alert table with a missed row is skipped instead of shown partial.
+- Checked: firmware host tests and Spotter matcher test pass; `cyd` and `spotter_esp32` build. Not tried on boards.
+- Display firmware version not bumped yet; do that at release.
+- Read: Spotter, Spotter link, Uniden/V1 parsers, mute hold, link policy, relay, update download.
+  Not fully read: BLE task sessions (most of Uniden setup and Escort), Escort/DS1 parsers, board screens.
