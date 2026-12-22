@@ -3,6 +3,8 @@ import configparser, json, logging, os
 
 log = logging.getLogger("config")
 
+DEFAULT_SHARE_EMAIL = "easyscreenpi@outlook.com"
+
 DEFAULTS = {
     "box": {
         "label": "",                 # shown on the display; empty: the Spotter's own name ("Spotter")
@@ -66,7 +68,7 @@ DEFAULTS = {
     # Share what it learned (Learn tab): the anonymous file goes by email to whoever keeps the community list.
     "learning": {"enabled": "yes", "min_strength": "5", "k_tolerance_mhz": "5"},
     "share": {
-        "email": "",                 # where the Email button sends it; empty: Download only
+        "email": "",                 # where the Email button sends it; empty: DEFAULT_SHARE_EMAIL
     },
     "update": {
         "repo": "JimmyhaffaWI/EasyScreen",
@@ -143,7 +145,8 @@ class Config:
         self.usb_expected = g("box", "usb_expected").lower() in ("yes", "true", "1", "on")
         self.auto_protect = g("box", "auto_protect").lower() in ("yes", "true", "1", "on")
         self.name_suffix = g("display", "name_suffix")
-        self.share_email = g("share", "email")
+        # Empty counts as unset, so boxes with an older conf file get the default too. Nothing is sent by itself.
+        self.share_email = g("share", "email") or DEFAULT_SHARE_EMAIL
         self.auto_learning = g("learning", "enabled").lower() in ("yes","true","1","on")
         self.auto_strength = max(1,min(8,int(g("learning", "min_strength"))))
         self.auto_k_tol = max(0,min(10,int(g("learning", "k_tolerance_mhz"))))

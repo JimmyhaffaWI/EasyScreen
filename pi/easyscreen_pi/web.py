@@ -80,7 +80,7 @@ SETTINGS = [
     ("learning", "enabled", "choice", ["yes", "no"], "Automatic radar encounter learning (local only)"),
     ("learning", "min_strength", "choice", [str(i) for i in range(1,9)], "Radar learning minimum strength (out of 8)"),
     ("learning", "k_tolerance_mhz", "choice", [str(i) for i in range(11)], "K 24.125 / 24.150 tolerance (MHz)"),
-    ("share", "email", "email", None, "Share email (Learn tab: where \"Share what it learned\" goes)"),
+    ("share", "email", "email", None, "Share email (where emailed reports go; empty: easyscreenpi@outlook.com)"),
 ]
 STATES = ("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH "
           "OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR").split()
@@ -660,8 +660,9 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card"><h2>Looks like not police</h2><div id="lsi" class="mu">Nothing yet.</div></div>
 <div class="card"><h2>Reported as police gear (approved)</h2><div id="lru" class="mu">None.</div></div>
 <div class="card"><h2>Ignored</h2><div id="lig" class="mu">None.</div></div>
-<div class="card wide"><h2>Share what it learned</h2><div class="mu">Helps improve the police-gear list every Pi box gets. It sends the patterns learned from your marks (makers, name patterns) and the Accuracy numbers. Never: device addresses, places, times, your Wi-Fi or box name. Untick anything you'd rather keep.</div>
+<div class="card wide"><h2>Share what it learned</h2><div class="mu">Helps improve the police-gear list every Pi box gets. It sends the patterns learned from your marks (makers, name patterns) and the Accuracy numbers, with the month, your selected state, software versions and a random ID that links this box's files. Never: device addresses, locations, routes, exact times, your Wi-Fi or box name. Untick any pattern you'd rather keep; the Accuracy numbers are always included.</div>
 <div class="btns"><button id="shp">Show what would be shared</button></div><div id="shl"></div>
+<details id="shfull" hidden open><summary>Exactly what will be sent</summary><pre id="shjson" style="white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto"></pre></details>
 <div class="btns" id="shb" hidden><button class="pri" id="shm">Email it</button><button id="shd">Download the file</button></div><div class="mu" id="shmsg"></div></div></section>
 <section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">From your Police here / Not police marks: a Pi hit counts for the mark that covers it (the 2 minutes before it). "Right" is the share of its marked hits that were police. Unmarked hits don't count either way, so mark generously.</div>
 <div class="btns"><select id="adrive" style="flex:1"></select></div></div>
@@ -1137,8 +1138,10 @@ $("shp").onclick=async()=>{try{SH=await api("/api/share")}catch(e){$("shmsg").te
  const p=SH.data.patterns;
  $("shl").innerHTML=(p.length?p.map((r,i)=>`<label class="lr" style="margin:0;color:inherit;font-size:15px"><input type="checkbox" data-i="${i}" checked style="width:auto"><span>${esc(r.desc)} <span class="mu">+${r.pos} / −${r.neg}${r.status!=="candidate"?" · "+esc(r.status):""}</span></span></label>`).join(""):"<div class='mu'>No patterns yet: mark a few drives first.</div>")
   +`<div class="mu" style="margin-top:6px">Also: accuracy for ${SH.data.accuracy.rules.length} rules, your state (${esc(SH.data.state||"none")}), Pi ${esc(SH.data.pi)}, and a random name for this box (${esc(SH.data.box)}) so its files are counted once.</div>`;
+ $("shl").onchange=shShow;shShow();$("shfull").hidden=false;
  $("shb").hidden=false;$("shm").hidden=!SH.email;$("shmsg").textContent=SH.email?"":"No share email set (Settings). Download the file and send it yourself."}
 function shData(){const d=JSON.parse(JSON.stringify(SH.data));d.patterns=[...document.querySelectorAll("#shl [data-i]")].filter(c=>c.checked).map(c=>SH.data.patterns[+c.dataset.i]);return d}
+function shShow(){$("shjson").textContent=JSON.stringify(shData(),null,1)}
 const shFile=()=>"easyscreen-learned-"+SH.data.box+"-"+SH.data.month+".json";
 $("shd").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(shData(),null,1)],{type:"application/json"}));
  a.download=shFile();document.body.appendChild(a);a.click();a.remove();$("shmsg").textContent="Saved as "+shFile()+"."};
