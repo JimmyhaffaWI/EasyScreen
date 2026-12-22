@@ -239,6 +239,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:
             return self._send(500, {"error": "Unable to start backup operation."})
 
+    def _review_package(self):
+        """Inspect only: the package is never saved, applied or trusted."""
+        from .review_package import MAX_BYTES, PackageError, inspect_package
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= MAX_BYTES:
+                self.close_connection = True
+                raise PackageError("Choose a review package of 64 KB or less")
+            return self._send(200, inspect_package(self.rfile.read(length)))
+        except PackageError as exc:
+            return self._send(400, {"error": str(exc)})
+        except (ValueError, TypeError):
+            self.close_connection = True
+            return self._send(400, {"error": "Not a review package"})
+
     def _backup_download(self, name, *, computer=False):
         if not self._backup_local():
             return self._send(403, {"error": "Open the secure (https) installer, or use an SSH tunnel."})
@@ -463,6 +478,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.connection.settimeout(previous_timeout)
         if path in ("/api/backups/create", "/api/backups/verify"):
             return self._backup_post(path)
+        if path == "/api/review-package":
+            return self._review_package()
         f = self._body()
         with self.app.op_lock:
             return self._post_authenticated(path, f)
@@ -723,6 +740,7 @@ sudo venv/bin/python -m easyscreen_pi.replacement provision</pre>Confirm the exa
 <section id="t-tools" hidden><div class="card"><h2>Service &amp; display</h2><div class="btns"><button data-a="restart">Restart the service</button><button data-a="repair">Pair with the display again</button><button data-a="forget-rides">Forget devices riding in my car</button></div></div>
 <div class="card"><h2>SD card &amp; power</h2><div class="btns"><button data-a="protect-on">Protect the SD card (restarts)</button><button data-a="protect-off">Unprotect the SD card (restarts)</button><button data-a="reboot">Restart the Pi</button></div></div>
 <div class="wide mu" id="amsg" role="status"></div>
+<div class="card wide"><h2>Check a review package</h2><div class="mu">Open a package exported by Intelligence Manager to view its counts. The Pi saves and changes nothing.</div><input id="reviewfile" type="file" accept=".json,application/json"><div id="reviewrows" role="status"></div></div>
 <div class="card wide"><h2>Service log</h2><div class="btns"><button id="logb">Show the log</button><button id="logc">Copy</button></div><pre id="log" hidden></pre></div></section>
 </main><script>
 const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -994,6 +1012,13 @@ $("migrationinspect").onclick=async()=>{
   (r.phase==="not_prepared"||r.phase==="cancelled"?row("Required","Final offline backup to two independent drives","warn"):"");
  }catch(e){status.textContent=e.message}finally{button.disabled=false}
 };
+$("reviewfile").onchange=async e=>{const file=e.target.files[0],out=$("reviewrows");if(!file)return;out.innerHTML="";
+ try{if(file.size>65536)throw new Error("Choose a review package of 64 KB or less");
+  const r=await fetch("/api/review-package",{method:"POST",headers:{"Content-Type":"application/json","X-ES":"1"},body:file}),q=await r.json();
+  if(!r.ok)throw new Error(q.error||r.status);const s=q.summary;
+  out.innerHTML=row("Not authenticated","Anyone could have made this file","warn")+row("Made by app version",q.producer.version)+row("Stored snapshots",s.stored_snapshots)+row("Valid",s.valid_snapshots)+row("With receipt",s.receipt_linked_snapshots)+row("Metadata consistent",s.metadata_consistent_snapshots)}
+ catch(x){out.innerHTML=row("Rejected",x.message,"warn")}
+ e.target.value=""};
 $("backuprefresh").onclick=loadBackups;$("backupcreate").onclick=()=>startBackup("create");$("backupverify").onclick=()=>startBackup("verify");
 $("backupcancel").onclick=()=>{backupSelected=null;$("backupverifysecret").value="";$("backupverifyform").hidden=true;backupButtons()};
 async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
