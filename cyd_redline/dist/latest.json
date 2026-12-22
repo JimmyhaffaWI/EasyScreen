@@ -1,14 +1,14 @@
 {
- "build_real": "Dec 22 2026 11:21:14",
+ "build_real": "Dec 22 2026 14:17:24",
  "board_real": "cyd_redline",
  "file_real": "cyd_redline-update.bin",
- "size_real": 1554000,
- "md5_real": "1acb385791ab67a62ce70a7e2412704a",
- "sha256_real": "0367d7f1f3ead163d703fb8aecc11e9f462755ce04176ba1f2c7505f979ad3eb",
- "build_demo": "Dec 22 2026 11:20:30",
+ "size_real": 1554496,
+ "md5_real": "2e554ec471833e0d84647f2e3cf38ebb",
+ "sha256_real": "4353986b0d0d177a08ff09bf507618c134e3cb0b834aa55bb49b28815f1681a8",
+ "build_demo": "Dec 22 2026 14:17:57",
  "board_demo": "cyd_redline",
  "file_demo": "cyd_redline_demo-update.bin",
  "size_demo": 1198336,
- "md5_demo": "4be2edd9fa323b5846504bafc3f99302",
- "sha256_demo": "3b9beab7e9faef34e2a47b0bb05ecc7877709e8c52636e529dd5c777449b0f03"
+ "md5_demo": "b9b89f11e90e84044d4b68118ecbb02f",
+ "sha256_demo": "ca98037fc2a8815b011853bb7be4ad932a8f1998a940b57b4497ab9cbd99c9dd"
 }
