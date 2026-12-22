@@ -147,6 +147,19 @@ class CandidateTests(unittest.TestCase):
         with patch("easyscreen_pi.replacement._ids_match", return_value=True):
             self.refused([disk()], "original", originals=[{}])
 
+    def test_status_says_when_the_drive_holds_current_data(self):
+        part = disk()["partitions"][0]
+        store = Mock()
+        store.quick_pending.return_value, store.load.return_value = False, None
+        for target, expected in ((usb_setup.MOUNT, True), ("/mnt/elsewhere", False)):
+            with patch.object(usb_setup, "EnrollmentStore", return_value=store), \
+                 patch.object(usb_setup, "candidate", return_value=(TARGET, disk(), part)), \
+                 patch.object(usb_setup, "_local_mounts",
+                              return_value=[{"device": part["major_minor"], "target": target}]):
+                drive = usb_setup.status()["drive"]
+                self.assertEqual(drive["filesystem"], "exfat")
+                self.assertIs(drive["current_data"], expected)
+
     def test_request_needs_every_confirmation(self):
         good = {"typed": usb_setup.phrase(TARGET), "no_data_needed": True, "recovery": GOOD, "repeat": GOOD}
         store = Mock()
