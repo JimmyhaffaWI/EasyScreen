@@ -24,6 +24,8 @@ DIRECTORY = "easyscreen-pi-secure"
 RECORD = "usb-enrollment.json"
 MAX_RECORD = 4096
 CHECKPOINT = "migration-state.json"
+QUICK = "new-drive-setup.json"
+_RETIRED = "retired-"
 _PHASES = {"prepared", "overwrite_started", "luks_created", "filesystem_created",
            "restoring", "restore_failed", "restored", "active"}
 
@@ -372,3 +374,106 @@ class EnrollmentStore:
                 raise SecureStorageError("Durable activation could not be verified")
             return active
 
+
+    # ---- Brand-new drive setup (no data to restore) ----
+    #
+    # There is never a moment without an enrollment record once one exists: the
+    # new pending record atomically replaces the old one, whose copy is kept.
+    # So a power cut cannot re-enable plaintext storage.
+
+    def _marker(self):
+        with self._directory() as directory:
+            if directory is None or QUICK not in os.listdir(directory):
+                return None
+            fd = os.open(QUICK, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+            with os.fdopen(fd, "rb") as stream:
+                return json.loads(stream.read(MAX_RECORD))
+
+    def quick_pending(self):
+        """True only for an unfinished new-drive setup, never for a migration."""
+        marker = self._marker()
+        if marker and not marker.get("previous") and RECORD not in self._names():
+            return True            # first-drive setup cut off before the key was written
+        record = self.load()
+        return bool(record and record.state == "pending" and marker
+                    and marker.get("luks_uuid") == record.luks_uuid)
+
+    def _names(self):
+        with self._directory() as directory:
+            return set() if directory is None else set(os.listdir(directory))
+
+    def begin_new(self, target):
+        """Enroll a new pending key, keeping any earlier enrollment on the SD card."""
+        if not isinstance(target, TargetIdentity):
+            raise SecureStorageError("Verified target required")
+        require_service_stopped()
+        with _LOCK:
+            previous = self.load()
+            if previous is not None and previous.state != "active":
+                raise SecureStorageError("Finish or cancel the pending setup first")
+            enrollment = Enrollment("pending", target.partuuid, target.serial, target.wwn,
+                                    str(uuid.uuid4()), str(uuid.uuid4()), secrets.token_bytes(64))
+            data = json.dumps(_record(enrollment), sort_keys=True).encode("ascii")
+            _validate(json.loads(data))
+            root_identity = self._durable_root()
+            with self.persist._rw():
+                with self._directory(create=True, root_identity=root_identity) as directory:
+                    pass
+            if previous is not None:
+                old = previous.luks_uuid
+                self._replace_private(_RETIRED + old + ".json",
+                                      json.dumps(_record(previous), sort_keys=True).encode("ascii"))
+                with self.persist._rw():
+                    with self._directory(root_identity=root_identity) as directory:
+                        if CHECKPOINT in os.listdir(directory):
+                            os.rename(CHECKPOINT, _RETIRED + old + "." + CHECKPOINT,
+                                      src_dir_fd=directory, dst_dir_fd=directory)
+                            os.fsync(directory)
+            self._replace_private(QUICK, json.dumps(
+                {"luks_uuid": enrollment.luks_uuid,
+                 "previous": previous.luks_uuid if previous else ""}).encode("ascii"))
+            self._replace_private(RECORD, data)
+            if self.load() != enrollment:
+                raise SecureStorageError("Durable automatic unlock key could not be verified")
+            return enrollment
+
+    def cancel_quick(self):
+        """Drop an unfinished new-drive key and put the earlier enrollment back."""
+        require_service_stopped()
+        with _LOCK:
+            if not self.quick_pending():
+                raise SecureStorageError("Only an unfinished new-drive setup can be cancelled")
+            previous = self._marker().get("previous")
+            root_identity = self._durable_root()
+            with self.persist._rw():
+                with self._directory(root_identity=root_identity) as directory:
+                    names = set(os.listdir(directory))
+                    if previous and _uuid(previous):
+                        if _RETIRED + previous + ".json" not in names:
+                            raise SecureStorageError("Earlier enrollment copy is missing")
+                        if _RETIRED + previous + "." + CHECKPOINT in names:
+                            os.rename(_RETIRED + previous + "." + CHECKPOINT, CHECKPOINT,
+                                      src_dir_fd=directory, dst_dir_fd=directory)
+                        os.rename(_RETIRED + previous + ".json", RECORD,
+                                  src_dir_fd=directory, dst_dir_fd=directory)
+                    elif RECORD in names:
+                        os.unlink(RECORD, dir_fd=directory)
+                    os.unlink(QUICK, dir_fd=directory)
+                    os.fsync(directory)
+                    empty = not os.listdir(directory)
+                if empty:
+                    # An empty key folder reads as damaged enrollment and blocks storage.
+                    os.rmdir(os.path.join(root_identity[0], "etc", DIRECTORY))
+                    self.seen = False
+
+    def activate_new(self, enrollment):
+        """Publish a new empty drive's key. The caller has verified both unlock keys."""
+        require_service_stopped()
+        with _LOCK:
+            if self.load() != enrollment or not self.quick_pending():
+                raise SecureStorageError("Pending new-drive setup changed")
+            active = dataclasses.replace(enrollment, state="active")
+            self._replace_private(RECORD, json.dumps(_record(active), sort_keys=True).encode("ascii"))
+            if self.load() != active:
+                raise SecureStorageError("Durable activation could not be verified")
+            return active
