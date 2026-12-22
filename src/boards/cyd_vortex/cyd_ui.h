@@ -1035,8 +1035,8 @@ static void pickSlot(intptr_t k) {
       strlcpy(gPickAddr, gPick[i].addr, sizeof gPickAddr); strlcpy(gPickName, gPick[i].name, sizeof gPickName);
       gPickType = gPick[i].type; } }
   if (!gPickAddr[0]) return;
-  if (!strchr(gPickName, '@')) { std::string rn = detNameFor(gPickAddr); if (!rn.empty()) strlcpy(gPickName, rn.c_str(), sizeof gPickName); }
-  gPickState = 1; gPickGo = true;
+  if (!strchr(gPickName, '@')) { std::string rn = detNameFor(gPickAddr); if (!rn.empty()) { Guard gd; strlcpy(gPickName, rn.c_str(), sizeof gPickName); } }
+  if (!pickRequest()) return;                                      // cancels a connect or link setup to another detector
   dlog("[ui] picked detector %s", gPickName);
 #endif
 }

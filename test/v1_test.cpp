@@ -71,6 +71,8 @@ int main() {
   // priority first, X and Ku
   CHECK(!feed(alertRow(1, 2, 10525, 80, 0, B_X | A_FRONT, 0)));
   CHECK(feed(alertRow(2, 2, 24150, 80, 0, B_K | A_FRONT, 0x80)));
+  CHECK(!feed(alertRow(1, 3, 24150, 80, 0, B_K | A_FRONT, 0x80)));
+  CHECK(!feed(alertRow(3, 3, 24150, 80, 0, B_K | A_FRONT, 0)));    // row 2 missed: the last complete table stays
   s = st.snapshot(); CHECK(s.alerts.size() == 2 && s.alerts[0].band == "K" && s.alerts[1].band == "X");
   // version
   { Frame v; v.id = PK_RESP_VERSION; v.payload = B{'V', '4', '.', '1', '0', '2', '8', 0}; st.onFrame(v); CHECK(st.version == "V4.1028"); }

@@ -199,9 +199,12 @@ class Updater:
             data = self._get(p, tree, revision)
             if p == "pi/freqs/index.json" and os.path.exists(dst):
                 new = json.loads(data)
-                with open(dst) as f:
-                    old = json.load(f)
-                if isinstance(old.get("states"), dict) and isinstance(new.get("states"), dict):
+                try:
+                    with open(dst) as f:
+                        old = json.load(f)
+                except (OSError, ValueError):
+                    old = None                          # damaged: take the new one
+                if isinstance(old, dict) and isinstance(old.get("states"), dict) and isinstance(new.get("states"), dict):
                     # Update bounds only for channel files received this time. Keep other local state bounds.
                     updated = {os.path.basename(q)[:-8] for q in tree if q.startswith("pi/freqs/") and q.endswith(".json.gz")}
                     old["states"].update({k: v for k, v in new["states"].items() if k in updated})

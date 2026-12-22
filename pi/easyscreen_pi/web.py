@@ -158,9 +158,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n else b""
         if "json" in (self.headers.get("Content-Type") or ""):
             try:
-                return json.loads(raw or b"{}")
+                data = json.loads(raw or b"{}")
             except ValueError:
                 return {}
+            return data if isinstance(data, dict) else {}
         return {k: v[0] for k, v in parse_qs(raw.decode(errors="replace")).items()}
 
     def _file(self, fpath, ctype):
@@ -1053,7 +1054,7 @@ async function loadHealth(){try{const s=await api("/api/health"),h=s.hardware;
  }catch(e){$("healthrows").textContent=e.message}}
 $("hrefresh").onclick=loadHealth;$("hprep").onclick=$("hsetup").onclick=()=>nav("setup");$("htools").onclick=()=>nav("tools");
 setInterval(()=>{if(!$("t-setup").hidden)loadSetup();else if(!$("t-health").hidden)loadHealth()},5000);
-async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("/api/drives");$("adrive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}">${esc(x.label)}</option>`).join("");$("adrive").onchange=loadAcc}catch(e){}}
+async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("/api/drives");$("adrive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}">${esc(x.label)}</option>`).join("");$("adrive").onchange=()=>{$("rout").textContent="";loadAcc()}}catch(e){}}
  let a;try{a=await api("/api/accuracy?drive="+encodeURIComponent($("adrive").value||"all"))}catch(e){$("asum").textContent=e.message;return}
  const t=a.total,marked=t.right+t.wrong;
  $("asum").innerHTML=row("Encounters",t.encounters)+row("Right",t.right)+row("Wrong",t.wrong)+row("Unknown",t.unknown)
@@ -1065,7 +1066,7 @@ async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("
 $("rrun").onclick=async()=>{$("rout").textContent="Running…";const b=id=>$(id).checked?1:0;
  try{const r=await api("/api/replay?window="+encodeURIComponent($("rwin").value||60)+"&strong="+b("rstrong")+"&plain="+b("rplain")+"&approach="+b("rappr")+"&drive="+encodeURIComponent($("adrive").value||"all"));
  const c=r.current,p=r.proposed,two=(n,k)=>row(n,c[k]+" → "+p[k]),share=x=>x.percent===null?(x.right+x.wrong?x.right+" of "+(x.right+x.wrong):"–"):x.percent+"%";
- $("rout").innerHTML=row("Encounters replayed",r.replayed)+row("Saved before replay existed",r.not_recorded)+two("Alerted (now → change)","alerted")+two("Right","right")+two("Wrong","wrong")+two("Unknown","unknown")+row("Share right",share(c)+" → "+share(p))+two("Police marks missed","police_missed")
+ $("rout").innerHTML=row("Encounters replayed",r.replayed)+row("Saved before replay existed",r.not_recorded)+row("Left out (unfinished or over the size limit)",r.left_out)+two("Alerted (now → change)","alerted")+two("Right","right")+two("Wrong","wrong")+two("Unknown","unknown")+row("Share right",share(c)+" → "+share(p))+two("Police marks missed","police_missed")
   +row("New alerts / alerts gone",r.added+" / "+r.removed)+row("Alerted earlier / later",r.earlier+" / "+r.later)}catch(e){$("rout").textContent=e.message}};
 async function loadSt(){try{const s=await api("/api/status");
  const ready=readiness(s.health||[]);$("overviewmetrics").innerHTML=metric("Equipment ready",ready.working+" / "+ready.active,ready.down?"bad":ready.working===ready.active&&ready.active?"ok":"")+metric("Display",s.display.up?"Linked":"Not linked",s.display.up?"ok":"bad")+metric("USB storage",s.storage.usb?s.storage.free_mb+" MB free":"Not connected",s.storage.usb?"ok":"")+metric("Pi software",s.version);
