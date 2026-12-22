@@ -172,11 +172,15 @@ The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it
 |---|---|
 | Setup | First-run equipment checks, software check, state data preparation, and finalization |
 | System Health | Hardware, storage, equipment and software health, data inventory, connectivity tests, diagnostics export |
-| Status | Display link, Spotter, SDR(s), area, GPS, speed source, network, SD card protection, and the hits the display is showing |
+| Dashboard | Display link, Spotter, SDR(s), area, GPS, speed source, network, SD card protection, the hits the display is showing, and Police here / Not police |
+| Drive map | Where alerts and your marks happened |
+| Learning | What the Pi has recorded and learned, and sharing |
+| Accuracy | How often it was right, and **Replay a rule change** ([docs/REPLAY.md](../docs/REPLAY.md)) |
+| USB backups | Encrypted backup and restore ([BACKUP.md](BACKUP.md)) |
 | Settings | Box name, state and counties, GPS, dongles, SDR gain and threshold, and test or stable updates. Saved through the read-only card, then the service restarts |
-| Update | **Check for updates** compares with GitHub; **Install** updates only when you tap it |
+| Software updates | **Check for updates** compares with GitHub; **Install** updates only when you tap it |
 | Wi-Fi | Saved networks; add another (kept through the read-only card) |
-| Tools | Restart, forget devices riding in your car, pair with the display again, protect or unprotect the SD card, restart the Pi, the log (copy it to send) |
+| Tools & logs | Restart, forget devices riding in your car, pair with the display again, protect or unprotect the SD card, restart the Pi, the log (copy it to send) |
 
 **What an update does:**
 - **Pi program:** every file is downloaded and checked against its GitHub hash.
@@ -186,6 +190,10 @@ The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it
 - **Spotter firmware:** flashed over its USB cable with esptool, which erases it first, like the installer page.
 - **The read-only card:** stays protected. Each save unlocks its read-only lower layer (`/media/root-ro`) only for the
   moment of the write (`persist.py`).
+
+## Back up your data
+
+Make an encrypted copy of the USB drive, and restore it onto a new one: [BACKUP.md](BACKUP.md).
 
 ## Local radio channels (any US area)
 
