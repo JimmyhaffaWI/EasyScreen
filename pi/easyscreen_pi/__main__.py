@@ -105,7 +105,7 @@ async def cmd_run(cfg, conf_path):
                 try:
                     with open(path) as f:
                         places.extend(json.load(f)["places"])
-                except (OSError, ValueError, KeyError):
+                except (OSError, ValueError, KeyError, TypeError):
                     pass
         hub.places = places
         if not storage.usb() and hub.events is not None:          # pulled out
