@@ -9,6 +9,7 @@
 #include <lvgl.h>
 #include "t4s3_lvgl.h"
 #include "uniden_settings.h"
+#include "../theme_opts.h"
 #ifndef T4S3_NO_NET
 #include "t4s3_net.h"        // Menu > Software Update: Wi-Fi scan and the update task (namespace upd)
 #endif
@@ -100,7 +101,11 @@ static int NPICK = 0;                      // Info Box pictures: the T4-S3 has n
 static uint8_t pickList[1];
 static const char* infoName(int v) { return v < IB_N ? IB_NAME[v] : ""; }
 static void setBrightness(uint8_t duty) { t4::setBrightness(duty); }
-static void cfgExtra() { Serial.printf(" bpct=%d orient=%d hud=%d colsrc=%d frame=%d", gBrightPct, (int)gOrient, gHud ? 1 : 0, gColSrc, gFrameCol); }
+#define T4_OPTS (THEME_STRATA || THEME_HORIZON || THEME_SCOPE || THEME_VALENTINE || THEME_REDLINE)
+static void cfgExtra() {
+  Serial.printf(" bpct=%d orient=%d hud=%d colsrc=%d frame=%d", gBrightPct, (int)gOrient, gHud ? 1 : 0, gColSrc, gFrameCol);
+  if (T4_OPTS) Serial.print(" opts=1");
+}
 
 // ------------------------------------------------------------------ helpers
 static lv_color_t C(uint32_t rgb) { return lv_color_hex(rgb); }
@@ -2991,7 +2996,77 @@ static void loop(const View& vIn) {
 }
 
 // ------------------------------------------------------------------ USB commands (T4-S3 only)
+#if T4_OPTS
+// The look's own menu settings for the web installer (theme_opts.h). Same values and saved keys as the screen menus.
+static void optList() {
+#if THEME_STRATA
+  static const char* const radar[] = {"Accent color", "Band colors"};
+  static const char* const fmt[] = {"24-hour", "12-hour"};
+  const char* zn[strata::ZONE_COUNT]; for (int i = 0; i < strata::ZONE_COUNT; i++) zn[i] = strata::zones[i].name;
+  opts::pick("panel", "Home panel", gStrataPanel, strata::panels, strata::PANEL_COUNT);
+  opts::pick("make", "Vehicle make", gStrataBrand, strata::brands, strata::MAKE_COUNT);
+  opts::text("model", "Model name", gStrataModel);
+  opts::pick("logo", "Logo style", gStrataLogo, strata::logoStyles, strata::LOGO_STYLE_COUNT);
+  opts::pick("accent", "Accent color", gStAccent, strata::colorNames, strata::COLOR_COUNT);
+  opts::pick("radar", "Radar colors", gStBandMatch ? 1 : 0, radar, 2);
+  opts::pick("pimode", "Pi indicator", gStPiMode, strata::piModes, 3);
+  opts::pick("zone", "Time zone", gStrataZone, zn, strata::ZONE_COUNT);
+  opts::pick("clock", "Clock format", gStrata12h ? 1 : 0, fmt, 2);
+#elif THEME_HORIZON
+  opts::pick("scene", "Scene", gHzScene & 3, HZ_SCENE_NAMES, 4);
+#elif THEME_SCOPE
+  opts::pick("phos", "Phosphor", gScPh & 3, SC_PH_NAMES, 4);
+  opts::onOff("speed", "Speed", gScMph);
+  opts::onOff("compass", "Compass", gScCmp);
+#else
+#if THEME_VALENTINE
+  static const char* const part[6] = {"Alert count", "Band letters", "Signal bars", "Arrows", "Icons", "Frequency"};
+  const uint8_t* col = gV1Col;
+#else
+  static const char* const part[6] = {"Arrows", "Info box", "Frequency", "Band badge", "Signal meter", "Text"};
+  const uint8_t* col = gRlCol;
+#endif
+  for (int i = 0; i < 6; i++) { char k[4] = {'c', (char)('0' + i), 0}; opts::pick(k, part[i], col[i] & 7, GX_PAL_NAMES, 8); }
+#endif
+}
+static bool optSet(const char* k, const char* v) {
+  int n = 0;
+#if THEME_STRATA
+  if (!strcmp(k, "panel") && opts::num(v, strata::PANEL_COUNT, n)) { gStrataPanel = n; prefs.putUChar("stpanel", n); }
+  else if (!strcmp(k, "make") && opts::num(v, strata::MAKE_COUNT, n)) { gStrataBrand = n; prefs.putUChar("stbrand", n); }
+  else if (!strcmp(k, "model") && strlen(v) < sizeof gStrataModel) { strlcpy(gStrataModel, v, sizeof gStrataModel); prefs.putString("stmodel", gStrataModel); }
+  else if (!strcmp(k, "logo") && opts::num(v, strata::LOGO_STYLE_COUNT, n)) { gStrataLogo = n; prefs.putUChar("stlogo", n); }
+  else if (!strcmp(k, "accent") && opts::num(v, strata::COLOR_COUNT, n)) { gStAccent = n; prefs.putUChar("staccent", n); }
+  else if (!strcmp(k, "radar") && opts::num(v, 2, n)) { gStBandMatch = n; prefs.putBool("stbandmatch", gStBandMatch); }
+  else if (!strcmp(k, "pimode") && opts::num(v, 3, n)) { gStPiMode = n; prefs.putUChar("stpimode", n); }
+  else if (!strcmp(k, "zone") && opts::num(v, strata::ZONE_COUNT, n)) { gStrataZone = n; prefs.putUChar("stzone", n); }
+  else if (!strcmp(k, "clock") && opts::num(v, 2, n)) { gStrata12h = n; prefs.putUChar("st12h", n); }
+  else return false;
+#elif THEME_HORIZON
+  if (strcmp(k, "scene") || !opts::num(v, 4, n)) return false;
+  hzSetTap(n);
+#elif THEME_SCOPE
+  if (!strcmp(k, "phos") && opts::num(v, 4, n)) gScPh = n;
+  else if (!strcmp(k, "speed") && opts::num(v, 2, n)) gScMph = n;
+  else if (!strcmp(k, "compass") && opts::num(v, 2, n)) gScCmp = n;
+  else return false;
+  prefs.putUChar("scph", gScPh); prefs.putBool("scmph", gScMph); prefs.putBool("sccmp", gScCmp);
+#else
+  if (k[0] != 'c' || k[1] < '0' || k[1] > '5' || k[2] || !opts::num(v, 8, n)) return false;
+#if THEME_VALENTINE
+  gV1Col[k[1] - '0'] = n; prefs.putBytes("v1col", gV1Col, 6);
+#else
+  gRlCol[k[1] - '0'] = n; prefs.putBytes("rlcol", gRlCol, 6);
+#endif
+#endif
+  rebuild = true;
+  return true;
+}
+#endif
 static bool command(const char* c) {
+#if T4_OPTS
+  if (opts::handle(c, optList, optSet)) return true;
+#endif
   int a = 0, b = 0;
   if (!strcmp(c, "shot")) { t4::shotFreeze(); return true; }
 #if !DEMO_MODE && TEST_HOOKS

@@ -71,6 +71,12 @@ This guide says "Menu > Detector" and similar. On some screens the names sit one
 
 The Strata look groups some of these under **Connections / More**.
 
+## Settings from the web installer
+
+With the display plugged in by USB, step 4 of the web installer changes its settings, including your look's own options
+(Strata, Scope, Horizon, Redline, Valentine and the CrowPanel looks need display version 1.5.16 or newer). On a T4-S3,
+confirm the installed look there first.
+
 ## Updating
 
 You only need the computer the first time. After that, update over Wi-Fi:
