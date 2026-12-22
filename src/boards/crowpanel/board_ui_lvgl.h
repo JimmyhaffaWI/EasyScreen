@@ -466,6 +466,7 @@ static void updateTask(void*){
  else {
   gLinkEnabled=false;
 #if !DEMO_MODE
+  linkStopNow("software update");   // a pairing under way must not hold the BLE task past the wait below
   relayStop();
 #endif
   if(dg::wifiOn)dg::wifiStop();
@@ -589,7 +590,7 @@ static void detectorTap(int x,int y){
   strlcpy(gPickName,shownDet[i].name,sizeof gPickName);
   gPickType=shownDet[i].type?shownDet[i].type:1;
  }
- gPickState=1;gPickGo=true;menuDirty=true;
+ pickRequest();menuDirty=true;   // cancels a connect or link setup to another detector (ble_task.h)
 }
 #endif
 static char edit[24]="";

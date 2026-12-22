@@ -27,7 +27,7 @@
 #include <atomic>
 #include "spotter_match.h"
 
-#define SPOTTER_FW "0.3.1"
+#define SPOTTER_FW "0.3.2"
 
 static Preferences prefs;
 static char gLabel[16] = "Spotter", gPos[10] = "roof";
@@ -189,11 +189,13 @@ static void handle(const Sighting& s) {
   const bool isNew = slot < 0;
   if (isNew) { slot = free >= 0 ? free : oldest; gT[slot] = Tracked(); gT[slot].used = true; gT[slot].proto = (char)s.proto; strlcpy(gT[slot].id, id, sizeof gT[slot].id); gHits++; }
   Tracked& t = gT[slot];
-  if (r.score > t.r.score || isNew) t.r = r;
+  bool stronger = false;
+  if (isNew) t.r = r;
+  else stronger = spotMerge(t.r, r);
   if (name[0]) strlcpy(t.name, name, sizeof t.name);
   t.rssi = s.rssi; t.lastMs = millis();
   // New: report now. Known: every 10 s, or at once when it got 6 dB closer (approaching).
-  if (isNew || millis() - t.sentMs > 10000 || t.rssi - t.lastSentRssi >= 6) report(t);
+  if (isNew || stronger || millis() - t.sentMs > 10000 || t.rssi - t.lastSentRssi >= 6) report(t);
 }
 static void expire() {
   for (auto& t : gT) if (t.used && millis() - t.lastMs > 60000) {
