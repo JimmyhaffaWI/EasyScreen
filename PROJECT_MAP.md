@@ -308,3 +308,5 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 ## Source-rendered documentation previews
 
 - `docs/preview_tools/strata.cpp`, `docs/preview_tools/render_strata.py` — host adapter for shared Strata firmware drawing geometry; native landscape dimensions, synthetic data and substitute fonts.
+
+- `pi/easyscreen_pi/privacy.py`: consent text version and the last privacy check on outgoing reports.

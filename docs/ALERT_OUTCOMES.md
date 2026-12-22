@@ -30,8 +30,9 @@ Unknown is never counted as wrong or right. Always show how many encounters are 
 | Believed | Tapped without seeing the source |
 | Device only | NOT POLICE on a Pi alert: a judgment about that device, not the whole encounter |
 
-Baselines use Seen. Believed is shown separately. Device-only marks teach the device list but does not label an encounter.
-The owner should only tap "Police here" or "Not police" after seeing, until the Pi can record the basis.
+Baselines use Seen. A Believed mark (a guess) counts half as much as a sighting: in pattern learning, and in a
+separate "With guesses" figure. A sighting decides over a guess. Device-only marks teach the device list but does not label an encounter.
+Display taps record no basis, so tap the display only after seeing.
 
 ## Measures
 - **Share right** = right / (right + wrong). Counted per encounter, not per hit.
@@ -49,5 +50,7 @@ It follows the rules above: counted per encounter, hints apart, device-only mark
 and rules and Pi versions kept separate.
 
 Still different:
-- Marks do not record Seen or Believed, so every "Police here" or "Not police" counts the same.
+- The phone page records Seen or Believed; older marks and display taps record neither and
+  count as sightings. Replay leaves guesses out. Shared files carry whole numbers: two guesses make one, and a
+  single guess is not sent.
 - The "Share what it learned" file still counts every hit (its format is unchanged).
