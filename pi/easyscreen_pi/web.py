@@ -666,11 +666,11 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="btns"><button id="shp">Show what would be shared</button></div><div id="shl"></div>
 <details id="shfull" hidden open><summary>Exactly what will be sent</summary><pre id="shjson" style="white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto"></pre></details>
 <div class="btns" id="shb" hidden><button class="pri" id="shm">Email it</button><button id="shd">Download the file</button></div><div class="mu" id="shmsg"></div></div></section>
-<section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">From your Police here / Not police marks: a Pi hit counts for the mark that covers it (the 2 minutes before it). "Right" is the share of its marked hits that were police. Unmarked hits don't count either way, so mark generously.</div>
+<section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">Pi alerts less than a minute apart count as one encounter. "Police here" makes it right, "Not police" wrong; with no mark, or both, it is unknown. NOT POLICE on a Pi alert judges only that device. A percentage appears once 30 encounters are right or wrong. Mark only what you have seen.</div>
 <div class="btns"><select id="adrive" style="flex:1"></select></div></div>
-<div class="card"><h2>Your police marks</h2><div id="asum" class="mu"></div></div>
+<div class="card"><h2>Encounters and marks</h2><div id="asum" class="mu"></div></div>
 <div class="card wide"><h2>By rule and combination</h2><div id="arules" class="mu">No hits logged yet.</div></div>
-<div class="card wide"><h2>By program version</h2><div class="mu">After an update, compare: did "right" go up without catching fewer police marks?</div><div id="avers" class="mu"></div></div></section>
+<div class="card wide"><h2>By program version</h2><div class="mu">After an update, compare: did the share right go up without more police marks going unalerted?</div><div id="avers" class="mu"></div></div></section>
 <section id="t-settings" hidden><div class="card wide"><h2>Configuration</h2><div id="set" class="settingsgrid"></div><div class="btns"><button class="pri" id="save">Save and restart</button></div><div class="mu" id="setmsg"></div></div></section>
 <section id="t-backups" hidden>
 <div class="card wide"><h2>Encrypted USB backups</h2><p class="mu">Back up all files on the active EasyScreen USB, including maps and a consistent copy of your intelligence database. Keep the Pi parked and powered, with both USB drives connected. Do not run other programs that write to either drive. Creating or verifying a backup never formats a drive. To restore one, use Prepare encrypted storage below.</p>
@@ -1046,12 +1046,13 @@ $("hrefresh").onclick=loadHealth;$("hprep").onclick=$("hsetup").onclick=()=>nav(
 setInterval(()=>{if(!$("t-setup").hidden)loadSetup();else if(!$("t-health").hidden)loadHealth()},5000);
 async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("/api/drives");$("adrive").innerHTML=`<option value="all">All drives</option>`+d.drives.map((x,i)=>`<option value="${i}">${esc(x.label)}</option>`).join("");$("adrive").onchange=loadAcc}catch(e){}}
  let a;try{a=await api("/api/accuracy?drive="+encodeURIComponent($("adrive").value||"all"))}catch(e){$("asum").textContent=e.message;return}
- const pc=(n,d)=>d?` (${Math.round(100*n/d)}%)`:"";
- $("asum").innerHTML=row("Police marks",a.police_marks)+row("Not police marks",a.not_marks)+row("Pi alerted",a.pi_caught+pc(a.pi_caught,a.police_marks))
-  +row("Your detector alerted",a.detector_caught+pc(a.detector_caught,a.police_marks))+row("Only the Pi",a.pi_only)+row("Neither",a.both_missed,a.both_missed?"bad":"");
- const tbl=(rs,h)=>rs.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="mu"><th style="text-align:left">${h||"Rule"}</th><th>Alerts</th><th>Hints</th><th>Police</th><th>Not</th><th>Unmarked</th><th>Right</th></tr>`
-  +rs.map(r=>`<tr style="border-top:1px solid #222832"><td>${esc(r.name)}</td><td align=center>${r.alerts}</td><td align=center>${r.hints}</td><td align=center>${r.police}</td><td align=center>${r.not}</td><td align=center>${r.unmarked}</td><td align=center class="${r.right===null?"":r.right>=70?"ok":r.right<40?"bad":""}">${r.right===null?"–":r.right+"%"}</td></tr>`).join("")+"</table>":"None yet.";
- $("arules").innerHTML=tbl(a.rules);$("avers").innerHTML=tbl(a.versions,"Version")}
+ const t=a.total,marked=t.right+t.wrong;
+ $("asum").innerHTML=row("Encounters",t.encounters)+row("Right",t.right)+row("Wrong",t.wrong)+row("Unknown",t.unknown)
+  +row("Marked",marked+" of "+t.encounters)+row("Hints (not counted)",t.hints)+row("Police marks",a.police_marks)+row("Not police marks",a.not_marks)+row("NOT POLICE on one device",a.device_marks)
+  +row("Police marks with no Pi alert",a.no_pi_alert,a.no_pi_alert?"bad":"")+row("Police marks with no detector alert",a.no_detector_alert);
+ const tbl=(rs,h,ver)=>rs.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="mu"><th style="text-align:left">${h}</th>${ver?"<th>Version</th>":""}<th>Encounters</th><th>Right</th><th>Wrong</th><th>Unknown</th><th>Hints</th><th>Share right</th></tr>`
+  +rs.map(r=>`<tr style="border-top:1px solid #222832"><td>${esc(r.name)}</td>${ver?`<td align=center>${esc(r.version)}</td>`:""}<td align=center>${r.encounters}</td><td align=center>${r.right}</td><td align=center>${r.wrong}</td><td align=center>${r.unknown}</td><td align=center>${r.hints}</td><td align=center>${r.percent===null?(r.right+r.wrong?r.right+" of "+(r.right+r.wrong):"–"):r.percent+"% of "+(r.right+r.wrong)}</td></tr>`).join("")+"</table>":"None yet.";
+ $("arules").innerHTML=tbl(a.rules,"Rule",true);$("avers").innerHTML=tbl(a.versions,"Version")}
 async function loadSt(){try{const s=await api("/api/status");
  const ready=readiness(s.health||[]);$("overviewmetrics").innerHTML=metric("Equipment ready",ready.working+" / "+ready.active,ready.down?"bad":ready.working===ready.active&&ready.active?"ok":"")+metric("Display",s.display.up?"Linked":"Not linked",s.display.up?"ok":"bad")+metric("USB storage",s.storage.usb?s.storage.free_mb+" MB free":"Not connected",s.storage.usb?"ok":"")+metric("Pi software",s.version);
  $("hl").innerHTML=(s.health||[]).map(h=>row(h.name,HL[h.state][0]+(h.why?": "+h.why:""),HL[h.state][1])).join("");
