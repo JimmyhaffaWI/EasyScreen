@@ -334,5 +334,80 @@ class SecureChannelTests(unittest.TestCase):
         self.app.usb_setup_action.assert_not_called()
 
 
+def mounted(target, device):
+    return [{"target": target, "device": device}]
+
+
+class BackupDriveTests(unittest.TestCase):
+    def test_mounted_backup_drive_is_never_offered_for_erase(self):
+        with patch.object(usb_setup, "_local_mounts", return_value=mounted(usb_setup.BACKUP_MOUNT, "8:17")), \
+             patch.object(usb_setup, "_protected_originals", return_value=[]), \
+             patch.object(usb_setup, "identify_target", return_value=TARGET):
+            found = usb_setup.candidate([disk(), disk("ext4", number=16)])
+            self.assertEqual(found[1]["major_minor"], "8:0")
+            with self.assertRaisesRegex(MigrationError, "Plug in the USB"):
+                usb_setup.candidate([disk("ext4", number=16)])
+
+    def test_mount_needs_exactly_one_unused_ext4_drive(self):
+        run = Mock()
+        for drives, mounts in (([disk()], []), ([disk("ext4"), disk("ext4", number=16)], []),
+                               ([disk("ext4")], mounted("/mnt/easyscreen-usb", "8:1"))):
+            with patch.object(usb_setup, "_local_mounts", return_value=mounts), \
+                 patch.object(usb_setup, "usb_system_exclusion", return_value=drives):
+                with self.assertRaisesRegex(MigrationError, "exactly one"):
+                    usb_setup.mount_backup(run=run)
+        run.assert_not_called()
+
+    def test_restore_request_is_refused_before_anything_stops(self):
+        name = "easyscreen-20261221T000000Z-0123456789abcdef.tar.age"
+        good = {"name": name, "backup": "a separate backup passphrase 5", "recovery": GOOD}
+        with patch.object(usb_setup, "backup_mounted", return_value=True), \
+             patch.object(usb_setup, "check_request", return_value=TARGET):
+            self.assertEqual(usb_setup.check_restore_request(good), TARGET)
+            for change in ({"name": "../drives.db"}, {"backup": GOOD}):
+                with self.assertRaises(MigrationError):
+                    usb_setup.check_restore_request({**good, **change})
+        with patch.object(usb_setup, "backup_mounted", return_value=False):
+            with self.assertRaisesRegex(MigrationError, "Mount the backup"):
+                usb_setup.check_restore_request(good)
+
+    def test_bad_backup_erases_nothing(self):
+        @contextlib.contextmanager
+        def volume(**kw):
+            yield Path("/nonexistent"), 0, None, "8:16", "uuid", True
+
+        with patch.object(worker, "require_service_stopped"), \
+             patch.object(usb_setup, "check_restore_request", return_value=TARGET), \
+             patch("easyscreen_pi.backup_jobs._backup_volume", volume), \
+             patch("easyscreen_pi.backup_jobs._scratch", return_value=contextlib.nullcontext("s")), \
+             patch("easyscreen_pi.backup_verify.verify_encrypted_backup", side_effect=MigrationError("bad")), \
+             patch.object(usb_setup, "quick_initialize") as erase:
+            with self.assertRaisesRegex(MigrationError, "bad"):
+                usb_setup.restore({"name": "n", "backup": "b"}, lambda s: None)
+        erase.assert_not_called()
+
+
+class InterruptedJobTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = os.path.join(temp.name, "status.json")
+
+    def test_failure_says_whether_anything_was_erased(self):
+        for stage, untouched in (("reading", True), ("restoring", False), ("migrating", False)):
+            setup_worker.write_status("starting", path=self.path)
+            setup_worker.write_status(stage, path=self.path)
+            setup_worker.write_status("failed", "x", self.path)
+            self.assertEqual(setup_worker.read_status(self.path)["untouched"], untouched)
+
+    def test_dead_job_is_not_shown_as_running(self):
+        setup_worker.write_status("restoring", path=self.path)
+        job = dict(setup_worker.read_status(self.path), time=0)
+        alive = Mock(return_value=SimpleNamespace(returncode=0))
+        dead = Mock(return_value=SimpleNamespace(returncode=3))
+        self.assertTrue(setup_worker.settle(job, run=alive, path=self.path)["running"])
+        self.assertFalse(setup_worker.settle(job, run=dead, path=self.path)["running"])
+
+
 if __name__ == "__main__":
     unittest.main()
