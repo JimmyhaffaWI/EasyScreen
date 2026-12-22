@@ -157,6 +157,9 @@ class EventLog:
     def manual_capture(self, t, pos=None):
         self.auto_call(self.capture.manual, t, pos)
 
+    def auto_health(self, items, t):
+        self.auto_call(self.capture.health, items, t)
+
     def auto_tick(self, t):
         self.auto_call(self.capture.tick, t)
         if not self._closed and self.storage_error is None and self.path != ':memory:' and time.monotonic() >= self._backup_due:
