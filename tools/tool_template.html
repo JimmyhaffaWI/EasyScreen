@@ -613,8 +613,8 @@ $("bConn").onclick = connect; $("bDisc").onclick = disconnect;
 // ready: true = works with the current firmware (Uniden's R4/R8/R9 Bluetooth protocol). The rest are coming.
 // Bluetooth models only: detectors without Bluetooth (Radenso XP, Cobra RAD 390) can't link to a display.
 const isReady = (brand, m, r) => !!r;
-// The 4th field (untested) applies to the CYD only for the Valentine 1 Gen2: it is tested on the LilyGO T4-S3.
-const isUntested = (brand, u) => !!u && !(brand === "Valentine One" && board === "t4s3");
+// The 4th field (untested) does not apply to the LilyGO T4-S3: every model marked with it has been tested there.
+const isUntested = (brand, u) => !!u && board !== "t4s3";
 const DETECTORS = {
   "Uniden": [["R9W", true], ["R9", true], ["R8W", true], ["R8", true], ["R4W", true], ["R4", true]],
   "Escort": [["MAXCam 360c", true, "CYD and T4-S3 · please report what you see", true], ["MAX 4", true, "CYD and T4-S3 · please report what you see", true], ["MAX 360c MKII", false, "needs an extra login step, not supported yet"], ["Redline 360c", false, "needs an extra login step, not supported yet"], ["MAX 360 MKII"], ["MAX 360c"], ["Redline Ci 360c"], ["Redline EX"], ["MAX 3"]],
