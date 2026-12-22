@@ -9,6 +9,7 @@
 #include "uniden_settings.h"
 #include "net_update.h"
 #include "FreeSansBold32pt7b.h"     // big band label (tools/make_gfxfont.py)
+#include "../theme_opts.h"
 
 #ifndef CROWPANEL_STRATA
 #define CROWPANEL_STRATA 0
@@ -2196,7 +2197,11 @@ static void setBrightness(uint8_t duty) {
 #endif
   ledcWrite(BL_CH, duty);
 }
-static void cfgExtra() { Serial.printf(" colsrc=%d frame=%d ibmatch=%d btns=%d", gColSrc, gFrameCol, gInfoMatch ? 1 : 0, gAlertBtns ? 1 : 0); }
+#define CYD_OPTS (CYD_STRATA || CYD_HORIZON || CYD_SCOPE || CYD_VALENTINE || CYD_REDLINE)
+static void cfgExtra() {
+  Serial.printf(" colsrc=%d frame=%d ibmatch=%d btns=%d", gColSrc, gFrameCol, gInfoMatch ? 1 : 0, gAlertBtns ? 1 : 0);
+  if (CYD_OPTS) Serial.print(" opts=1");
+}
 static void begin() {
   buildPickList();
   xt::begin();
@@ -2314,7 +2319,77 @@ template <class F> static bool composeStrips(F draw) {
   (void)draw; return false;
 #endif
 }
+#if CYD_OPTS
+// The look's own menu settings for the web installer (theme_opts.h). Same values and saved keys as the screen menus.
+static void optList() {
+#if CYD_STRATA
+  static const char* const radar[] = {"Accent color", "Band colors"};
+  static const char* const fmt[] = {"24-hour", "12-hour"};
+  const char* zn[strata::ZONE_COUNT]; for (int i = 0; i < strata::ZONE_COUNT; i++) zn[i] = strata::zones[i].name;
+  opts::pick("panel", "Home panel", gStrataPanel, strata::panels, strata::PANEL_COUNT);
+  opts::pick("make", "Vehicle make", gStrataBrand, strata::brands, strata::MAKE_COUNT);
+  opts::text("model", "Model name", gStrataModel);
+  opts::pick("logo", "Logo style", gStrataLogo, strata::logoStyles, strata::LOGO_STYLE_COUNT);
+  opts::pick("accent", "Accent color", gStAccent, strata::colorNames, strata::COLOR_COUNT);
+  opts::pick("radar", "Radar colors", gStBandMatch ? 1 : 0, radar, 2);
+  opts::pick("pimode", "Pi indicator", gStPiMode, strata::piModes, 3);
+  opts::pick("zone", "Time zone", gStrataZone, zn, strata::ZONE_COUNT);
+  opts::pick("clock", "Clock format", gStrata12h ? 1 : 0, fmt, 2);
+#elif CYD_HORIZON
+  opts::pick("scene", "Scene", gHzScene & 3, HZ_SCENE_NAMES, 4);
+#elif CYD_SCOPE
+  opts::pick("phos", "Phosphor", gScPh & 3, SC_PH_NAMES, 4);
+  opts::onOff("speed", "Speed", gScMph);
+  opts::onOff("compass", "Compass", gScCmp);
+#else
+  for (int i = 0; i < 6; i++) {
+    char k[4] = {'c', (char)('0' + i), 0};
+#if CYD_VALENTINE
+    opts::pick(k, V1_PART[i], gV1Col[i] & 7, V1_NAMES, 8);
+#else
+    opts::pick(k, RL_PART[i], gRlCol[i] & 7, V1_NAMES, 8);
+#endif
+  }
+#endif
+}
+static bool optSet(const char* k, const char* v) {
+  int n = 0;
+#if CYD_STRATA
+  if (!strcmp(k, "panel") && opts::num(v, strata::PANEL_COUNT, n)) { gStrataPanel = n; prefs.putUChar("stpanel", n); }
+  else if (!strcmp(k, "make") && opts::num(v, strata::MAKE_COUNT, n)) { gStrataBrand = n; prefs.putUChar("stbrand", n); }
+  else if (!strcmp(k, "model") && strlen(v) < sizeof gStrataModel) { strlcpy(gStrataModel, v, sizeof gStrataModel); prefs.putString("stmodel", gStrataModel); }
+  else if (!strcmp(k, "logo") && opts::num(v, strata::LOGO_STYLE_COUNT, n)) { gStrataLogo = n; prefs.putUChar("stlogo", n); }
+  else if (!strcmp(k, "accent") && opts::num(v, strata::COLOR_COUNT, n)) { gStAccent = n; prefs.putUChar("staccent", n); }
+  else if (!strcmp(k, "radar") && opts::num(v, 2, n)) { gStBandMatch = n; prefs.putBool("stbandmatch", gStBandMatch); }
+  else if (!strcmp(k, "pimode") && opts::num(v, 3, n)) { gStPiMode = n; prefs.putUChar("stpimode", n); }
+  else if (!strcmp(k, "zone") && opts::num(v, strata::ZONE_COUNT, n)) { gStrataZone = n; prefs.putUChar("stzone", n); }
+  else if (!strcmp(k, "clock") && opts::num(v, 2, n)) { gStrata12h = n; prefs.putUChar("st12h", n); }
+  else return false;
+#elif CYD_HORIZON
+  if (strcmp(k, "scene") || !opts::num(v, 4, n)) return false;
+  hzColorsPick(n);
+#elif CYD_SCOPE
+  if (!strcmp(k, "phos") && opts::num(v, 4, n)) gScPh = n;
+  else if (!strcmp(k, "speed") && opts::num(v, 2, n)) gScMph = n;
+  else if (!strcmp(k, "compass") && opts::num(v, 2, n)) gScCmp = n;
+  else return false;
+  prefs.putUChar("scph", gScPh); prefs.putBool("scmph", gScMph); prefs.putBool("sccmp", gScCmp);
+#else
+  if (k[0] != 'c' || k[1] < '0' || k[1] > '5' || k[2] || !opts::num(v, 8, n)) return false;
+#if CYD_VALENTINE
+  gV1Col[k[1] - '0'] = n; prefs.putBytes("v1col", gV1Col, 6);
+#else
+  gRlCol[k[1] - '0'] = n; prefs.putBytes("rlcol", gRlCol, 6);
+#endif
+#endif
+  needRepaint = true; resetKeys();
+  return true;
+}
+#endif
 static bool command(const char* c) {
+#if CYD_OPTS
+  if (opts::handle(c, optList, optSet)) return true;
+#endif
 #if CYD_PANEL_COMPAT
   if (!strcmp(c, "paneldefault")) { panelColors.defaults(); panelColors.save(prefs); panelColors.apply(tftHW, rotFor(page)); needRepaint=true; resetKeys(); Serial.println("@OK"); return true; }
 #endif

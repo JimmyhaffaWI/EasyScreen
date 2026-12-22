@@ -204,3 +204,8 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
   update download, CYD alert/menu/picker/Wi-Fi/update screens, parts of the T4-S3 screens.
   Not read: theme drawing files, most CrowPanel and CYD Vortex screens.
 - Also built: `cyd_vortex`, `crowpanel`.
+
+## Theme settings in the web installer (branch theme-options, not merged or released)
+- The display lists its own look settings over USB (`!opts` / `!opt`, src/boards/theme_opts.h); the installer builds the controls from that list.
+- Covers Strata, Horizon, Scope, Redline and Valentine One (CYD, T4-S3) and all four CrowPanel looks. CYD Uniden, Classic and Nexus already used the core settings.
+- Needs a new firmware release; older firmware shows the previous controls. Builds compile and the installer DOM test passes; not tried on a board.
