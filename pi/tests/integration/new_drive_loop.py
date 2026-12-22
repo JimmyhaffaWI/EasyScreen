@@ -8,6 +8,7 @@ running, the Pi power check and the SD card location. It never names a physical 
 import contextlib
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 from pathlib import Path
@@ -183,6 +184,48 @@ def scenario(drives, current, mount, store):
     assert store.load().luks_uuid != first.luks_uuid
     boot_unlock(store, mount)
     print("PASS switched to the second drive", flush=True)
+    restore_scenario(drives, current, mount, store, stages)
+
+
+def restore_scenario(drives, current, mount, store, stages):
+    """Real age backup of a drive, restored onto a freshly formatted one."""
+    from easyscreen_pi import backup_jobs
+    from easyscreen_pi.backup_encrypt import create_encrypted_backup
+    from easyscreen_pi.backup_prepare import backup_inventory, snapshot_database
+
+    archives = Path(mount).parent / "backups"
+    archives.mkdir(mode=0o700)
+    source = Path(mount).parent / "source"
+    (source / "easyscreen").mkdir(parents=True)
+    with contextlib.closing(sqlite3.connect(source / "easyscreen" / "drives.db")) as db:
+        db.executescript("CREATE TABLE events(x); CREATE TABLE learn(x); INSERT INTO events VALUES (7);")
+    name = "easyscreen-20261221T000000Z-0123456789abcdef.tar.age"
+    passphrase = "disposable backup passphrase 63"
+    inventory = backup_inventory(source)
+    snapshot = snapshot_database(source / "easyscreen" / "drives.db", archives / "snapshot.db")
+    create_encrypted_backup(source, inventory, snapshot, archives / name, passphrase, passphrase)
+    (archives / "snapshot.db").unlink()
+
+    @contextlib.contextmanager
+    def volume(**kw):
+        yield archives, None, None, "0:0", "backup-volume", True
+
+    current[0] = drives[0]
+    run("wipefs", "--all", drives[0].part)
+    run("mkfs.vfat", drives[0].part)
+    run("udevadm", "trigger", "--settle", drives[0].part)
+    with patch.object(backup_jobs, "_backup_volume", volume), \
+         patch.object(usb_setup, "backup_mounted", lambda: True), \
+         patch("easyscreen_pi.migration_identity._sysfs_number", return_value=1):
+        details = request(FIRST, replace_enrolled=True, name=name, backup=passphrase)
+        usb_setup.restore(details, stages.append)
+    boot_unlock(store, mount)
+    opened = secure.EncryptedStorage(store=store)
+    root, _, _ = opened.ensure_mounted(mount)
+    with contextlib.closing(sqlite3.connect(Path(root, "drives.db"))) as db:
+        assert db.execute("SELECT x FROM events").fetchall() == [(7,)]
+    opened.release(mount)
+    print("PASS backup restored onto a new drive", flush=True)
 
 
 if __name__ == "__main__":

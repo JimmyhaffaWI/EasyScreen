@@ -150,3 +150,8 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Local: 226 passed with mocked devices; page JavaScript syntax checked. NOT run: systemd-run handoff, HTTPS on a Pi, phone browser, any hardware.
 - Draft PR #36. At 666a21a the hosted Pi storage validation passed, including pi/tests/integration/new_drive_loop.py (real lsblk, LUKS2, EXT4, boot unlock, cancelled switch, completed switch; USB identity faked). It found and fixed a wrong message for already encrypted drives.
 - Next: spare-drive hardware test. Do not merge to main before that: the Pi updater follows main.
+
+## R12-R13 browser backup drive, restore and recovery (branch pi-restore-r12-r13, unreleased, 2026-12-21)
+- R12A: mount/release the backup drive from the page. R12B: restore a backup-drive archive onto a new drive; verified before erase. Not covered: restore by upload from a computer, computer-migration archives.
+- R13A: killed jobs restart the service and show as failed; interrupted setup shows recovery steps. R13B: elapsed time and "nothing was erased" on early failures; no percentage bar. R13C: mocked unit tests and a restore step in new_drive_loop.py.
+- NOT run: the loop integration test (needs a PR/hosted runner), any Pi hardware. Do not merge before both: the Pi updater follows main.

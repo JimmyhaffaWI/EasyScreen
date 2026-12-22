@@ -15,18 +15,23 @@ import threading
 import time
 
 from .backup_format import validate_passphrase
+from .backup_jobs import BackupJobError
+from .backup_restore import RestoreError
+from .backup_verify_archive import BackupVerificationError
 from .migration_identity import MigrationError
 
 UNIT = "easyscreen-pi-setup"
 SERVICE = "easyscreen-pi.service"
 STATUS = "/run/easyscreen-usb-setup.json"     # stage names only; cleared on reboot
-ACTIONS = ("new", "migrate", "resume", "cancel")
+ACTIONS = ("new", "restore", "migrate", "resume", "cancel")
 STAGES = {
     "starting": "Stopping the EasyScreen service",
     "checking": "Checking the drive, power and tools",
     "overwriting": "Overwriting and reading back the whole drive (can take hours)",
     "encrypting": "Creating the encryption",
     "formatting": "Creating the file system",
+    "reading": "Checking the whole backup before anything is erased",
+    "restoring": "Restoring your data and checking every file",
     "verifying": "Testing both unlock keys",
     "migrating": "Erasing the spare, restoring your data and testing both keys (can take hours)",
     "done": "Finished. Restarting the service",
@@ -34,9 +39,19 @@ STAGES = {
 }
 
 
+_BEFORE_ERASE = ("starting", "checking", "reading")
+
+
 def write_status(stage, error="", path=STATUS):
+    now = int(time.time())
+    previous = None if stage == "starting" else read_status(path)
     data = {"stage": stage, "label": STAGES[stage], "error": error,
-            "running": stage not in ("done", "failed"), "time": int(time.time())}
+            "running": stage not in ("done", "failed"), "time": now,
+            "started": previous.get("started", now) if previous else now}
+    if stage == "failed" and previous:
+        data["at"] = previous.get("stage")
+        # "migrating" covers both sides of the erase, so it claims nothing.
+        data["untouched"] = data["at"] in _BEFORE_ERASE
     with open(path + ".new", "w") as stream:
         json.dump(data, stream)
     os.replace(path + ".new", path)
@@ -51,6 +66,19 @@ def read_status(path=STATUS):
         return None
 
 
+def settle(job, *, run=subprocess.run, path=STATUS):
+    """A job that died without reporting is shown as interrupted, not as running."""
+    if not job or not job.get("running") or time.time() - job["time"] <= 60:
+        return job
+    if run(["systemctl", "is-active", "--quiet", UNIT + ".service"], timeout=15).returncode == 0:
+        return job
+    current = read_status(path) or job
+    if not current.get("running"):
+        return current
+    write_status("failed", "The storage job stopped unexpectedly. Keep every drive and backup", path)
+    return read_status(path)
+
+
 def launch(request, config, *, run=subprocess.run, popen=subprocess.Popen):
     """Hand the request to a new unit. A fixed unit name allows only one job."""
     if request.get("action") not in ACTIONS:
@@ -60,6 +88,8 @@ def launch(request, config, *, run=subprocess.run, popen=subprocess.Popen):
     run(["systemctl", "reset-failed", UNIT + ".service"], capture_output=True, timeout=15)
     write_status("starting")
     process = popen(["systemd-run", "--unit=" + UNIT, "--collect", "--quiet", "--pipe",
+                     # Bring the service back even if the job is killed.
+                     "--property=ExecStopPost=/usr/bin/systemctl start --no-block " + SERVICE,
                      "--working-directory=/opt/easyscreen-pi", sys.executable, "-m",
                      "easyscreen_pi.setup_worker", "--config", config], stdin=subprocess.PIPE)
     try:
@@ -75,6 +105,8 @@ def execute(request, stage):
     from . import usb_setup
     if action == "new":
         usb_setup.quick_initialize(request, stage)
+    elif action == "restore":
+        usb_setup.restore(request, stage)
     elif action == "cancel":
         stage("checking")
         from .secure_enrollment import EnrollmentStore
@@ -175,7 +207,8 @@ def job(request, config, *, run=subprocess.run, status=write_status, pages=statu
                 status("done")
             except Exception as exc:
                 # MigrationError texts are written for users and hold no secrets.
-                failed = str(exc) if isinstance(exc, MigrationError) else (
+                failed = str(exc) if isinstance(exc, (MigrationError, BackupJobError,
+                                                      BackupVerificationError, RestoreError)) else (
                     "An unexpected storage error. Keep every drive and backup")
                 status("failed", failed)
             pause(5)
