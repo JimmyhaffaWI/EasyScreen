@@ -6,6 +6,7 @@ from .rules import Rules
 from . import VERSION, diagnostics, health, maps, netinfo, provision, web
 from .updater import Updater, flash_spotter
 from .report_envelope import archive_export_json
+from .privacy import CONSENT_VERSION, safe_rows
 
 log = logging.getLogger("control")
 NM_DIR = "/etc/NetworkManager/system-connections"
@@ -175,7 +176,8 @@ class App:
         for m in merged.values():
             n = m["police"] + m["not"]
             m["right"] = round(100.0 * m["police"] / n) if n else None
-        acc["rules"] = list(merged.values())
+        acc["rules"] = safe_rows(merged.values())
+        acc["versions"] = safe_rows(acc["versions"])
         st = self.cfg.load_state()
         box = st.get("share_id") if isinstance(st.get("share_id"), str) else ""
         if not box:                                         # a random name for this box, so its files are counted once
@@ -188,9 +190,9 @@ class App:
                 log.debug("share id not saved: %s", e)
         return {
             "data": {
-                "kind": "easyscreen-learned", "format": 1, "box": box, "month": time.strftime("%Y-%m"),
+                "kind": "easyscreen-learned", "format": 1, "consent": CONSENT_VERSION, "box": box, "month": time.strftime("%Y-%m"),
                 "pi": VERSION, "spotter": self.hub.sp.get("fw", ""), "state": self.cfg.area_state,
-                "patterns": ev.share_patterns(),
+                "patterns": safe_rows(ev.share_patterns()),
                 "accuracy": {k: acc[k] for k in ("rules", "versions", "police_marks", "not_marks", "pi_caught",
                                                   "detector_caught", "both_missed", "pi_only")},
             },
@@ -201,8 +203,8 @@ class App:
         t0, t1 = self._range(drive)
         return self._events().export_csv(t0, t1) if fmt == "csv" else self._events().export_gpx(t0, t1)
 
-    def mark(self, police):
-        n = self.call(self.hub.mark, police)
+    def mark(self, police, basis=None):
+        n = self.call(self.hub.mark, police, basis)
         return {"message": "Saved as %s (%d things around counted). Thanks: that's how it learns." % (
             "police" if police else "not police", n)}
 
@@ -214,6 +216,8 @@ class App:
     def automatic_share(self):
         # Separate from the older share payload, which includes month, state and box label.
         report = self._events().evidence.report(public=True)
+        report["patterns"] = safe_rows(report["patterns"])
+        report["consent"] = CONSENT_VERSION
         report["pi_version"] = VERSION
         fw = self.hub.sp.get("fw","")
         report["spotter_version"] = fw if re.fullmatch(r"\d+\.\d+\.\d+",fw) else "unknown"
