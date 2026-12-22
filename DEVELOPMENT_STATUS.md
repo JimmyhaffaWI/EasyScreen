@@ -168,3 +168,6 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 
 ### Display release preparation — 1.5.14
 - Pi alert screen gets POLICE and NOT POLICE buttons (PR #40, CI passed). Released at owner request; not tried on display hardware.
+
+## Learn tab list (branch pi-learn-list, unmerged, 2026-12-22)
+- Pi 0.3.30: Recurring signature candidates starts closed, shows the count, and scrolls inside 60% of the screen height.
