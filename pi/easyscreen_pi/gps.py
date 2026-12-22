@@ -3,7 +3,7 @@ the Spotter's too, and opening that port resets the Spotter.
 
 The puck: the first /dev/serial/by-id entry naming u-blox / GPS / GNSS, else a /dev/ttyACM* port (most u-blox 7/8
 pucks), never the Spotter's. Speed (distance driven) goes to the hub, the position to the area picker."""
-import glob, logging, math, threading, time
+import glob, logging, math, os, threading, time
 
 log = logging.getLogger("gps")
 _HINTS = ("u-blox", "ublox", "gps", "gnss", "1546")
@@ -12,11 +12,12 @@ _HINTS = ("u-blox", "ublox", "gps", "gnss", "1546")
 def find_port(setting="auto", avoid=None):
     if setting not in ("", "auto"):
         return None if setting == "off" else setting
+    taken = os.path.realpath(avoid) if avoid else None     # by-id names and /dev/ttyACM* can be the same port
     for p in sorted(glob.glob("/dev/serial/by-id/*")):
-        if any(h in p.lower() for h in _HINTS) and p != avoid:
+        if any(h in p.lower() for h in _HINTS) and os.path.realpath(p) != taken:
             return p
     for p in sorted(glob.glob("/dev/ttyACM*")):
-        if p != avoid:
+        if os.path.realpath(p) != taken:
             return p
     return None
 

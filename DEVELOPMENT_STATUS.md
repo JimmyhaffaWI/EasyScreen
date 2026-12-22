@@ -186,3 +186,7 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - The rule moved to pi/easyscreen_pi/rules.py, used by both the live hub and replay; live behavior unchanged.
 - Tests: test/pi/run.sh and pi/tests passed locally. Not tried on a Pi, a drive or a phone browser.
 - Next: bug hunt and tighten-up, then user documents. Batch 13 (statistics) waits on recorded, marked encounters.
+
+## Bug hunt 1 (branch pi-bughunt-1, unmerged, 2026-12-22)
+- Pi 0.3.34: device lock-outs outlast the hit timeout; a drive error no longer breaks LOCK OUT; long logs keep the newest events; replay counts what it leaves out; two bad-input guards.
+- Reviewed: hub, main service, web request handling, control, replay. Bug hunt 2: damaged channel file or index no longer blocks startup or updates; GPS finder compares real port paths. Also reviewed: updater, display link, Spotter/GPS/SDR, backup jobs, restore, setup worker, maps, config, health. Not yet: USB setup/migration internals, hardware test, display and Spotter firmware.
