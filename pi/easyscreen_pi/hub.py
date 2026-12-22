@@ -341,10 +341,12 @@ class Hub:
                 pass
 
     # ---- your marks (phone page)
-    def mark(self, police):
+    def mark(self, police, basis=None):
+        """basis: "seen", "believed" (tapped without seeing), or None when not said."""
         if not self.events:
             raise ValueError("marks need the USB drive (the drive log lives there)")
-        keys = self.events.mark(police, self.position(), descs=self.descs)
+        info = {"basis": basis} if basis in ("seen", "believed") else None
+        keys = self.events.mark(police, self.position(), descs=self.descs, info=info)
         return len(keys)
 
     # ---- a hit came in (Spotter or SDR): update, decide, tell the display

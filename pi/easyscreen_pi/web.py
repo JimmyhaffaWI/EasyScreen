@@ -503,7 +503,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/wifi/add":
                 return self._send(200, self.app.wifi_add(f.get("ssid", ""), f.get("password", "")))
             if path == "/api/mark":
-                return self._send(200, self.app.mark(bool(f.get("police"))))
+                return self._send(200, self.app.mark(bool(f.get("police")), f.get("basis")))
             if path == "/api/learn":
                 return self._send(200, self.app.learn_set(f.get("key", ""), f.get("status", "")))
             if path == "/api/automatic/review":
@@ -642,7 +642,8 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card"><h2>Installed data</h2><div id="hdata"></div><div class="btns"><button id="hprep">Manage state data / retry</button></div></div>
 <div class="card"><h2>Maintenance shortcuts</h2><div class="btns"><button id="hsetup">Review setup</button><button id="htools">Tools and logs</button></div></div></section>
 <section id="t-status"><div class="metricgrid" id="overviewmetrics"></div><div class="card"><h2>Was that police?</h2><div class="mu">Tap right after passing something. It saves the spot and what was around, so the Pi learns what police cars near you look like.</div>
-<div class="btns"><button class="pri big" data-m="1">Police here</button><button class="big" data-m="0">Not police</button></div><div class="mu" id="mmsg"></div></div>
+<div class="btns"><button class="pri big" data-m="1" data-b="seen">Police here: I saw it</button><button class="big" data-m="0" data-b="seen">Not police: I saw it</button></div>
+<div class="btns"><button data-m="1" data-b="believed">Police, guessing</button><button data-m="0" data-b="believed">Not police, guessing</button></div><div class="mu">A guess counts half as much as a sighting.</div><div class="mu" id="mmsg"></div></div>
 <div class="card"><h2>Equipment readiness</h2><div id="hl"></div></div><div class="card"><h2>Live system details</h2><div id="st"></div></div><div class="card"><h2>Live observations</h2><div id="hits" class="mu">None.</div></div></section>
 <section id="t-map" hidden><div class="card wide"><div class="mapcontrols"><select id="drive" aria-label="Drive"></select><select id="mapstate" aria-label="Offline map state" hidden></select><button id="mapexpand" aria-controls="map" aria-pressed="false">Expand map</button></div><div id="stats" class="mu" style="margin-top:8px"></div></div>
 <div id="map" class="wide"></div><div class="card legend mu wide"><span class="dot" style="background:#3b82f6"></span>detector alert <span class="dot" style="background:#ff9a00"></span>Pi alert <span class="dot" style="background:#e5c07b;width:9px;height:9px"></span>Pi hint
@@ -670,7 +671,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="btns"><button id="shp">Show what would be shared</button></div><div id="shl"></div>
 <details id="shfull" hidden open><summary>Exactly what will be sent</summary><pre id="shjson" style="white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto"></pre></details>
 <div class="btns" id="shb" hidden><button class="pri" id="shm">Email it</button><button id="shd">Download the file</button></div><div class="mu" id="shmsg"></div></div></section>
-<section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">Pi alerts less than a minute apart count as one encounter. "Police here" makes it right, "Not police" wrong; with no mark, or both, it is unknown. NOT POLICE on a Pi alert judges only that device. A percentage appears once 30 encounters are right or wrong. Mark only what you have seen.</div>
+<section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">Pi alerts less than a minute apart count as one encounter. "Police here" makes it right, "Not police" wrong; with no mark, or both, it is unknown. NOT POLICE on a Pi alert judges only that device. A percentage appears once 30 encounters are right or wrong. Guesses count half, and only in the "With guesses" column.</div>
 <div class="btns"><select id="adrive" style="flex:1"></select></div></div>
 <div class="card"><h2>Replay a rule change</h2><div class="mu">Runs saved encounters through today's combination rule and your change. Live alerts stay as they are.</div>
 <label for="rwin">Seconds apart that still count as together (now 60)</label><input id="rwin" type="number" min="5" max="120" value="60">
@@ -1058,10 +1059,10 @@ async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("
  let a;try{a=await api("/api/accuracy?drive="+encodeURIComponent($("adrive").value||"all"))}catch(e){$("asum").textContent=e.message;return}
  const t=a.total,marked=t.right+t.wrong;
  $("asum").innerHTML=row("Encounters",t.encounters)+row("Right",t.right)+row("Wrong",t.wrong)+row("Unknown",t.unknown)
-  +row("Marked",marked+" of "+t.encounters)+row("Hints (not counted)",t.hints)+row("Police marks",a.police_marks)+row("Not police marks",a.not_marks)+row("NOT POLICE on one device",a.device_marks)
+  +row("Marked",marked+" of "+t.encounters)+row("Hints (not counted)",t.hints)+row("Police marks",a.police_marks)+row("Not police marks",a.not_marks)+row("NOT POLICE on one device",a.device_marks)+row("Marks confirmed by sight",a.seen_marks)+row("Guess marks",a.guessed_marks)+row("Encounters right / wrong on a guess only",t.guess_right+" / "+t.guess_wrong)
   +row("Police marks with no Pi alert",a.no_pi_alert,a.no_pi_alert?"bad":"")+row("Police marks with no detector alert",a.no_detector_alert);
- const tbl=(rs,h,ver)=>rs.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="mu"><th style="text-align:left">${h}</th>${ver?"<th>Version</th>":""}<th>Encounters</th><th>Right</th><th>Wrong</th><th>Unknown</th><th>Hints</th><th>Share right</th></tr>`
-  +rs.map(r=>`<tr style="border-top:1px solid #222832"><td>${esc(r.name)}</td>${ver?`<td align=center>${esc(r.version)}</td>`:""}<td align=center>${r.encounters}</td><td align=center>${r.right}</td><td align=center>${r.wrong}</td><td align=center>${r.unknown}</td><td align=center>${r.hints}</td><td align=center>${r.percent===null?(r.right+r.wrong?r.right+" of "+(r.right+r.wrong):"–"):r.percent+"% of "+(r.right+r.wrong)}</td></tr>`).join("")+"</table>":"None yet.";
+ const tbl=(rs,h,ver)=>rs.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="mu"><th style="text-align:left">${h}</th>${ver?"<th>Version</th>":""}<th>Encounters</th><th>Right</th><th>Wrong</th><th>Unknown</th><th>Hints</th><th>Share right</th><th>With guesses</th></tr>`
+  +rs.map(r=>`<tr style="border-top:1px solid #222832"><td>${esc(r.name)}</td>${ver?`<td align=center>${esc(r.version)}</td>`:""}<td align=center>${r.encounters}</td><td align=center>${r.right}</td><td align=center>${r.wrong}</td><td align=center>${r.unknown}</td><td align=center>${r.hints}</td><td align=center>${r.percent===null?(r.right+r.wrong?r.right+" of "+(r.right+r.wrong):"–"):r.percent+"% of "+(r.right+r.wrong)}</td><td align=center>${r.guess_percent===null?(r.guess_right_of[1]?r.guess_right_of[0]+" of "+r.guess_right_of[1]:"–"):r.guess_percent+"% of "+r.guess_right_of[1]}</td></tr>`).join("")+"</table>":"None yet.";
  $("arules").innerHTML=tbl(a.rules,"Rule",true);$("avers").innerHTML=tbl(a.versions,"Version")}
 $("rrun").onclick=async()=>{$("rout").textContent="Running…";const b=id=>$(id).checked?1:0;
  try{const r=await api("/api/replay?window="+encodeURIComponent($("rwin").value||60)+"&strong="+b("rstrong")+"&plain="+b("rplain")+"&approach="+b("rappr")+"&drive="+encodeURIComponent($("adrive").value||"all"));
@@ -1096,7 +1097,7 @@ async function run(p,b){$("check").disabled=true;try{await api(p,b||{})}catch(e)
  clearInterval(polling);polling=setInterval(async()=>{let j;try{j=await api("/api/job")}catch(e){return}showJob(j);if(!j.running){clearInterval(polling);$("check").disabled=false;
   if(j.error)$("upd").innerHTML+=`<div class="bad">${esc(j.error)}</div>`;if(j.kind==="install"&&!j.error)$("upd").innerHTML=`<div class="ok">Done. ${esc(j.note||"")}</div>`}},1000)}
 $("check").onclick=()=>run("/api/update/check");
-document.querySelectorAll("[data-m]").forEach(b=>b.onclick=async()=>{try{const r=await api("/api/mark",{police:b.dataset.m==="1"});$("mmsg").textContent=r.message}catch(e){$("mmsg").textContent=e.message}});
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=async()=>{try{const r=await api("/api/mark",{police:b.dataset.m==="1",basis:b.dataset.b});$("mmsg").textContent=r.message}catch(e){$("mmsg").textContent=e.message}});
 async function loadMapSt(){try{const m=await api("/api/map");$("mapst").innerHTML=row("State",m.state||"(set it in Settings)")+row("Offline map",m.map?m.map_mb+" MB, "+m.map_date:"not built yet",m.map?"ok":"")
  +row("Places",m.places_n?m.places_n+" ("+m.places_date+")":"none yet",m.places_n?"ok":"")+row("USB drive",m.usb?"yes":"no (needed)",m.usb?"ok":"bad");$("mapb").disabled=false}catch(e){}}
 $("mapb").onclick=()=>nav("setup");

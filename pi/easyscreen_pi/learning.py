@@ -159,8 +159,8 @@ class Evidence:
             rows = self.db.execute("""
                 SELECT f.source,f.key,COUNT(*),SUM(e.ka),SUM(e.laser),SUM(e.k125),SUM(e.k150),
                     SUM(instr(e.triggers, '"Manual"') > 0),
-                    MAX(f.pre),MAX(f.during),MAX(f.after),AVG(f.pre),AVG(f.during),AVG(f.after),COALESCE(b.windows,0),COALESCE(l.pos,0),
-                    COALESCE(l.neg,0),COALESCE(r.status,'candidate')
+                    MAX(f.pre),MAX(f.during),MAX(f.after),AVG(f.pre),AVG(f.during),AVG(f.after),COALESCE(b.windows,0),COALESCE(l.pos+l.gpos/2,0),
+                    COALESCE(l.neg+l.gneg/2,0),COALESCE(r.status,'candidate')
                 FROM auto_feature f JOIN auto_encounter e ON e.id=f.encounter
                 LEFT JOIN auto_background b ON b.source=f.source AND b.key=f.key
                 LEFT JOIN learn l ON l.key=f.key
