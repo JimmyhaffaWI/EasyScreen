@@ -310,10 +310,10 @@ class EventLog:
 
     def events(self, t0=0, t1=None, srcs=("det", "hit", "combo", "mark"), limit=5000):
         t1 = self.clock() + 1 if t1 is None else t1
-        q = "SELECT t, lat, lon, src, kind, key, label, score, rssi, info FROM events WHERE t >= ? AND t <= ? AND src IN (%s) ORDER BY t LIMIT ?" \
+        q = "SELECT t, lat, lon, src, kind, key, label, score, rssi, info FROM events WHERE t >= ? AND t <= ? AND src IN (%s) ORDER BY t DESC, id DESC LIMIT ?" \
             % ",".join("?" * len(srcs))
         with self.lock:
-            rows = self.db.execute(q, (t0, t1) + tuple(srcs) + (limit,)).fetchall()
+            rows = self.db.execute(q, (t0, t1) + tuple(srcs) + (limit,)).fetchall()[::-1]     # over the limit: keep the newest
         return [{"t": r[0], "lat": r[1], "lon": r[2], "src": r[3], "kind": r[4], "key": r[5], "label": r[6], "score": r[7],
                  "rssi": r[8], "info": json.loads(r[9] or "{}")} for r in rows]
 
@@ -371,11 +371,13 @@ class EventLog:
         with self.lock:
             rows = self.db.execute("SELECT id, started, ended FROM auto_encounter WHERE complete=1 AND limited=0 "
                                    "AND started>=? AND started<=?", (t0, self.clock() + 1 if t1 is None else t1)).fetchall()
+            left_out = self.db.execute("SELECT COUNT(*) FROM auto_encounter WHERE (complete!=1 OR limited!=0) "
+                                       "AND started>=? AND started<=?", (t0, self.clock() + 1 if t1 is None else t1)).fetchone()[0]
             inputs = {}
             for enc, at, state in self.db.execute("SELECT encounter, at, state FROM auto_inputs ORDER BY at"):
                 inputs.setdefault(enc, []).append((at, json.loads(state)))
-        return replay.run([(s, end, inputs.get(i)) for i, s, end in rows], marks, proposed,
-                          MARK_BEFORE_S, MARK_AFTER_S, SHOW_PERCENT_FROM)
+        return dict(replay.run([(s, end, inputs.get(i)) for i, s, end in rows], marks, proposed,
+                               MARK_BEFORE_S, MARK_AFTER_S, SHOW_PERCENT_FROM), left_out=left_out)
 
     def accuracy(self, t0=0, t1=None):
         """The Accuracy page, as docs/ALERT_OUTCOMES.md defines it: counted per encounter, not per hit.
@@ -531,7 +533,7 @@ class EventLog:
         from xml.sax.saxutils import escape
         out = ['<?xml version="1.0" encoding="UTF-8"?>',
                '<gpx version="1.1" creator="EasyScreen Pi box" xmlns="http://www.topografix.com/GPX/1/1">']
-        for e in self.events(t0, t1):
+        for e in self.events(t0, t1, limit=200000):
             if e["lat"] is None:
                 continue
             out.append('<wpt lat="%.6f" lon="%.6f"><time>%s</time><name>%s</name><type>%s</type></wpt>' % (
