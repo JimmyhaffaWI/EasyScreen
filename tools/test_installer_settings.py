@@ -58,6 +58,13 @@ TEST = r"""
         for (const k of ["bright","bpct","layout","orient","hud","link","calib","info","ibmatch","colsrc","frame","acol","btns"])
           check(shown(k)===keys.trim().split(/ +/).includes(k), b+" "+look+" "+k);
         check($("setBody").disabled, "preview disabled");
+        if (b === "crowpanel") {
+          const tip = $("setTips").textContent;
+          check(tip.includes("Wi-Fi setup") && tip.includes("Software update"), "CrowPanel connection/update tips "+look);
+          if (look === "Strata") check(tip.includes("Vehicle branding") && tip.includes("RTC status"), "CrowPanel Strata settings tips");
+          if (look === "Uniden") check(tip.includes("Scanning bar") && tip.includes("Information panel"), "CrowPanel Uniden settings tips");
+          if (look === "Horizon") check(tip.includes("Landscape scene"), "CrowPanel Horizon scene tip");
+        }
       }
     }
     for (const [b, profiles] of Object.entries(expected)) {

@@ -4,7 +4,7 @@ name: Refresh published installer
 on:
   push:
     branches: [main]
-    paths: ['cyd/tools/board.json', 't4s3/tools/board.json', 'crowpanel/tools/board.json', 'tools/make_tool.py', 'tools/tool_template.html', '.github/workflows/installer-refresh.yml']
+    paths: ['cyd/tools/board.json', 't4s3/tools/board.json', 'crowpanel/tools/board.json', 'cyd/tools/board_info.html', 't4s3/tools/board_info.html', 'crowpanel/tools/board_info.html', 'docs/images/cyd-strata-theme/**', 'docs/images/t4s3-strata-theme/**', 'docs/images/crowpanel-strata-theme/**', 'tools/make_tool.py', 'tools/tool_template.html', '.github/workflows/installer-refresh.yml']
   workflow_dispatch:
 permissions:
   contents: write

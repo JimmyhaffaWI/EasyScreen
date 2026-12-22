@@ -304,3 +304,7 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 
 - `pi/tests/installer_simulator/index.html` — S4–S6 standalone offline fictional wizard.
 - `pi/tests/installer_simulator/simulator.test.cjs` — model and simulated DOM regression suite.
+
+## Source-rendered documentation previews
+
+- `docs/preview_tools/strata.cpp`, `docs/preview_tools/render_strata.py` — host adapter for shared Strata firmware drawing geometry; native landscape dimensions, synthetic data and substitute fonts.
