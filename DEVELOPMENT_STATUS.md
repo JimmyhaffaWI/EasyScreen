@@ -147,5 +147,6 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Added HTTPS (self-signed, port 8443); passphrase routes accept HTTPS or the SSH loopback, never plain LAN HTTP.
 - New setup_worker transient unit runs destructive work with the service stopped. usb_setup: quick LUKS2/EXT4 for one new drive (optional overwrite), replacing an enrollment keeps the old key copy; cancel restores it. Guided migration mount/release/erase/restore/resume now has browser controls; offline CLI unchanged.
 - Quick setup needs one exFAT/FAT32/EXT4 partition and does not require the R8 spare test. It refuses the recorded original, system, multiple and already encrypted drives.
-- Local: 226 passed with mocked devices; page JavaScript syntax checked. NOT run: real LUKS/EXT4 lifecycle for the new path, systemd-run handoff, HTTPS on a Pi, phone browser, any hardware.
-- Next: owner-approved PR/CI, a disposable-image test of quick_initialize, then spare-drive hardware test. Do not merge to main before that: the Pi updater follows main.
+- Local: 226 passed with mocked devices; page JavaScript syntax checked. NOT run: systemd-run handoff, HTTPS on a Pi, phone browser, any hardware.
+- Draft PR #36. At 666a21a the hosted Pi storage validation passed, including pi/tests/integration/new_drive_loop.py (real lsblk, LUKS2, EXT4, boot unlock, cancelled switch, completed switch; USB identity faked). It found and fixed a wrong message for already encrypted drives.
+- Next: spare-drive hardware test. Do not merge to main before that: the Pi updater follows main.
