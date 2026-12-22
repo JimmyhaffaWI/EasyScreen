@@ -219,7 +219,8 @@ def restore_scenario(drives, current, mount, store, stages):
     run("udevadm", "trigger", "--settle", drives[0].part)
     with patch.object(backup_jobs, "_backup_volume", volume), \
          patch.object(usb_setup, "backup_mounted", lambda: True), \
-         patch("easyscreen_pi.migration_identity._sysfs_number", return_value=1):
+         patch("easyscreen_pi.migration_identity._sysfs_number",
+               lambda device, name: 1 if device == "0:0" else _sysfs_number(device, name)):
         details = request(FIRST, replace_enrolled=True, name=name, backup=passphrase)
         usb_setup.restore(details, stages.append)
     boot_unlock(store, mount)
