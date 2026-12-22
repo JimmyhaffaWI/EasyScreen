@@ -196,7 +196,9 @@ def restore_scenario(drives, current, mount, store, stages):
     archives = Path(mount).parent / "backups"
     archives.mkdir(mode=0o700)
     source = Path(mount).parent / "source"
-    (source / "easyscreen").mkdir(parents=True)
+    source.mkdir()
+    run("mount", "-t", "tmpfs", "tmpfs", str(source))     # the inventory wants a real volume
+    (source / "easyscreen").mkdir()
     with contextlib.closing(sqlite3.connect(source / "easyscreen" / "drives.db")) as db:
         db.executescript("CREATE TABLE events(x); CREATE TABLE learn(x); INSERT INTO events VALUES (7);")
     name = "easyscreen-20261221T000000Z-0123456789abcdef.tar.age"
@@ -205,6 +207,7 @@ def restore_scenario(drives, current, mount, store, stages):
     snapshot = snapshot_database(source / "easyscreen" / "drives.db", archives / "snapshot.db")
     create_encrypted_backup(source, inventory, snapshot, archives / name, passphrase, passphrase)
     (archives / "snapshot.db").unlink()
+    run("umount", str(source))
 
     @contextlib.contextmanager
     def volume(**kw):
