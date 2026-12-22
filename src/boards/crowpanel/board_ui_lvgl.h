@@ -9,6 +9,7 @@
 #include <esp_wifi.h>
 #include "strata_menu.h"
 #include "rtc_bm8563.h"
+#include "../theme_opts.h"
 #ifndef CROWPANEL_CLASSIC
 #define CROWPANEL_CLASSIC 0
 #endif
@@ -61,8 +62,8 @@ static LiveSnapshot snap(){Guard gd; return {g.tel,g.det,g.alerts};}
 static int NPICK=0;
 static uint8_t pickList[1]={};
 static const char* infoName(int){return "";}
-static void cfgExtra(){Serial.print(" ui=lvgl-experimental");}
-static bool command(const char*){return false;}
+static void cfgExtra(){Serial.print(" ui=lvgl-experimental opts=1");}
+static bool command(const char* c);   // the look's settings over USB, below
 static void setBrightness(uint8_t duty){ledcWrite(0,duty);}
 static void requestRebuild(){live.invalidate();
 #if CROWPANEL_HORIZON
@@ -1616,5 +1617,93 @@ static void loop(const View& v){
  runtime.service();
 #endif
 }
+// The flashed look's own menu settings for the web installer (theme_opts.h): same values and saved keys as the menus.
+static void optList(){
+#if CROWPANEL_NATIVE_RADAR
+ static const char* info[classicChoiceCount];
+ int cur=-1;
+ for(int i=0;i<classicChoiceCount;i++){
+  const int v=classicChoice(i);info[i]=classicChoiceName(i);
+  bool sel=(v==-2&&classicClockPanel)||(v==-1&&!classicClockPanel&&classicInfoMatch);
+  if(!classicClockPanel&&!classicInfoMatch){
+#if CROWPANEL_UNIDEN
+   sel=sel||(unidenInfoExtra==1?v==-3:unidenInfoExtra==2?v==-4:v>=0&&gInfo==v);
+#else
+   sel=sel||(v>=0&&gInfo==v);
+#endif
+  }
+  if(sel)cur=i;
+ }
+ static const char* const src[]={"Match detector","Display only"};
+ opts::pick("info","Information panel",cur,info,classicChoiceCount);
+ opts::pick("colsrc","Colors from",classicOwnColors?1:0,src,2);
+ opts::pick("frame","Frame color (Display only)",classicFrameColor&7,r8::BG_NAMES,8);
+ const char* bandColors[AC_N+1];for(int i=0;i<AC_N;i++)bandColors[i]=AC_NAME[i];bandColors[AC_N]="Off (hidden)";
+ for(int i=0;i<AB_N-CROWPANEL_UNIDEN;i++){
+  char k[4]={'a',(char)('0'+i),0};
+  opts::pick(k,AB_NAME[i],gArrowCol[i],bandColors,i==AB_CLEAR?AC_N+1:AC_N);
+ }
+#if CROWPANEL_UNIDEN
+ opts::onOff("scanbar","Scanning bar",unidenScanBar);
+#else
+ opts::onOff("btns","Alert buttons",gAlertBtns);
+#endif
+#elif CROWPANEL_HORIZON
+ static const char* const scenes[]={"Twilight","Desert","Forest","Midnight"};
+ opts::pick("scene","Landscape scene",horizonScene&3,scenes,4);
+ opts::onOff("btns","Alert buttons",gAlertBtns);
+#else
+ static const char* const fmt[]={"24-hour","12-hour"};
+ const char* zn[strata::ZONE_COUNT];for(int i=0;i<strata::ZONE_COUNT;i++)zn[i]=strata::zones[i].name;
+ opts::pick("panel","Home panel",gStrataPanel,strata::panels,strata::PANEL_COUNT);
+ opts::pick("make","Vehicle make",gStrataBrand,strata::brands,strata::MAKE_COUNT);
+ opts::text("model","Model name",gStrataModel);
+ opts::pick("logo","Logo style",gStrataLogo,strata::logoStyles,strata::LOGO_STYLE_COUNT);
+ opts::pick("accent","Accent color",gStAccent,strata::colorNames,strata::COLOR_COUNT);
+ opts::pick("pimode","Pi indicator",gStPiMode,strata::piModes,3);
+ opts::pick("zone","Time zone",gStrataZone,zn,strata::ZONE_COUNT);
+ opts::pick("clock","Clock format",gStrata12h?1:0,fmt,2);
+ opts::onOff("btns","Alert buttons",gAlertBtns);
+#endif
 }
-
+static bool optSet(const char* k,const char* v){
+ int n=0;
+#if CROWPANEL_NATIVE_RADAR
+ if(!strcmp(k,"info")&&opts::num(v,classicChoiceCount,n)){
+  const int c=classicChoice(n);classicClockPanel=c==-2;classicInfoMatch=c==-1;
+#if CROWPANEL_UNIDEN
+  unidenInfoExtra=c==-3?1:c==-4?2:0;prefs.putUChar("uiboxextra",unidenInfoExtra);
+#endif
+  if(c>=0){gInfo=c;prefs.putUChar("ibox",gInfo);}
+  prefs.putBool("clclock",classicClockPanel);prefs.putBool("ibmatch",classicInfoMatch);
+ }
+ else if(!strcmp(k,"colsrc")&&opts::num(v,2,n)){classicOwnColors=n;prefs.putUChar("colsrc",n);}
+ else if(!strcmp(k,"frame")&&opts::num(v,8,n)){classicFrameColor=n;prefs.putUChar("frame",n);}
+ else if(k[0]=='a'&&k[1]>='0'&&k[1]<'0'+AB_N-CROWPANEL_UNIDEN&&!k[2]&&opts::num(v,k[1]-'0'==AB_CLEAR?AC_N+1:AC_N,n)){gArrowCol[k[1]-'0']=n;prefs.putBytes("acol",gArrowCol,AB_N);}
+#if CROWPANEL_UNIDEN
+ else if(!strcmp(k,"scanbar")&&opts::num(v,2,n)){unidenScanBar=n;prefs.putBool("uscan",unidenScanBar);}
+#else
+ else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
+#endif
+ else return false;
+#elif CROWPANEL_HORIZON
+ if(!strcmp(k,"scene")&&opts::num(v,4,n)){horizonScene=n;prefs.putUChar("hzscene",n);}
+ else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
+ else return false;
+#else
+ if(!strcmp(k,"panel")&&opts::num(v,strata::PANEL_COUNT,n)){gStrataPanel=n;prefs.putUChar("stpanel",n);}
+ else if(!strcmp(k,"make")&&opts::num(v,strata::MAKE_COUNT,n)){gStrataBrand=n;prefs.putUChar("stbrand",n);}
+ else if(!strcmp(k,"model")&&strlen(v)<sizeof gStrataModel){strlcpy(gStrataModel,v,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);}
+ else if(!strcmp(k,"logo")&&opts::num(v,strata::LOGO_STYLE_COUNT,n)){gStrataLogo=n;prefs.putUChar("stlogo",n);}
+ else if(!strcmp(k,"accent")&&opts::num(v,strata::COLOR_COUNT,n)){gStAccent=n;prefs.putUChar("staccent",n);}
+ else if(!strcmp(k,"pimode")&&opts::num(v,3,n)){gStPiMode=n;prefs.putUChar("stpimode",n);}
+ else if(!strcmp(k,"zone")&&opts::num(v,strata::ZONE_COUNT,n)){gStrataZone=n;prefs.putUChar("stzone",n);}
+ else if(!strcmp(k,"clock")&&opts::num(v,2,n)){gStrata12h=n;prefs.putUChar("st12h",n);}
+ else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
+ else return false;
+#endif
+ requestRebuild();menuDirty=true;
+ return true;
+}
+static bool command(const char* c){return opts::handle(c,optList,optSet);}
+}
