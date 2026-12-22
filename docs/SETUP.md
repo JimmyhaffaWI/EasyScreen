@@ -4,11 +4,12 @@
 
 - A **radar detector** from the supported list: a Uniden that works with the R/Tach app (R4, R4W, R8, R8W, R9, or R9W), a **Radenso DS1** (T4-S3
   and CYD, early support), a **Valentine 1 Gen2**, an **Escort** Redline 360c, MaxCam 360c, or Max 4, or a **Cobra RAD 700i** or **RAD 490i** (tested on the T4-S3). More brands are on the way. All the Unidens but the R9 have been tested on a T4-S3. The DS1 on the CYD has not been tested yet.
-- **One display board**, either of these:
-  - **LilyGO T4-S3** (2.41" AMOLED, the sharper and brighter screen). Sold by LilyGO's official store and by the usual
-    online electronics shops. Search for "LilyGO T4-S3 2.41 AMOLED".
-  - **"Cheap Yellow Display" (CYD)**, model **ESP32-2432S028R** (2.8" touch screen, lower cost). Sold by many online
-    shops. Search for "ESP32-2432S028R".
+- **One display board**, any of these:
+  - **"Cheap Yellow Display" (CYD)**, model **ESP32-2432S028R** (2.8" touch screen, lowest cost).
+  - **LilyGO T4-S3** (2.41" AMOLED, sharper and brighter).
+  - **Elecrow CrowPanel Advance 3.5"** (ESP32-S3).
+
+  Buy the exact model: similar-looking boards need different software.
 - A **USB cable** that carries data, not only power, to install the software once from a computer.
 - A **USB power source in the car** for the display, like a USB port or a 12 V USB adapter.
 - Optional: your phone with the **Uniden R/Tach** app.
@@ -29,11 +30,12 @@ The detector can only talk to **one** Bluetooth device at a time, so the display
 
 ## Step by step
 
-Pairing happens in this order: **connect the detector, then the display, then the phone.** The phone pairs with the
-display, never with the detector itself.
+Do these in order: **install, connect the detector, then the phone (optional).**
 
-1. **Install the software on the display** (one time). Follow "How to install" in the [README](../README.md): open the
-   installer page in Chrome or Edge, plug in the display, and click **Flash to display**.
+1. **Install the software on the display** (one time). On a computer, open the
+   [web installer](https://jimmyhaffawi.github.io/EasyScreen/) in Chrome or Edge and plug in the display with the data
+   cable. Pick your board, a look, and the **Real** build (Demo only shows pretend alerts), then click
+   **Flash to display**.
 2. **Free the detector.** If your phone has been connecting to the detector, close R/Tach and turn Bluetooth off on the
    phone for now, so it doesn't grab the detector first. If the detector shows up in the phone's Bluetooth list, remove
    it there.
@@ -55,29 +57,54 @@ display, never with the detector itself.
    also after the display restarts. Up to 4 phones can be paired (iPhone or Android). Pairing a fifth phone removes the
    one paired longest ago.
 
-## Updating the CYD over Wi-Fi
-Easiest: on the CYD open Menu > **Software Update**, choose your home Wi-Fi (the touch keyboard types the password) and tap **Install latest update**. The display downloads the newest version from GitHub, checks it, and restarts. The first run also needs the Wi-Fi to have internet.
+## Menu names by board
 
-Backup, from a phone or computer (the address `http://192.168.4.1/update` is the display's own, not a GitHub address: it only works while your phone is joined to the display's `R8CYD-LOG` Wi-Fi, which has no internet, so download the update file first):
-After one USB install of this version, the CYD can be updated without a cable. In the installer (step 3, CYD) click **Download update file**, then on the display open Menu > Diagnostics > **Wi-Fi**. Join the Wi-Fi network `R8CYD-LOG` (password `update123`), open `http://192.168.4.1/update`, choose the file and press **Upload and update**. The display restarts by itself and keeps your settings. If the page says "not an app update file", you picked the full `-full-0x0.bin` image: use the file from the download button instead.
+This guide says "Menu > Detector" and similar. On some screens the names sit one level down:
 
-## Updating a CYD over USB
+| To do this | CYD and T4-S3 | CrowPanel |
+| --- | --- | --- |
+| Choose a detector | **Detector** | **Connections > Select detector** |
+| Pair a phone | **Pair Phone** | **Connections > Pair phone** |
+| Remove paired phones | **Forget Phones** | **Connections > Paired phones** |
+| Turn the detector link off | **Radar Link** | **Connections > Radar link** |
+| Update the software | **Software Update** | **System > Software update** |
 
-The installer page skips the display's settings area on the CYD too, so a USB update keeps the saved detectors, the phone
-pairings, the settings and the touch calibration. Only a `-full-0x0.bin` written by another flasher (or a file you choose
-yourself in the page) writes the whole memory and clears them; the first touch then starts the touch calibration again.
+The Strata look groups some of these under **Connections / More**.
 
-## Updating a T4-S3 that already runs an earlier build
+## Settings from the web installer
 
-Install version 1.3.0 with the installer page, the same way as the first time. The page skips the display's settings
-area, so the display keeps its settings and its pairings with your detectors and phones, and there's nothing to redo.
+With the display plugged in by USB, step 4 of the web installer changes its settings, including your look's own options
+(Strata, Scope, Horizon, Redline, Valentine and the CrowPanel looks need display version 1.5.16 or newer). On a T4-S3,
+confirm the installed look there first.
 
-Re-pairing is only needed if the display comes back without them, for example when it was flashed with another tool
-that writes the whole memory, or when it ran a build older than 1.1 Preview (its Bluetooth address was different):
+## Updating
 
-1. Put each detector you use in **BT pairing mode** once, so the display can pair with it again.
-2. On your phone, remove the old "...@Display" entry from the Bluetooth settings.
-3. Pair the phone with the display again (Menu > **Pair phone**, then pick the entry ending in "@Display").
+You only need the computer the first time. After that, update over Wi-Fi:
+
+1. Park, and open **Software Update** on the display.
+2. Choose your home Wi-Fi and type the password (on the CrowPanel, do this first under **Connections > Wi-Fi setup**).
+3. Tap to install. Bluetooth pauses, the display restarts, and your look and settings stay.
+
+The Wi-Fi needs internet access. If an update fails, try once more before doing anything else.
+
+### If Wi-Fi updating doesn't work (CYD)
+
+You can upload the update file from a phone or computer:
+
+1. In the web installer, choose the CYD and your look, and click **Download update file**. Do this while you still have
+   internet.
+2. On the display, open **Menu > Diagnostics** and tap **Wi-Fi log**.
+3. Join the Wi-Fi network `R8CYD-LOG` (password `update123`). It has no internet.
+4. Open `http://192.168.4.1/update`, choose the file, and press **Upload and update**.
+
+If the page says "not an app update file", you chose the full `-full-0x0.bin` image. Use the file from the download
+button instead.
+
+### Reinstalling over USB (CYD and T4-S3)
+
+Flashing again from the web installer keeps your detectors, paired phones and settings. Writing a `-full-0x0.bin` with
+another tool erases them. If that happens (or you are coming from a version older than 1.1), put each detector in BT
+pairing mode once, remove the old "@Display" entry on your phone, and pair the phone again.
 
 ## Valentine 1 Gen2
 
@@ -166,7 +193,7 @@ A mute you tap on the display stays muted, even when the detector's Quiet Ride w
   try again within 2 minutes.
 - **A phone that used to work no longer connects:** remove the "@Display" entry from the phone's Bluetooth list, tap
   **Pair phone** on the display, and pair again.
-- **Selling the display or giving away a phone:** open the menu, tap **Forget phones**, and confirm. Every phone has to
+- **Selling the display or giving away a phone:** open the menu, choose **Forget Phones** (see Menu names), and confirm. Every phone has to
   pair again; the detector stays paired.
 - **I want to use the phone without the display for a while:** open the display's menu and turn **Radar link** off.
   That frees the detector for the phone.

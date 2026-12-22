@@ -285,6 +285,17 @@ class ConversionPlanTests(unittest.TestCase):
             self.assertEqual(storage.find(), str(Path(directory)/"easyscreen"))
             self.assertEqual(storage.dev, "/dev/sda1")
 
+    def test_unmounted_backup_drive_is_never_adopted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory)/"easyscreen-backups").mkdir()
+            run = Mock(return_value=Mock(returncode=0))
+            storage = Storage(run=run, partitions=lambda: ["/dev/sdb1"], mounted=lambda dev: None,
+                              mount_dir=directory, fallback=str(Path(directory)/"ram"), identity=lambda dev: dev)
+            self.assertEqual(storage.find(), str(Path(directory)/"ram"))
+            self.assertIsNone(storage.dev)
+            self.assertEqual(run.call_args.args[0], ["umount", directory])
+            self.assertFalse((Path(directory)/"easyscreen").exists())
+
     def test_cached_backup_volume_is_not_active(self):
         with tempfile.TemporaryDirectory() as directory:
             storage = Storage(run=Mock(), partitions=lambda: ["/dev/sdb1", "/dev/sda1"],

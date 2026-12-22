@@ -121,6 +121,22 @@ TEST = r"""
     connectFake("cyd_unknown"); check($("setBody").disabled,"unknown firmware locks settings");
     connectFake("cyd","real","colsrc=1");
     check(!shown("frame") && !shown("btns") && !canSet("frame"), "missing firmware settings never inferred");
+    // The flashed look's own settings, listed by the display itself.
+    writes.length=0; connectFake("cyd_scope","real","btns=1 opts=1");
+    check(writes.includes("!opts\n"),"options requested");
+    ["@OPT phos 1 Phosphor|Green|Cyan|White|Night","@OPT speed 1 Speed|Off|On","@END opts"].forEach(onReply);
+    check(!$("gOpts").hidden && $("opt_phos").value==="1" && $("opt_phos").options.length===4,"options shown with current values");
+    check($("setDeviceTips").hidden,"no adjust-on-display tip beside the options");
+    writes.length=0; $("opt_phos").value="3"; $("opt_phos").onchange();
+    check(writes.pop()==="!opt phos 3\n","option command");
+    pick("cyd","Horizon"); check($("gOpts").hidden && $("setBody").disabled,"another look hides the options");
+    writes.length=0; connectFake("cyd_strata","real","btns=1 opts=1");
+    ["@TXT model Model name|Charger","@END opts"].forEach(onReply);
+    check($("opt_model").value==="Charger","text option");
+    writes.length=0; $("opt_model").value="Ram \u00e9 1500"; $("opt_model").onchange();
+    check(writes.pop()==="!opt model Ram  1500\n","text option keeps plain characters only");
+    writes.length=0; connectFake("cyd_classic","real","btns=1");
+    check($("gOpts").hidden && !writes.includes("!opts\n") && !$("opt_model"),"older or plain firmware: no options, none asked for");
     result.textContent = "PASS: "+count+" board/look combinations and serial regressions";
   } catch(e) { result.textContent = "FAIL: "+e.stack; }
 })();

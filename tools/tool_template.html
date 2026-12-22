@@ -183,6 +183,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
   <div class="row" data-cap="frame"><label for="sFrame"><b>Display color</b></label><select id="sFrame"></select><span class="mu">Frame and accent color (Display only)</span></div>
   <div data-cap="acol"><div class="row"><b>Band colors</b></div><div class="cols" id="gCols"></div></div>
   <div class="row" data-cap="btns"><b>Alert buttons</b><span id="gBtns"></span><span class="mu">MUTE and LOCK OUT on the alert screen</span></div>
+  <div id="gOpts" hidden></div>
   <div class="row" data-cap="link"><b>Radar Link</b><span id="gLink"></span><span class="mu">Off frees the detector for another app</span></div>
   <div class="row" style="margin-top:12px"><b>Phones and detector</b></div>
   <div class="row"><button id="bPair">Pair phone (2 min)</button><button id="bForget">Forget all phones</button><button id="bFind">Find a new detector</button><span class="mu" id="pairMsg">Pairing mode lets your phone connect through the display. Forgetting phones keeps the detector paired.</span></div>
@@ -343,12 +344,18 @@ function onReply(l) {
     case "@C": lists.C[+p[1]] = p.slice(2).join(" "); break;
     case "@A": lists.A[+p[1]] = p.slice(2).join(" "); break;
     case "@I": lists.I.push({v: +p[1], n: p.slice(2).join(" ")}); break;
-    case "@END": if (p[1] === "list") { listReady = true; buildSettings(); } break;
+    case "@END": if (p[1] === "list") { listReady = true; buildSettings(); }
+      else if (p[1] === "opts") { lookOpts = optsIn; optsIn = []; optsPending = false; buildOpts(); showCfg(); } break;
     case "@CFG": { const m = {}; p.slice(1).forEach(kv => { const i = kv.indexOf("="); m[kv.slice(0, i)] = kv.slice(i + 1); });
       cfg = Object.fromEntries(Object.entries(m).filter(([k,v]) => /^-?\d+$/.test(v)).map(([k,v]) => [k, Number(v)]));
       cfg.acol = /^\d+(,\d+)*$/.test(m.acol || "") ? m.acol.split(",").map(Number) : null;
       if (m.ui) cfg.ui = m.ui;
-      showCfg(); break; }
+      showCfg(); if (cfg.opts && !optsPending) { optsPending = true; optsIn = []; cmd("opts"); } break; }
+    // The flashed look's own settings (theme_opts.h): "@OPT key current label|choice|..." and "@TXT key label|text".
+    case "@OPT": { const [label, ...choices] = l.split(" ").slice(3).join(" ").split("|");
+      optsIn.push({key: p[1], cur: Number(p[2]), label, choices}); break; }
+    case "@TXT": { const [label, ...rest] = l.split(" ").slice(2).join(" ").split("|");
+      optsIn.push({key: p[1], label, text: rest.join("|")}); break; }
     case "@OK": if (l.indexOf("finished") > 0) { $("calMsg").textContent = "Calibration finished and saved."; cmd("get"); } break;
     case "@ERR": logLine("display says: " + l); if (l.indexOf("unknown command") > 0) $("calMsg").textContent = "The display does not know this command: its firmware is older than this tool. Flash a build from step 3 and try again."; break;
     default: logLine(l);
@@ -446,6 +453,7 @@ function profileFor(b, look) {
 }
 function resetSettingsConnection() {
   connectedDisplay = null; confirmedLook = null; cfg = null; listReady = false;
+  lookOpts = []; optsIn = []; optsPending = false; $("gOpts").innerHTML = "";
   lists = {B:[],L:[],C:[],A:[],I:[]};
   buildSettings();
 }
@@ -522,6 +530,8 @@ function refreshSettings() {
   $("sFrame").disabled = ready && !canSet("frame");
   $("gCols").querySelectorAll("select").forEach(el => el.disabled = ready && !canSet("acol"));
   $("bFind").hidden = device?.mode === "demo";
+  const showOpts = lookOpts.length > 0 && matchedDisplay();
+  $("gOpts").hidden = !showOpts;
   let tip = caps ? DEVICE_TIPS[look] || "" : "";
   if (board === "crowpanel" && caps) {
     const tips = {
@@ -532,6 +542,7 @@ function refreshSettings() {
     };
     tip = tips[look] + " Settings > Connections: Wi-Fi setup. Settings > System: Software update and Diagnostics.";
   }
+  if (showOpts && board !== "crowpanel") tip = "";   // the look's settings are all above
   $("setDeviceTips").hidden = !tip;
   $("setTips").textContent = tip;
 }
@@ -539,6 +550,27 @@ $("bConfirmLook").onclick = () => {
   if (connectedDisplay?.id !== "t4s3" || board !== "t4s3") return;
   confirmedLook = selectedLook(); showCfg();
 };
+let lookOpts = [], optsIn = [], optsPending = false;
+function setOpt(key, value) { if (canEdit()) return cmd(`opt ${key} ${value}`); }
+function buildOpts() {
+  const box = $("gOpts"); box.innerHTML = "";
+  lookOpts.forEach(o => {
+    const row = document.createElement("div"); row.className = "row"; row.dataset.opt = o.key;
+    const name = document.createElement("label"), bold = document.createElement("b");
+    bold.textContent = o.label; name.htmlFor = "opt_" + o.key; name.appendChild(bold);
+    let el;
+    if (o.choices) {
+      el = document.createElement("select");
+      o.choices.forEach((n, i) => { const op = document.createElement("option"); op.value = i; op.textContent = n; el.appendChild(op); });
+      el.value = o.cur; el.onchange = () => setOpt(o.key, Number(el.value));
+    } else {
+      el = document.createElement("input"); el.maxLength = 23; el.value = o.text;
+      // The display takes plain ASCII; anything else would arrive as garbage on its screen.
+      el.onchange = () => setOpt(o.key, el.value.replace(/[^ -~]/g, ""));
+    }
+    el.id = "opt_" + o.key; row.append(name, el); box.appendChild(row);
+  });
+}
 function seg(el, labels, getCur, onPick) {
   el.innerHTML = "";
   labels.forEach((t, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.dataset.i = i; if (getCur() === i) b.className = "sel";

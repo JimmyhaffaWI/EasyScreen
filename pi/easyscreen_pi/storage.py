@@ -12,6 +12,7 @@ BACKUP_MOUNT = "/mnt/easyscreen-backups"
 BACKUP_COPY_MOUNT = "/mnt/easyscreen-backups-copy"
 ORIGINAL_MOUNT = "/mnt/easyscreen-original"
 FALLBACK = "/run/easyscreen-pi"
+BACKUP_DIR = "easyscreen-backups"             # on a backup drive: it is never adopted as the data drive
 
 
 def _reserved_backup_mount(path):
@@ -101,6 +102,7 @@ class Storage:
             mp = self.mounted(dev)
             if _reserved_backup_mount(mp):
                 continue  # dedicated backup media must never become the active data drive
+            ours = not mp
             if not mp:
                 os.makedirs(self.mount_dir, exist_ok=True)
                 r = self.run(["mount", "-o", "noatime,flush", dev, self.mount_dir])
@@ -110,6 +112,11 @@ class Storage:
                     log.warning("USB drive %s couldn't be mounted: %s", dev, (r.stderr or "").strip()[-120:])
                     continue
                 mp = self.mount_dir
+            if os.path.isdir(os.path.join(mp, BACKUP_DIR)):
+                log.warning("USB drive %s holds backups: not used for the drive log", dev)
+                if ours:                                  # leave it unused, so "Mount backup drive" can take it
+                    self.run(["umount", mp])
+                continue
             d = os.path.join(mp, "easyscreen")
             try:
                 os.makedirs(d, exist_ok=True)
