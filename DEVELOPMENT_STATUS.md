@@ -204,3 +204,8 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
   update download, CYD alert/menu/picker/Wi-Fi/update screens, parts of the T4-S3 screens.
   Not read: theme drawing files, most CrowPanel and CYD Vortex screens.
 - Also built: `cyd_vortex`, `crowpanel`.
+
+## USB setup review (branch usb-bughunt, not merged, 2026-12-22)
+- Pi 0.3.35: "Check the drive" failed every time (wrong attribute name), so guided encrypted setup and restore were unreachable. Fixed; needs a run on a real Pi.
+- A drive holding backups is no longer adopted as the drive-log drive. Check the drive warns when the drive offered holds the current data.
+- Read: guided setup, computer migration, replacement provisioning. Not fully read: in-place migration worker (build-gated off), secure storage and enrollment.

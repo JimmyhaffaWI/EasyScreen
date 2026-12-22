@@ -78,8 +78,10 @@ def status():
         target, disk, part = candidate()
         space = part.get("filesystem_space") or {}
         result["drive"] = {"model": (disk.get("model") or "USB drive").strip(),
-                           "capacity_bytes": target.capacity_bytes, "filesystem": target.filesystem_type,
-                           "used_bytes": space.get("used_bytes"), "confirmation": phrase(target)}
+                           "capacity_bytes": target.capacity_bytes, "filesystem": target.filesystem,
+                           "used_bytes": space.get("used_bytes"), "confirmation": phrase(target),
+                           "current_data": any(m["device"] == part["major_minor"] and m["target"] == MOUNT
+                                               for m in _local_mounts())}
     except MigrationError as exc:
         result["reason"] = str(exc)
     except Exception:

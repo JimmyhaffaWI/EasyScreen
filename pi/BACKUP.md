@@ -24,13 +24,19 @@ backup and checked the result.
 4. When it has verified, **download a copy** to your computer or phone from **Saved backups**.
 5. Tap **Release backup drive** before unplugging it.
 
+Don't leave an empty backup drive plugged in while the Pi restarts: until it holds a backup, the Pi could start using it
+for the drive log.
+
 ## Restore onto a new drive
+
+Needs Pi **0.3.35** or newer: before that, **Check the drive** always reported that the drives could not be identified.
 
 **This erases the new drive.** The backup must be on the backup drive; you cannot upload one from a computer.
 
 1. Unplug your current data drive and keep it. Plug in the backup drive and tap **Mount backup drive**.
 2. Plug in the new drive. It needs one exFAT, FAT32 or ext4 partition, as most new drives have.
-3. Under **Prepare encrypted storage**, tap **Check the drive** and type the confirmation it shows.
+3. Under **Prepare encrypted storage**, tap **Check the drive** and type the confirmation it shows. If it warns that
+   the drive holds your current data, stop and check which drive is plugged in.
 4. Choose a **new** drive passphrase (different from the backup's), pick your backup under **Start the drive with**, and
    enter the backup's passphrase.
 5. Tap **Erase and prepare drive**. The whole backup is checked before anything is erased.
