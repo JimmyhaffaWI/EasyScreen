@@ -1,6 +1,6 @@
-# Sharing consent (DRAFT)
+# Sharing consent
 
-Status: draft for the project owner to review. Not shown in the Pi page yet, and not legal advice.
+A short version is shown beside both sharing buttons on the Pi page. This is not legal advice.
 
 ## Text for contributors
 
@@ -18,23 +18,22 @@ Email, or download a file and send it yourself. The default recipient is easyscr
 GPS coordinates, routes and driving history, home or work locations, device serial numbers, Bluetooth and Wi-Fi
 addresses, Wi-Fi passwords and connection details.
 
-**Your email address.** Sending by email shows the project owner your address and, depending on your mail app,
-your name. To avoid linking a report to you, do not submit it from a personal address.
+**Your email address.** Sending by email shows the project owner your address. Only the report itself is imported
+into the Intelligence Manager, so your address is not stored there. The email stays in the owner's mailbox until deleted.
 
 **How it is used.** The project owner keeps submitted reports, combines them, researches them and improves EasyScreen,
 including future versions. Improvements are published as open-source software. Your report and the combined
 database are not published or distributed. Your identity is not published.
 
-**It is kept.** Submitted reports are kept with no removal date, cannot be withdrawn once sent, and the permission
-above is permanent. If you email a report, the saved email, including your address, may be kept with it.
+**It is kept.** Imported reports are kept with no removal date, cannot be withdrawn once sent, and the permission
+above is permanent.
 
 **By sending a report you agree to this use.**
 
 ## Owner decisions (2026-12-22)
-- Retention: submitted reports are kept in the Intelligence Manager; no removal date.
-- Withdrawal: not offered.
-- Future use: permission is permanent.
-- Open: how long the box ID or sender address stays attached. An imported saved email is kept whole, sender included.
+- Reports are kept, withdrawal is not offered, permission to use them is permanent.
+- The owner copies only the report (pasted report text or the JSON attachment) out of the email. Do not import
+  saved `.eml` files: the Intelligence Manager keeps an imported file whole, sender included.
 
 ## Not yet built
 - A privacy check of each report before export beyond the existing field filtering.

@@ -18,3 +18,8 @@ def test_page_previews_the_report_it_sends():
     source = open(web.__file__, encoding="utf-8").read()
     assert 'id="shjson"' in source
     assert '$("shjson").textContent=JSON.stringify(shData()' in source
+
+
+def test_consent_notice_beside_both_share_buttons():
+    source = open(web.__file__, encoding="utf-8").read()
+    assert source.count('class="mu consent"') == 2

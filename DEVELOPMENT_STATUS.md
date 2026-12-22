@@ -163,5 +163,5 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 
 ## Sharing policy fixes (branch pi-sharing-policy, unmerged, 2026-12-22)
 - Pi 0.3.29: blank share email falls back to easyscreenpi@outlook.com (custom addresses kept); the learned-data page shows the exact file before sending and states month, state and random box ID.
-- docs/SHARING_CONSENT.md is a draft: not shown in the UI; retention, withdrawal, attribution and licence are undecided.
+- docs/SHARING_CONSENT.md: owner decided keep, no withdrawal, permanent use, import report only; short notice shown beside both sharing buttons.
 - Owner to decide: whether state and month stay in the learned-data report (unchanged here).
