@@ -106,6 +106,7 @@ def main():
                  (usb_setup, "MOUNT", mount), (worker, "MOUNT", mount),
                  (worker, "require_service_stopped", lambda: None),
                  (enroll, "require_service_stopped", lambda: None),
+                 (secure, "require_service_stopped", lambda: None),
                  (enroll.EnrollmentStore, "_durable_root", lambda self: root)]
         patches = [patch.object(*fake) for fake in fakes] + [
             patch("easyscreen_pi.replacement.verify_health", lambda **k: None)]
