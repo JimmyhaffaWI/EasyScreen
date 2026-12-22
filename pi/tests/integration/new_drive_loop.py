@@ -223,8 +223,10 @@ def restore_scenario(drives, current, mount, store, stages):
          patch("easyscreen_pi.migration_identity._sysfs_number",
                lambda device, name: 1 if device == "0:0" else _sysfs_number(device, name)):
         details = request(FIRST, replace_enrolled=True, name=name, backup=passphrase)
+        from easyscreen_pi import backup_restore
         try:
-            usb_setup.restore(details, stages.append)
+            with patch.object(backup_restore, "require_service_stopped", lambda: None):
+                usb_setup.restore(details, stages.append)
         except Exception as exc:
             traceback.print_exception(exc.__context__ or exc)   # disposable data only
             raise
