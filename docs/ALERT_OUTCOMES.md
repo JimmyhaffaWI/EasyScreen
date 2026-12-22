@@ -8,6 +8,12 @@ Status: PROPOSED, for the owner to review. A definition only; no Pi or Windows a
   60 seconds with no alert.
 - **Mark:** a "Police here" or "Not police" tap. It covers 120 seconds before and 15 seconds after (as today).
 
+## Radar-triggered capture (already built)
+A Ka, laser, K 24.125 or K 24.150 alert at or above the set strength (default 5) logs an encounter and the radio
+observations around it. It is evidence to examine, not a police label: only a mark confirms or rejects it.
+No answer is never treated as "Not police". Unmarked encounters stay available to search for things that also
+appear around confirmed police encounters.
+
 ## Outcome of an encounter
 | Outcome | Rule |
 |---|---|
