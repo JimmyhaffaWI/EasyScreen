@@ -390,6 +390,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, self.app.automatic_share())
         if path == "/api/share":
             return self._send(200, self.app.share())
+        if path == "/api/replay":
+            args = {k: qs[k] for k in ("window", "strong", "plain", "approach", "drive") if k in qs}
+            return self._send(200, self.app.replay(**args))
         if path == "/api/accuracy":
             return self._send(200, self.app.accuracy(qs.get("drive", "all")))
         if path in ("/api/export.csv", "/api/export.gpx"):
@@ -668,6 +671,12 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="btns" id="shb" hidden><button class="pri" id="shm">Email it</button><button id="shd">Download the file</button></div><div class="mu" id="shmsg"></div></div></section>
 <section id="t-acc" hidden><div class="card"><h2>How right has it been?</h2><div class="mu">Pi alerts less than a minute apart count as one encounter. "Police here" makes it right, "Not police" wrong; with no mark, or both, it is unknown. NOT POLICE on a Pi alert judges only that device. A percentage appears once 30 encounters are right or wrong. Mark only what you have seen.</div>
 <div class="btns"><select id="adrive" style="flex:1"></select></div></div>
+<div class="card"><h2>Replay a rule change</h2><div class="mu">Runs saved encounters through today's combination rule and your change. Live alerts stay as they are.</div>
+<label for="rwin">Seconds apart that still count as together (now 60)</label><input id="rwin" type="number" min="5" max="120" value="60">
+<label><input type="checkbox" id="rstrong" checked> Two kinds with a strong one alert (now on)</label>
+<label><input type="checkbox" id="rplain"> Two ordinary kinds alert (now off)</label>
+<label><input type="checkbox" id="rappr"> Combinations alert only when approaching (now off)</label>
+<div class="btns"><button id="rrun">Run replay</button></div><div id="rout" class="mu"></div></div>
 <div class="card"><h2>Encounters and marks</h2><div id="asum" class="mu"></div></div>
 <div class="card wide"><h2>By rule and combination</h2><div id="arules" class="mu">No hits logged yet.</div></div>
 <div class="card wide"><h2>By program version</h2><div class="mu">After an update, compare: did the share right go up without more police marks going unalerted?</div><div id="avers" class="mu"></div></div></section>
@@ -1053,6 +1062,11 @@ async function loadAcc(){if(!$("adrive").options.length){try{const d=await api("
  const tbl=(rs,h,ver)=>rs.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="mu"><th style="text-align:left">${h}</th>${ver?"<th>Version</th>":""}<th>Encounters</th><th>Right</th><th>Wrong</th><th>Unknown</th><th>Hints</th><th>Share right</th></tr>`
   +rs.map(r=>`<tr style="border-top:1px solid #222832"><td>${esc(r.name)}</td>${ver?`<td align=center>${esc(r.version)}</td>`:""}<td align=center>${r.encounters}</td><td align=center>${r.right}</td><td align=center>${r.wrong}</td><td align=center>${r.unknown}</td><td align=center>${r.hints}</td><td align=center>${r.percent===null?(r.right+r.wrong?r.right+" of "+(r.right+r.wrong):"–"):r.percent+"% of "+(r.right+r.wrong)}</td></tr>`).join("")+"</table>":"None yet.";
  $("arules").innerHTML=tbl(a.rules,"Rule",true);$("avers").innerHTML=tbl(a.versions,"Version")}
+$("rrun").onclick=async()=>{$("rout").textContent="Running…";const b=id=>$(id).checked?1:0;
+ try{const r=await api("/api/replay?window="+encodeURIComponent($("rwin").value||60)+"&strong="+b("rstrong")+"&plain="+b("rplain")+"&approach="+b("rappr")+"&drive="+encodeURIComponent($("adrive").value||"all"));
+ const c=r.current,p=r.proposed,two=(n,k)=>row(n,c[k]+" → "+p[k]),share=x=>x.percent===null?(x.right+x.wrong?x.right+" of "+(x.right+x.wrong):"–"):x.percent+"%";
+ $("rout").innerHTML=row("Encounters replayed",r.replayed)+row("Saved before replay existed",r.not_recorded)+two("Alerted (now → change)","alerted")+two("Right","right")+two("Wrong","wrong")+two("Unknown","unknown")+row("Share right",share(c)+" → "+share(p))+two("Police marks missed","police_missed")
+  +row("New alerts / alerts gone",r.added+" / "+r.removed)+row("Alerted earlier / later",r.earlier+" / "+r.later)}catch(e){$("rout").textContent=e.message}};
 async function loadSt(){try{const s=await api("/api/status");
  const ready=readiness(s.health||[]);$("overviewmetrics").innerHTML=metric("Equipment ready",ready.working+" / "+ready.active,ready.down?"bad":ready.working===ready.active&&ready.active?"ok":"")+metric("Display",s.display.up?"Linked":"Not linked",s.display.up?"ok":"bad")+metric("USB storage",s.storage.usb?s.storage.free_mb+" MB free":"Not connected",s.storage.usb?"ok":"")+metric("Pi software",s.version);
  $("hl").innerHTML=(s.health||[]).map(h=>row(h.name,HL[h.state][0]+(h.why?": "+h.why:""),HL[h.state][1])).join("");

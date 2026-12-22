@@ -15,6 +15,7 @@ often they were around when you marked police (pos) or not police (neg). The pho
 import csv, io, json, logging, math, os, re, sqlite3, threading, time, tempfile
 
 from .learning import Evidence, Capture
+from . import replay
 
 log = logging.getLogger("learning")
 
@@ -155,6 +156,9 @@ class EventLog:
 
     def auto_frame(self, alerts, t, pos=None):
         self.auto_call(self.capture.frame, alerts, t, pos)
+
+    def auto_inputs(self, state, t):
+        self.auto_call(self.capture.inputs, state, t)
 
     def manual_capture(self, t, pos=None):
         self.auto_call(self.capture.manual, t, pos)
@@ -352,6 +356,27 @@ class EventLog:
             "events": det + ours + mark,
         }
 
+    @staticmethod
+    def _device_only(lockouts):
+        def device_only(m):     # marks saved before 0.3.32 have no scope: the lockout logged with them says so
+            return m["info"].get("scope") == "device" or (
+                m["kind"] == "not" and "scope" not in m["info"] and any(0 <= t - m["t"] <= 2 for t in lockouts))
+        return device_only
+
+    def replay(self, proposed, t0=0, t1=None):
+        """Saved encounters run through today's combination rule and a proposed one (replay.py). Changes nothing."""
+        ev = self.events(t0, None if t1 is None else t1 + MARK_BEFORE_S, srcs=("mark", "lockout"), limit=200000)
+        device_only = self._device_only([e["t"] for e in ev if e["src"] == "lockout"])
+        marks = [(e["t"], e["kind"]) for e in ev if e["src"] == "mark" and not device_only(e)]
+        with self.lock:
+            rows = self.db.execute("SELECT id, started, ended FROM auto_encounter WHERE complete=1 AND limited=0 "
+                                   "AND started>=? AND started<=?", (t0, self.clock() + 1 if t1 is None else t1)).fetchall()
+            inputs = {}
+            for enc, at, state in self.db.execute("SELECT encounter, at, state FROM auto_inputs ORDER BY at"):
+                inputs.setdefault(enc, []).append((at, json.loads(state)))
+        return replay.run([(s, end, inputs.get(i)) for i, s, end in rows], marks, proposed,
+                          MARK_BEFORE_S, MARK_AFTER_S, SHOW_PERCENT_FROM)
+
     def accuracy(self, t0=0, t1=None):
         """The Accuracy page, as docs/ALERT_OUTCOMES.md defines it: counted per encounter, not per hit.
 
@@ -359,11 +384,7 @@ class EventLog:
         "Not police" does, unknown with no mark or both. NOT POLICE on a Pi alert judges that device only, so it labels
         nothing here. Hints are counted apart. A percentage appears only from SHOW_PERCENT_FROM right-or-wrong."""
         ev = self.events(t0, t1, srcs=("det", "hit", "combo", "mark", "lockout"), limit=200000)
-        lockouts = [e["t"] for e in ev if e["src"] == "lockout"]
-
-        def device_only(m):     # marks saved before 0.3.32 have no scope: the lockout logged with them says so
-            return m["info"].get("scope") == "device" or (
-                m["kind"] == "not" and "scope" not in m["info"] and any(0 <= t - m["t"] <= 2 for t in lockouts))
+        device_only = self._device_only([e["t"] for e in ev if e["src"] == "lockout"])
         marks = [e for e in ev if e["src"] == "mark" and not device_only(e)]
 
         def version(e):

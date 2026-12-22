@@ -2,6 +2,7 @@
 that touches the service's state runs on its event loop (call)."""
 import asyncio, json, logging, os, re, subprocess, threading, time
 
+from .rules import Rules
 from . import VERSION, diagnostics, health, maps, netinfo, provision, web
 from .updater import Updater, flash_spotter
 from .report_envelope import archive_export_json
@@ -156,6 +157,10 @@ class App:
 
     def accuracy(self, drive="all"):
         return self._events().accuracy(*self._range(drive))
+
+    def replay(self, window="60", strong="1", plain="0", approach="0", drive="all"):
+        rules = Rules(max(5, min(120, int(window))), strong == "1", plain == "1", approach == "1")
+        return self._events().replay(rules, *self._range(drive))
 
     # ---- Share what it learned (no addresses, places or times: see EventLog.share_patterns)
     def share(self):
