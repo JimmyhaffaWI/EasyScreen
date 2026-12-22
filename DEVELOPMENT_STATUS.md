@@ -142,16 +142,17 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Exact installer-only catalog/description paths added to firmware selector allowlist; conservative unknown/shared fallback retained. Installer refresh now observes those descriptions and Strata images.
 - Local: host preview executable compiled with warnings as errors; 31 images generated and visually reviewed; 33 selector tests, CrowPanel catalog test and inline JS syntax passed. Full DOM settings suite could not run because the local Chromium executable is missing; test cases added for menu hints and require hosted installer settings validation. No hardware test, full firmware build, release or repeated CI polling. Next: validate candidate once, merge only after checks pass; existing installer-refresh workflow rebuilds published installer on main using existing binaries.
 
-## R11A–R11C browser storage setup (branch pi-browser-setup-r11, unreleased, 2026-12-21)
+## R11A–R11C browser storage setup (merged to main, PR #36, 2026-12-21)
 - Physical R10A.2 migration, reboot auto-unlock and history check were reported passed by the owner (handoff 2026-12-21). Driving/new-data recording and power-loss recovery remain unvalidated.
 - Added HTTPS (self-signed, port 8443); passphrase routes accept HTTPS or the SSH loopback, never plain LAN HTTP.
 - New setup_worker transient unit runs destructive work with the service stopped. usb_setup: quick LUKS2/EXT4 for one new drive (optional overwrite), replacing an enrollment keeps the old key copy; cancel restores it. Guided migration mount/release/erase/restore/resume now has browser controls; offline CLI unchanged.
 - Quick setup needs one exFAT/FAT32/EXT4 partition and does not require the R8 spare test. It refuses the recorded original, system, multiple and already encrypted drives.
 - Local: 226 passed with mocked devices; page JavaScript syntax checked. NOT run: systemd-run handoff, HTTPS on a Pi, phone browser, any hardware.
 - Draft PR #36. At 666a21a the hosted Pi storage validation passed, including pi/tests/integration/new_drive_loop.py (real lsblk, LUKS2, EXT4, boot unlock, cancelled switch, completed switch; USB identity faked). It found and fixed a wrong message for already encrypted drives.
-- Next: spare-drive hardware test. Do not merge to main before that: the Pi updater follows main.
+- Merged without the spare-drive hardware test (owner's choice); that test is still outstanding.
 
-## R12-R13 browser backup drive, restore and recovery (branch pi-restore-r12-r13, unreleased, 2026-12-21)
+## R12-R13 browser backup drive, restore and recovery (merged to main, PR #37, Pi 0.3.27, 2026-12-21)
 - R12A: mount/release the backup drive from the page. R12B: restore a backup-drive archive onto a new drive; verified before erase. Not covered: restore by upload from a computer, computer-migration archives.
 - R13A: killed jobs restart the service and show as failed; interrupted setup shows recovery steps. R13B: elapsed time and "nothing was erased" on early failures; no percentage bar. R13C: mocked unit tests and a restore step in new_drive_loop.py.
-- NOT run: the loop integration test (needs a PR/hosted runner), any Pi hardware. Do not merge before both: the Pi updater follows main.
+- Hosted Pi storage validation passed, including the disposable-image restore. NOT run: any Pi hardware. The owner chose to skip the live trial before merging.
+- Next: spare-drive backup and restore trial on a Pi.
