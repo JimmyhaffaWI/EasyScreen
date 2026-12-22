@@ -347,7 +347,8 @@ enum Act : uint8_t { A_NONE, A_MENU, A_BACK, A_EXIT, A_MUTE, A_LOCK, A_MUTEANY, 
 // A look's own alert buttons, reused for a Pi box alert: their taps go to the Pi alert (spotter_link.h), not the detector
 static void piHitsRemap() {
   for (int i = 0; i < nHits; i++) {
-    if (hits[i].id == A_MUTE || hits[i].id == A_MUTEANY) hits[i].id = A_PIMUTE;
+    if (hits[i].id == A_MUTE) hits[i].id = A_PIMARK;                 // the left button is POLICE
+    else if (hits[i].id == A_MUTEANY) hits[i].id = A_PIMUTE;          // anywhere else: mute
     else if (hits[i].id == A_LOCK) hits[i].id = A_PILOCK;
   }
 }
@@ -1087,8 +1088,8 @@ static void v1Screen(const View& v, const Snap& s) {
   const int HX = 194, HY = 30, HW = 44, HH = 44;                           // touch area around the menu button in the icon column
   if (!alert && gPv.on) {                                                  // a Pi box alert: MUTE / NOT POLICE (for the Pi, not the detector)
     v1Panel(v, s);
-    char key[48]; snprintf(key, sizeof key, "v1pi|%u|%d", (unsigned)acc, (int)gAlertBtns);
-    if (chg(7, key)) { paintButtons(true, "MUTE", "NOT POLICE", acc, false, acc); piHitsRemap(); hitAdd(HX, HY, HW, HH, A_MENU); }
+    char key[48]; snprintf(key, sizeof key, "v1pi|%u|%d|%s", (unsigned)acc, (int)gAlertBtns, piPoliceLabel());
+    if (chg(7, key)) { paintButtons(true, piPoliceLabel(), "NOT POLICE", acc, false, acc); piHitsRemap(); hitAdd(HX, HY, HW, HH, A_MENU); }
     return;
   }
   if (!alert) {
