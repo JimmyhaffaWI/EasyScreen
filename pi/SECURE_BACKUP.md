@@ -300,3 +300,15 @@ performed by the Pi update. Test only while parked, with a spare USB and
 reliable power. Do not cut the power during this isolated test. Physical
 partition migration, durable key enrollment and sudden-power-loss recovery
 are still not validated.
+
+
+## Browser backup drive and restore (development branch)
+
+On the secure page, **Mount backup drive** mounts the one unused EXT4 USB and
+**Release backup drive** unmounts it. Under **Prepare encrypted storage**,
+choose a saved backup to restore it onto a new drive. The whole backup is
+authenticated before anything is erased, and it is only read. Restore accepts
+backups made on the USB backups page and stored on the backup drive; it does
+not upload from a computer. An unencrypted backup drive still needs swap off.
+If a setup is interrupted, cancel it, reformat the half-prepared drive on a
+computer and start again.
