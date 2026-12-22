@@ -863,6 +863,26 @@ class HealthAndAccuracy(unittest.TestCase):
         self.assertEqual(log.learn_table()["suggest_police"][0]["pos"], 2)
         self.assertEqual(log.share_patterns()[0]["pos"], 2)
 
+    def test_share_counts_encounters(self):
+        from easyscreen_pi import control, eventlog
+        d = tempfile.mkdtemp()
+        log = eventlog.EventLog(os.path.join(d, "d.db"), clock=lambda: 5000.0)
+        for at, name in ((1000, "Learned: a"), (1010, "Learned: b"), (2000, "Body cam")):
+            log.add("hit", "P", label=name, score=90, info={"v": "0.3.37"}, t=at)
+        log.mark(True, t=1015, info={"basis": "seen"})
+        log.mark(True, t=2005, info={"basis": "believed"})
+        app = control.App.__new__(control.App)
+        state = {}
+        app.cfg = types.SimpleNamespace(area_state="WI", share_email="", load_state=lambda: state, save_state=state.update)
+        app.hub = types.SimpleNamespace(sp={})
+        app._events = lambda: log
+        data = app.share()["data"]
+        rows = {r["name"]: r for r in data["encounter_accuracy"]["rules"]}
+        self.assertEqual((rows["Learned gear (your own)"]["encounters"], rows["Learned gear (your own)"]["right"]), (1, 1))
+        self.assertEqual((rows["Body cam"]["unknown"], rows["Body cam"]["guess_right"]), (1, 1))
+        old = {r["name"]: r for r in data["accuracy"]["rules"]}
+        self.assertEqual((old["Body cam"]["police"], old["Body cam"]["unmarked"]), (0, 1))
+
     def test_private_looking_rows_are_left_out(self):
         from easyscreen_pi.privacy import safe_rows
         keep = [{"key": "oui:00:30:44"}, {"key": "svc:0000fe6b-0000-1000-8000-00805f9b34fb"}, {"name": "Pi 0.3.35"}]
@@ -945,7 +965,7 @@ class ShareLearned(unittest.TestCase):
         a = app.share(); b = app.share()
         self.assertEqual(a["email"], "jim@example.com")
         self.assertEqual(a["data"]["box"], b["data"]["box"])                     # the same random name every time
-        self.assertEqual(set(a["data"]), {"kind", "format", "box", "month", "pi", "spotter", "state", "patterns", "accuracy", "consent"})
+        self.assertEqual(set(a["data"]), {"kind", "format", "box", "month", "pi", "spotter", "state", "patterns", "accuracy", "encounter_accuracy", "consent"})
         self.assertRegex(a["data"]["month"], r"^\d{4}-\d{2}$")
 
     def test_merge_needs_several_boxes(self):
