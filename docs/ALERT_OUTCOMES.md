@@ -22,9 +22,9 @@ Unknown is never counted as wrong or right. Always show how many encounters are 
 |---|---|
 | Seen | The driver saw the police vehicle, or saw what set it off and it was not police |
 | Believed | Tapped without seeing the source |
-| Lock out | LOCK OUT on the display: "hide this device", not a judgment about the whole encounter |
+| Device only | NOT POLICE on a Pi alert: a judgment about that device, not the whole encounter |
 
-Baselines use Seen. Believed is shown separately. Lock out teaches the device list but does not label an encounter.
+Baselines use Seen. Believed is shown separately. Device-only marks teach the device list but does not label an encounter.
 The owner should only tap "Police here" or "Not police" after seeing, until the Pi can record the basis.
 
 ## Measures
@@ -42,7 +42,8 @@ Keep results from different Pi versions and different rules separate.
 1. It counts every hit, so one police car with many hits counts many times.
 2. It includes hints in "right".
 3. It shows a percentage from any sample size.
-4. LOCK OUT is stored as an ordinary "Not police" mark, so it can mark nearby hits wrong.
+4. NOT POLICE on a Pi alert is stored as an ordinary "Not police" mark, so it can mark nearby hits wrong.
+   (LOCK OUT on a radar alert goes to the detector and saves no Pi mark.)
 5. Marks do not record Seen or Believed.
 
 Changing these is a later batch. Item 4 should go first, because it affects marks being collected now.
