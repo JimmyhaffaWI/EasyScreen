@@ -322,3 +322,6 @@ System Health now shows BLE connection attempts, successful links, unexpected
 disconnects, current/previous link duration and the last observed error. These
 counters reset when the Pi service restarts; a disconnect callback does not
 necessarily provide the underlying Bluetooth reason.
+
+## Encrypted storage from the browser
+Installer → USB backups → **Prepare encrypted storage**. Use the secure page (`https://<pi>:8443`); the Pi makes its own certificate, so the browser warns once. A new drive is erased and starts empty. To move existing data use **Move to an encrypted USB using your computer**. The SSH/offline commands still work for recovery.
