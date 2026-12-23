@@ -1,14 +1,14 @@
 {
- "build_real": "Dec 22 2026 15:17:52",
+ "build_real": "Dec 23 2026 15:30:19",
  "board_real": "crowpanel_classic",
  "file_real": "crowpanel_classic-update.bin",
- "size_real": 2065584,
- "md5_real": "ec02b02f30134fd704e4ddd9abb42ee6",
- "sha256_real": "a84704804529da5fb622537c7bb6358fbe3f8cb02e70258a32e654b69a29187d",
- "build_demo": "Dec 22 2026 15:16:04",
+ "size_real": 2066288,
+ "md5_real": "12de1ac35ba9affc8be9b26ff37496fc",
+ "sha256_real": "9db3f24a94c78f63af858bf2bd7ec26ff9f5b0f502d35d2adfea26d46bddd54d",
+ "build_demo": "Dec 23 2026 15:29:59",
  "board_demo": "crowpanel_classic",
  "file_demo": "crowpanel_classic_demo-update.bin",
- "size_demo": 1770912,
- "md5_demo": "128faee4a643f3b41061b219098aa5ba",
- "sha256_demo": "c87645035774d140a355d2b18551c8d90b4ee06ed04594fb945be6f10352a4a5"
+ "size_demo": 1771760,
+ "md5_demo": "32e355bd404e7e3ad4ca6174c0a92584",
+ "sha256_demo": "423185e5d1e44307408db254fc30ad3243b477459af325d1f8dc6a5290e7007d"
 }
