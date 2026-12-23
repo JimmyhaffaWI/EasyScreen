@@ -153,9 +153,11 @@ class EnrollmentStore:
                     os.close(fd)
 
     def load(self):
-        """Missing directory means never enrolled; invalid/incomplete means blocked."""
+        """Missing directory means never enrolled; invalid/incomplete means blocked.
+
+        Waits for a save to the protected SD card: while that is writable, its state cannot be trusted."""
         try:
-            with self._directory() as directory:
+            with _LOCK, self._directory() as directory:
                 if directory is None:
                     return None
                 fd = os.open(RECORD, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,

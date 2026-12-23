@@ -90,7 +90,7 @@ Per-board constants and capabilities, read by the core. The board folder is on t
 | `BOARD_BRIGHT_SLIDER` | 1 = percent slider (`bpct`), 0 = the six `BR_PCT` steps |
 | `BOARD_TOUCH_CAL` | 1 if the UI has a touch calibration (`!calib`) |
 | `BOARD_WEB_UPDATE` | 1 = the Wi-Fi log page also serves `/update` (upload an `-update.bin`) |
-| `BOARD_WIFI_AP_SSID`, `BOARD_WIFI_AP_PASS` | Access point of the Wi-Fi log page |
+| `BOARD_WIFI_AP_SSID` | Access point of the Wi-Fi log page |
 
 ## How to add a board
 

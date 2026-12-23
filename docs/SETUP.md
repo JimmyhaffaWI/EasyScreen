@@ -94,7 +94,7 @@ You can upload the update file from a phone or computer:
 1. In the web installer, choose the CYD and your look, and click **Download update file**. Do this while you still have
    internet.
 2. On the display, open **Menu > Diagnostics** and tap **Wi-Fi log**.
-3. Join the Wi-Fi network `R8CYD-LOG` (password `update123`). It has no internet.
+3. Join the Wi-Fi network `R8CYD-LOG` (the password is on that screen; before 1.5.17 it was `update123`). It has no internet.
 4. Open `http://192.168.4.1/update`, choose the file, and press **Upload and update**.
 
 If the page says "not an app update file", you chose the full `-full-0x0.bin` image. Use the file from the download

@@ -39,6 +39,7 @@ class DisplayLink:
         self.on_notify = on_notify or (lambda text: None)   # the display's "V|<speed>|<heading>" lines
         self.q = asyncio.Queue(maxsize=300)
         self.up = False
+        self.filling = False                      # sending the first picture: later lines wait their turn in the queue
         self.attempts = self.connections = self.disconnects = 0
         self.connected_at = None
         self.last_duration = None
@@ -51,8 +52,8 @@ class DisplayLink:
 
     def send(self, line):
         """Queue a line for the display (from the event loop). Dropped while not connected: a display that connects
-        gets the current picture from snapshot() instead."""
-        if not self.up:
+        gets the current picture from snapshot() instead, and then whatever changed while that was being sent."""
+        if not (self.up or self.filling):
             return
         if self.q.full():
             try:
@@ -106,7 +107,7 @@ class DisplayLink:
             self.attempts += 1
 
             def disconnected(_client):
-                self.up = False
+                self.up = self.filling = False
                 gone.set()
 
             try:
@@ -117,6 +118,9 @@ class DisplayLink:
                         raise RuntimeError(reason)
                     # The first write makes BlueZ encrypt with the saved bond (the characteristic needs it). Retry once:
                     # the display may still be finishing its side of the encryption.
+                    while not self.q.empty():
+                        self.q.get_nowait()
+                    self.filling = True
                     try:
                         await write_lines(c, self.snapshot())
                     except Exception:
@@ -124,8 +128,6 @@ class DisplayLink:
                             raise
                         await asyncio.sleep(1.5)
                         await write_lines(c, self.snapshot())
-                    while not self.q.empty():
-                        self.q.get_nowait()
                     try:                                  # the detector's speed, once a second (display 1.3.x+)
                         await asyncio.wait_for(c.start_notify(protocol.CHAR_UUID,
                             lambda _ch, data: self.on_notify(bytes(data).decode(errors="replace"))), 10)
@@ -159,7 +161,7 @@ class DisplayLink:
                 if reason.endswith("missing Spotter characteristic"):
                     retry_delay = 60
             finally:
-                self.up = False
+                self.up = self.filling = False
                 self.connected_at = None
                 if connected_at is not None:
                     self.disconnects += 1

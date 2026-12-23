@@ -1338,7 +1338,8 @@ static void updateDiag(const View& v) {
            (unsigned)(mm.free_size / 1024), (unsigned)(mm.free_biggest_size / 1024));
   packItem(b, sizeof b, ls, it, w);
   if (dg::wifiOn) {
-    packItem(b, sizeof b, ls, "Wi-Fi: join R8CYD-LOG (pw r8cyd-diag)", w);
+    snprintf(it, sizeof it, "Wi-Fi: join " BOARD_WIFI_AP_SSID " (pw %s)", dg::apPass);
+    packItem(b, sizeof b, ls, it, w);
     snprintf(it, sizeof it, "open 192.168.4.1 %s", dg::staIp);
     packItem(b, sizeof b, ls, it, w);
   }

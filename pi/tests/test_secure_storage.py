@@ -82,6 +82,31 @@ class UnlockTests(unittest.TestCase):
             c.refresh_enrollment()
         self.assertTrue(c.mode)
 
+    def test_failed_check_does_not_block_a_pi_that_never_enrolled(self):
+        c = self.controller(None)
+        c.store.seen = False
+        c.store.load.side_effect = [None, enroll.SecureStorageError("SD card being saved to"), None]
+        self.assertIsNone(c.refresh_enrollment())
+        with self.assertRaises(enroll.SecureStorageError):
+            c.refresh_enrollment()
+        self.assertIsNone(c.refresh_enrollment())
+        self.assertFalse(c.mode)
+        self.assertEqual(c.status, "not_enrolled")
+
+    def test_check_waits_for_an_sd_save(self):
+        import threading
+        from easyscreen_pi import persist
+        store, done = enroll.EnrollmentStore(Mock()), threading.Event()
+        with patch.object(store, "_durable_root", side_effect=RuntimeError):
+            def check():
+                with self.assertRaises(enroll.SecureStorageError):
+                    store.load()
+                done.set()
+            with persist._LOCK:
+                threading.Thread(target=check, daemon=True).start()
+                self.assertFalse(done.wait(0.1))
+            self.assertTrue(done.wait(5))
+
     def test_command_key_only_delivered_in_stdin(self):
         c = self.controller()
         c.run.return_value = SimpleNamespace(returncode=0)
