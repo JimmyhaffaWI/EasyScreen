@@ -3,8 +3,8 @@
 // road cameras, fleet routers and security cameras, and reports matches to the EasyScreen display. docs/SPOTTER.md.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Hardware: any ESP32 dev board (the first one is an ESP32-WROOM-32U with an external 2.4 GHz antenna); an ESP32-C5 adds
-// 5 GHz later. Power from the car's USB. No screen, no buttons needed.
+// Hardware: any ESP32 dev board (the first one is an ESP32-WROOM-32U with an external 2.4 GHz antenna). An ESP32-C5 can
+// be a second Spotter for 5 GHz Wi-Fi only (env spotter_esp32c5: no Bluetooth). Power from the car's USB. No screen.
 //
 // It's one half of a kit: the Spotter is plugged into the Pi box (pi/) by USB, and the Pi relays to the display together
 // with its own SDR listening and the decisions (rides along, combinations, lockouts). The Spotter itself has no Bluetooth
@@ -20,7 +20,14 @@
 // "hub" (the Pi box's heartbeat from Spotter 0.1.2) is accepted and ignored.
 #include <Arduino.h>
 #include <Preferences.h>
+#include "soc/soc_caps.h"
+#include "sdkconfig.h"
+#if CONFIG_IDF_TARGET_ESP32C5
+#define SPOTTER_5G 1          // the 5 GHz Spotter: all its radio time goes to 5 GHz Wi-Fi
+#else
+#define SPOTTER_5G 0
 #include <NimBLEDevice.h>
+#endif
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <esp_system.h>
@@ -48,6 +55,7 @@ static bool gWifiReady = false;
 static uint8_t gHopFailures = 0;
 static constexpr uint32_t RADIO_CHECK_MS = 5000;
 
+#if !SPOTTER_5G
 class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
   void onResult(NimBLEAdvertisedDevice* d) override {
     gBleN++;
@@ -74,6 +82,10 @@ static bool scanStart() {
   sc->setMaxResults(0);                                  // don't keep results in memory
   return sc->start(0, nullptr, false);
 }
+static bool scanRunning() { return NimBLEDevice::getScan()->isScanning(); }
+#else
+static bool scanRunning() { return false; }
+#endif
 
 // ------------------------------------------------------------------ Wi-Fi beacons
 static void wifiRx(void* buf, wifi_promiscuous_pkt_type_t type) {
@@ -100,15 +112,28 @@ static void wifiRx(void* buf, wifi_promiscuous_pkt_type_t type) {
   }
   if (xQueueSend(gQ, &s, 0) != pdTRUE) gDropN++;             // runs in the Wi-Fi task, not an interrupt
 }
+#if SPOTTER_5G
+// US 5 GHz channels, receive only. 36-48 and 149-165 (where most routers sit) come round twice as often as the rest.
+static const uint8_t HOP[] = {36, 40, 44, 48, 149, 153, 157, 161, 165, 52, 56, 60, 64,
+                              36, 40, 44, 48, 149, 153, 157, 161, 165, 100, 104, 108, 112, 116,
+                              36, 40, 44, 48, 149, 153, 157, 161, 165, 120, 124, 128, 132, 136, 140, 144};
+static const uint32_t HOP_MS = 120;              // a little over one beacon interval (102 ms)
+#else
+static const uint32_t HOP_MS = 150;
 static const uint8_t HOP[] = {1, 6, 11, 2, 1, 6, 11, 3, 1, 6, 11, 4, 1, 6, 11, 5, 1, 6, 11, 7, 1, 6, 11, 8, 1, 6, 11, 9, 1, 6, 11, 10, 1, 6, 11, 12, 1, 6, 11, 13};
+#endif
 static bool wifiStart() {
   if (!WiFi.mode(WIFI_STA)) return false;
   WiFi.disconnect();
+#if SPOTTER_5G
+  if (esp_wifi_set_country_code("US", true) != ESP_OK) return false;
+  if (esp_wifi_set_band_mode(WIFI_BAND_MODE_5G_ONLY) != ESP_OK) return false;
+#endif
   if (esp_wifi_set_promiscuous(false) != ESP_OK) return false;
   wifi_promiscuous_filter_t flt = {.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT};
   return esp_wifi_set_promiscuous_filter(&flt) == ESP_OK &&
          esp_wifi_set_promiscuous_rx_cb(&wifiRx) == ESP_OK &&
-         esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE) == ESP_OK &&
+         esp_wifi_set_channel(HOP[0], WIFI_SECOND_CHAN_NONE) == ESP_OK &&
          esp_wifi_set_promiscuous(true) == ESP_OK;
 }
 
@@ -206,7 +231,8 @@ static void expire() {
 }
 static int tracked() { int n = 0; for (auto& t : gT) n += t.used; return n; }
 static void hello() {
-  char line[80]; snprintf(line, sizeof line, "I|%s|%s|%s|%d", SPOTTER_FW, gLabel, gPos, SPOTTER_SIG_SCHEMA);
+  // The 5 GHz board adds a sixth field, so the Pi can tell the two apart whatever port each is on.
+  char line[80]; snprintf(line, sizeof line, "I|%s|%s|%s|%d%s", SPOTTER_FW, gLabel, gPos, SPOTTER_SIG_SCHEMA, SPOTTER_5G ? "|5" : "");
   send(line);
 }
 
@@ -216,7 +242,7 @@ static void diagnostics() {
   snprintf(line, sizeof line, "D|%u|%u|%lu|%lu|%lu|%u|%u",
            (unsigned)esp_reset_reason(), (unsigned)ESP.getFreeHeap(),
            (unsigned long)gDropN.load(), (unsigned long)gBleRecoveries,
-           (unsigned long)gWifiRecoveries, (unsigned)NimBLEDevice::getScan()->isScanning(),
+           (unsigned long)gWifiRecoveries, (unsigned)scanRunning(),
            (unsigned)gWifiReady);
   send(line);
 }
@@ -241,7 +267,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   prefs.begin("spotter", false);
-  strlcpy(gLabel, prefs.getString("label", "Spotter").c_str(), sizeof gLabel);
+  strlcpy(gLabel, prefs.getString("label", SPOTTER_5G ? "Spotter 5G" : "Spotter").c_str(), sizeof gLabel);
   strlcpy(gPos, prefs.getString("pos", "roof").c_str(), sizeof gPos);
   prefs.remove("disp"); prefs.remove("dtype");          // left by 0.1.x, which linked to the display itself
   Serial.printf("# EasyScreen Spotter %s, %d signatures (SignalSweep schema %d), USB only (Pi box)\n", SPOTTER_FW, SPOT_SIG_N,
@@ -253,9 +279,13 @@ void setup() {
     ESP.restart();
     return;
   }
+#if !SPOTTER_5G
   NimBLEDevice::init("EasyScreen-Spotter");
+#endif
   gWifiReady = wifiStart();
+#if !SPOTTER_5G
   scanStart();
+#endif
   hello();
   diagnostics();
 }
@@ -268,7 +298,7 @@ void loop() {
   const uint32_t started = millis();
   while (millis() - started < 20 && xQueueReceive(gQ, &s, pdMS_TO_TICKS(5)) == pdTRUE) handle(s);
   const uint32_t now = millis();
-  if (gWifiReady && now - hopMs >= 150) {
+  if (gWifiReady && now - hopMs >= HOP_MS) {
     hopMs = now; hop = (hop + 1) % sizeof HOP;
     if (esp_wifi_set_channel(HOP[hop], WIFI_SECOND_CHAN_NONE) == ESP_OK) gHopFailures = 0;
     else if (++gHopFailures >= 3) gWifiReady = false;
@@ -277,10 +307,12 @@ void loop() {
   // scan or repeated channel failures; bound attempts to once per five seconds.
   if (now - checkMs >= RADIO_CHECK_MS) {
     checkMs = now;
-    if (!NimBLEDevice::getScan()->isScanning()) {
+#if !SPOTTER_5G
+    if (!scanRunning()) {
       ++gBleRecoveries;
       scanStart();
     }
+#endif
     bool promiscuous = false;
     if (!gWifiReady || esp_wifi_get_promiscuous(&promiscuous) != ESP_OK || !promiscuous) {
       ++gWifiRecoveries;

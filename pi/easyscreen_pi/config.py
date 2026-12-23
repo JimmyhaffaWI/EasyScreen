@@ -28,6 +28,7 @@ DEFAULTS = {
     },
     "spotter": {
         "port": "auto",              # auto: the first CP210x / CH340 USB serial port; or e.g. /dev/ttyUSB0; "off": no Spotter
+        "port2": "auto",             # a second Spotter for 5 GHz (ESP32-C5), if one is plugged in; "off": never
         "heartbeat_s": "0",          # 0: none (Spotter 0.2.0+ talks only to the Pi anyway)
     },
     "sdr": {
@@ -111,6 +112,7 @@ class Config:
         self.label = g("box", "label")
         self.state_path = g("box", "state")
         self.spotter_port = g("spotter", "port")
+        self.spotter_port2 = g("spotter", "port2")
         self.heartbeat_s = float(g("spotter", "heartbeat_s"))
         self.sdr_enabled = g("sdr", "enabled").lower()
         self.gain = g("sdr", "gain")
