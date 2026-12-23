@@ -13,4 +13,3 @@
 #define BOARD_TOUCH_CAL 0                       // factory-calibrated capacitive touch
 #define BOARD_WEB_UPDATE 0                      // the Wi-Fi log page has no /update yet (flip to 1 to enable it; untested here)
 #define BOARD_WIFI_AP_SSID "R8CYD-LOG"          // access point of the Wi-Fi log page
-#define BOARD_WIFI_AP_PASS "r8cyd-diag"

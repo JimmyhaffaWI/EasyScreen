@@ -123,6 +123,7 @@ def validate(form):
 # ---------------------------------------------------------------- the server
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "EasyScreen-Pi"
+    timeout = 60                                   # a silent connection is let go
     app = None                                     # set by serve()
 
     def log_message(self, fmt, *a):
@@ -154,7 +155,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _body(self):
-        n = min(int(self.headers.get("Content-Length") or 0), 65536)
+        try:
+            n = max(0, min(int(self.headers.get("Content-Length") or 0), 65536))
+        except ValueError:
+            n = 0
         raw = self.rfile.read(n) if n else b""
         if "json" in (self.headers.get("Content-Type") or ""):
             try:
@@ -1074,6 +1078,7 @@ async function loadSt(){try{const s=await api("/api/status");
  $("hl").innerHTML=(s.health||[]).map(h=>row(h.name,HL[h.state][0]+(h.why?": "+h.why:""),HL[h.state][1])).join("");
  $("st").innerHTML=row("Version",s.version)+row("Display",s.display.up?"linked "+s.display.address:"not linked"+(s.display.address?" ("+s.display.address+")":" (not paired yet)"),s.display.up?"ok":"bad")
  +row("Spotter",s.spotter.up?(s.spotter.fw+" on "+s.spotter.port+", BT "+s.spotter.ble+"/s, Wi-Fi "+s.spotter.wifi+"/s"):(s.spotter.state||"not found"),s.spotter.up?"ok":"bad")
+ +(s.spotter5?row("5 GHz Spotter",s.spotter5.up?s.spotter5.fw+" on "+s.spotter5.port:s.spotter5.state,s.spotter5.up?"ok":"bad"):"")
  +s.sdr.map(d=>row(d.name,d.bands.join(", "))).join("")+row("Area",s.area||"(none set)")+row("GPS",s.gps)+row("Speed source",s.speed)
  +row("Network",s.net.ssid?s.net.ssid+" ("+s.net.ip+")":s.net.ip||"?")+row("SD card",s.protected?"protected (read-only)":"writable",s.protected?"ok":"")
  +row("USB drive",s.storage.usb?s.storage.free_mb+" MB free":"none: nothing is logged",s.storage.usb?"ok":"bad")+(s.detector.length?row("Detector",s.detector.join(", ")):"");

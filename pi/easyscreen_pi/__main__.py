@@ -18,12 +18,26 @@ from .persist import Persist
 from .config import Config
 from .hub import Hub
 from .radio import Area, SdrManager, plan
-from .spotter import SpotterReader, find_port
+from .spotter import SpotterPair, find_port
 
 
 def ride_path(cfg):
     d = cfg.data_dir()
     return os.path.join(d, "rides.json") if d else None
+
+
+async def keep_storage(open_storage, busy=lambda: False, ready=None, every=30):
+    """Look after the USB drive: a stick that fails or hangs never stops the live alerts, and is tried again."""
+    loop = asyncio.get_running_loop()
+    while True:
+        if not busy():
+            try:
+                await loop.run_in_executor(None, open_storage)
+            except Exception as e:
+                logging.warning("USB drive check failed: %s", e)
+        if ready is not None:
+            ready.set()
+        await asyncio.sleep(every)
 
 
 async def cmd_run(cfg, conf_path):
@@ -41,9 +55,10 @@ async def cmd_run(cfg, conf_path):
     link = DisplayLink(cfg, hub.snapshot, on_notify=hub.display_notify)
     hub.send = link.send
     # The Spotter is read in its own thread; its lines are handled on this loop, like everything else.
-    reader = SpotterReader(cfg.spotter_port, cfg.heartbeat_s,
-                           on_line=lambda l: loop.call_soon_threadsafe(hub.spotter_line, l),
-                           on_state=lambda up: None if up else loop.call_soon_threadsafe(hub.spotter_gone))
+    reader = SpotterPair(cfg.spotter_port, cfg.heartbeat_s,
+                         on_line=lambda l, five: loop.call_soon_threadsafe(hub.spotter_line, l, five),
+                         on_state=lambda up, five: None if up else loop.call_soon_threadsafe(hub.spotter_gone, five),
+                         second=cfg.spotter_port2, avoid=cfg.gps_port)
     reader.start()
     area, sdrs = Area(cfg), SdrManager(cfg, hub.sdr_event)
     sdrs.apply(area.manual())
@@ -52,7 +67,7 @@ async def cmd_run(cfg, conf_path):
         hub.speed(mps, "gps")
         if area.at(lat, lon):
             sdrs.apply(area.chans)
-    gps = Gps(lambda lat, lon, mps: loop.call_soon_threadsafe(on_fix, lat, lon, mps), cfg.gps_port, lambda: reader.path)
+    gps = Gps(lambda lat, lon, mps: loop.call_soon_threadsafe(on_fix, lat, lon, mps), cfg.gps_port, lambda: reader.paths)
     gps.start()
     hub.position = lambda: (gps.lat, gps.lon) if gps.lat is not None and time.time() - gps.t < 10 else None
 
@@ -63,6 +78,7 @@ async def cmd_run(cfg, conf_path):
     from .replacement import plaintext_storage_allowed
     storage = Storage(secure=EncryptedStorage(persist, plaintext_guard=lambda: plaintext_storage_allowed(persist)))
 
+    app = None
     recovering = False
     stopping = False
     storage_work = threading.Lock()
@@ -115,13 +131,25 @@ async def cmd_run(cfg, conf_path):
             except Exception:
                 pass
             hub.events = None
-    await loop.run_in_executor(None, open_storage)
+
+    # No auto-remount or database reopen while the isolated image test owns this spare. Existing health checks still
+    # report faults.
+    storage_ready = asyncio.Event()
+    storage_task = asyncio.create_task(keep_storage(
+        open_storage, lambda: app is not None and app.hardware_test.running, storage_ready))
+    try:
+        await asyncio.wait_for(storage_ready.wait(), 15)
+    except asyncio.TimeoutError:
+        logging.warning("the USB drive is slow to open; starting without it")
 
     async def ticker():
         n = 0
         while True:
             await asyncio.sleep(5)
-            hub.tick()
+            try:
+                hub.tick()
+            except Exception as e:                 # one bad pass must not stop the box
+                logging.warning("tick: %s", e)
             sdrs.recover()
             n += 1
             if n % 3 == 1:                         # every 15 s: the Pi's network, for the display (its page address)
@@ -134,11 +162,6 @@ async def cmd_run(cfg, conf_path):
                     hub.set_health(health.down(items))
                 except Exception as e:
                     logging.debug("health: %s", e)
-            if n % 6 == 0:                         # every 30 s: a USB drive plugged in or pulled out
-                # No auto-remount or database reopen while the isolated image
-                # test owns this spare. Existing health checks still report faults.
-                if app is None or not app.hardware_test.running:
-                    await loop.run_in_executor(None, open_storage)
             if n == 12:                            # a minute up: this version works (guard.sh stops watching)
                 try:
                     os.remove("/run/easyscreen-pi.starts")
@@ -148,7 +171,6 @@ async def cmd_run(cfg, conf_path):
                     await loop.run_in_executor(None, persist.confirm_update, update_marker, boot_update)
 
     server = None
-    app = None
     if cfg.web_port:
         try:
             app = App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, storage=storage)
@@ -166,7 +188,8 @@ async def cmd_run(cfg, conf_path):
         stopping = True
         work.cancel()
         stop_task.cancel()
-        await asyncio.gather(work, stop_task, return_exceptions=True)
+        storage_task.cancel()
+        await asyncio.gather(work, stop_task, storage_task, return_exceptions=True)
         if server is not None:
             await loop.run_in_executor(None, server.shutdown)
             server.server_close()
@@ -241,8 +264,9 @@ def cmd_freqs(cfg, args):
 
 
 def cmd_spotter(cfg):
-    print("Spotter port:", find_port(cfg.spotter_port) or "none found")
-    SpotterReader(cfg.spotter_port, 0, on_line=lambda l: print(l, flush=True)).start()   # no heartbeat: watch only
+    print("Spotter port:", find_port(cfg.spotter_port, avoid=cfg.gps_port) or "none found")
+    SpotterPair(cfg.spotter_port, 0, second=cfg.spotter_port2, avoid=cfg.gps_port,   # no heartbeat: watch only
+                on_line=lambda l, five: print(("5G " if five else "   ") + l, flush=True)).start()
     try:
         while True:
             time.sleep(1)

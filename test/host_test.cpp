@@ -8,6 +8,7 @@
 #include "ds1_protocol.h"
 #include "mute_hold.h"
 #include "manifest.h"
+#include "image_board.h"
 #include "link_text.h"
 #include "link_policy.h"
 
@@ -725,6 +726,19 @@ int main() {
   CHECK(!strcmp(lk::closeReason("detector silent 15 s", false, nullptr), "detector silent 15 s"));   // set before a break, then closed
   CHECK(!strcmp(lk::closeReason(nullptr, false, nullptr), "session ended"));
   CHECK(!strcmp(lk::closeReason("pairing failed", false, "bond store full"), "bond store full"));   // not sent yet: the newer one
+
+  // the board an update image names, whatever pieces it arrives in
+  {
+    const std::string img = std::string("/x//EasyScreen/ no/EasyScreen/main/crowpanel_uniden/dist/") + '\0' + "/EasyScreen/main/cyd/dist/";
+    for (size_t piece = 1; piece < 60; piece += 7) {
+      ImageBoard b;
+      for (size_t i = 0; i < img.size(); i += piece) b.feed((const uint8_t*)img.data() + i, std::min(piece, img.size() - i));
+      CHECK(!strcmp(b.board, "crowpanel_uniden"));
+      CHECK(b.foreign("t4s3")); CHECK(b.foreign("cyd_scope")); CHECK(b.foreign("crow")); CHECK(!b.foreign("crowpanel"));
+    }
+    ImageBoard none; none.feed((const uint8_t*)"/EasyScreen/releases and more", 29);
+    CHECK(!none.board[0] && !none.foreign("cyd"));
+  }
 
   printf("all %d checks passed\n", checks);
   return 0;

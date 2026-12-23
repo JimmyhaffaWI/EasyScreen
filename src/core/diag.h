@@ -11,6 +11,7 @@
 #include <Preferences.h>
 #include <esp_system.h>
 #include <esp_core_dump.h>
+#include "image_board.h"
 #include "board.h"
 #include "link_policy.h"       // lk::bootReason
 
@@ -222,6 +223,7 @@ static void dump(Print& p, bool full = true) {
 // ---- Wi-Fi log page (only while switched on in the menu)
 static WebServer web(80);
 static bool wifiOn = false;
+static char apPass[9] = "";                    // the log page's Wi-Fi password: this display's own, made once (Preferences "appw")
 static Preferences* wp = nullptr;
 static char staIp[20] = "";
 
@@ -252,7 +254,7 @@ static void pageRoot() {
 // ---- Wi-Fi firmware update: upload the <board>-update .bin (the app image, NOT the full 0x0 image) at /update
 #if BOARD_WEB_UPDATE
 static void (*updDraw)(int pct) = nullptr;     // set by the screen code: -1 = failed (repaint), 0..100 = progress, 101 = done
-static String updErr; static bool updOk = false, updFirst = true; static size_t updGot = 0, updTotal = 0; static int updLast = -1;
+static String updErr; static bool updOk = false, updFirst = true; static ImageBoard updBoard; static size_t updGot = 0, updTotal = 0; static int updLast = -1;
 static void pageUpdate() {
   String h = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>R8 CYD update</title>"
              "<style>body{font:15px sans-serif;margin:14px;max-width:560px}input,button{font-size:16px;margin:6px 0;padding:8px}"
@@ -278,7 +280,7 @@ static void updDone() {
 static void updUpload() {
   HTTPUpload& u = web.upload();
   if (u.status == UPLOAD_FILE_START) {
-    updErr = ""; updOk = false; updFirst = true; updGot = 0; updLast = -1; wifiMs = millis();
+    updErr = ""; updOk = false; updFirst = true; updBoard = ImageBoard(); updGot = 0; updLast = -1; wifiMs = millis();
     updTotal = (size_t)web.clientContentLength();
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) updErr = String("this display's flash layout has no update slot: flash the new full image with the PC tool once (") + Update.errorString() + ")";
     log("[upd] start %s (%u bytes)", u.filename.c_str(), (unsigned)updTotal);
@@ -293,6 +295,8 @@ static void updUpload() {
       }
     }
     if (Update.write(u.buf, u.currentSize) != u.currentSize) { updErr = Update.errorString(); Update.abort(); return; }
+    updBoard.feed(u.buf, u.currentSize);
+    if (updBoard.foreign(BOARD_NAME)) { updErr = String("this file is for another board (") + updBoard.board + "): use " BOARD_NAME "-update.bin"; Update.abort(); return; }
     updGot += u.currentSize; wifiMs = millis();
     int pct = updTotal ? (int)(updGot * 100 / updTotal) : 0; if (pct > 99) pct = 99;
     if (pct != updLast && updDraw) { updLast = pct; updDraw(pct); }
@@ -313,7 +317,9 @@ static void wifiStart(Preferences& prefs) {
   if (wifiOn) return;
   wp = &prefs;
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(BOARD_WIFI_AP_SSID, BOARD_WIFI_AP_PASS);
+  strlcpy(apPass, prefs.getString("appw", "").c_str(), sizeof apPass);
+  if (strlen(apPass) != 8) { snprintf(apPass, sizeof apPass, "%08u", (unsigned)(esp_random() % 100000000u)); prefs.putString("appw", apPass); }
+  WiFi.softAP(BOARD_WIFI_AP_SSID, apPass);
   String ss = prefs.getString("ssid", ""), pw = prefs.getString("pass", "");
   if (ss.length()) WiFi.begin(ss.c_str(), pw.c_str());
   web.on("/", pageRoot); web.on("/log.txt", pageText); web.on("/wifi", HTTP_POST, pageWifi);
@@ -323,7 +329,7 @@ static void wifiStart(Preferences& prefs) {
   web.begin();
   MDNS.begin("r8cyd");
   wifiOn = true; staIp[0] = 0; wifiMs = millis();
-  log("[wifi] page ON: join " BOARD_WIFI_AP_SSID " (pw " BOARD_WIFI_AP_PASS "), open 192.168.4.1");
+  log("[wifi] page ON: join " BOARD_WIFI_AP_SSID ", open 192.168.4.1");
 }
 static void wifiStop() {
   if (!wifiOn) return;
