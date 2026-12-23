@@ -234,4 +234,4 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Display: lines to the Pi no longer share a buffer with the Pi's writes; `/update` refuses another board's image; each
   display makes its own log page password and shows it; the Wi-Fi update waits for the whole app header.
 - Tested: host and Pi suites, the service started and stopped locally, firmware built for cyd, cyd_vortex, crowpanel_uniden
-  and t4s3. Not tested on hardware. FW_VERSION not raised: the docs name 1.5.17 as the first release with the new password.
+  and t4s3. Not tested on hardware. Display 1.5.17 is the first release with the new log page password.
