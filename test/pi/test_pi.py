@@ -1136,6 +1136,25 @@ class Freqs(unittest.TestCase):
         self.assertEqual(set(a.chans), {802.25, 453.1})
         self.assertFalse(a.at(42.72, -89.01))                                # moved 2 km: keep
 
+    def test_region_follows_gps(self):
+        from easyscreen_pi import radio
+        cfg = Config(CONF); cfg.freqs_dir = self.out; cfg.dongles = 2
+        a = radio.Area(cfg)
+        self.assertTrue(a.at(43.0731, -89.4012))                             # Madison
+        p = radio.plan(cfg, a.chans)
+        self.assertLess(p[0][3], 820e6)                                      # 700/800 sweep stops above 815
+        self.assertTrue(157.2e6 < p[1][2] and p[1][3] < 160e6)               # VHF: just the hand-picked window
+        self.assertTrue(a.at(42.7, -89.0))                                   # Rock County: back to the files
+        self.assertEqual(set(a.chans), {802.25, 453.1})
+        self.assertEqual(radio.plan(cfg, a.chans)[1][0], "SDR 2 (UHF)")
+        self.assertTrue(a.at(43.0731, -89.4012))
+        self.assertTrue(a.at(20.0, -100.0))                                  # no channel file there: region dropped
+        self.assertNotIn(159.21, a.chans)
+        cfg.freqs_dir = os.path.join(self.tmp, "none")                       # no files at all: region still works
+        b = radio.Area(cfg)
+        self.assertTrue(b.at(43.0731, -89.4012))
+        self.assertIn(159.21, b.chans)
+
     def test_manager_restarts_only_on_range_change(self):
         from easyscreen_pi import radio
         started = []
@@ -1153,7 +1172,7 @@ class Freqs(unittest.TestCase):
                 m.apply(self.fq.select(d, ["Dane"])); await asyncio.sleep(0)      # same: nothing restarts
                 self.assertEqual(len(started), 2)
                 m.apply(self.fq.select(d, ["Rock"])); await asyncio.sleep(0)      # UHF now on SDR 2, 802 on SDR 1
-                self.assertEqual(len(started), 3)
+                self.assertEqual(len(started), 4)                     # both ranges moved
                 self.assertTrue(any(n == "SDR 2 (UHF)" for n, _, _ in started))
                 for t, _, _ in list(m.tasks.values()):
                     t.cancel()

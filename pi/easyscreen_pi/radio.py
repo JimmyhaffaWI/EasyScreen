@@ -5,7 +5,7 @@ Bands: the fixed [sdr] bands (Band 14, the 700 / 800 MHz public-safety bands) pl
 (redone after every 10 km). Dongle 0 watches everything at 700/800 MHz. A second dongle (dongles = 2) watches the local
 VHF or UHF channels. With one dongle those are left out (logged once).
 """
-import asyncio, logging, time
+import asyncio, logging, math, time
 
 from . import freqs as fq, sdr as sdrmod
 from .config import Band
@@ -13,6 +13,25 @@ from .config import Band
 log = logging.getLogger("radio")
 MOVE_KM = 10.0
 GENERIC_RADIO = ("ps700", "ps800", "dane800")
+
+# Areas where we've picked the police radio channels by hand from FCC licenses (radios' transmit side). Inside one, the
+# second dongle watches just these VHF channels instead of every local VHF channel, which keeps its sweep short, and
+# they're watched even without a channel file. Pairing to a tower is inferred from the license's station classes.
+REGIONS = (
+    {"name": "Dane County", "state": "WI", "county": "dane", "center": (43.0731, -89.4012), "km": 35.0,
+     "vhf": (158.745, 158.775, 158.82, 159.045, 159.06, 159.1125, 159.195, 159.21, 159.2775, 159.3075,  # DaneCom
+             157.5, 158.28, 159.5625, 159.675,           # State Patrol (WISCOM), Madison tower
+             159.4425),                                  # State Patrol, Deerfield tower (its 156.12 is left out)
+     "high": (809.2125, 809.2875, 809.3875, 809.5125, 809.6125, 809.6875, 811.0625, 811.1375, 811.2125, 811.4625,
+              811.6875, 811.7375, 811.9375, 811.9625, 812.2125, 812.4625, 812.6875, 812.7375, 812.9625, 813.2125,
+              813.4625, 813.6875, 813.9375, 814.2125, 814.4625, 814.7375, 814.9375, 814.9625,  # Madison 800
+              807.1875, 807.575, 807.9125, 813.4375)},           # WISCOM 800, Deerfield
+)
+
+
+class Picked(dict):
+    """{mhz: police} for an area; vhf: the hand-picked VHF channels when we're in one of the REGIONS."""
+    vhf = ()
 
 
 class Area:
@@ -22,19 +41,33 @@ class Area:
         self.cfg = cfg
         self.center = None                   # the GPS position the channels were picked for
         self.chans = {}
+        self.base = {}                       # the same, from the channel files only
+        self.region = None
         self.where = ""
+
+    def _with_region(self, base, region):
+        self.base, self.region = base, region
+        chans = Picked(base)
+        if region:
+            chans.vhf = region["vhf"]
+            for f in region["vhf"] + region["high"]:
+                chans.setdefault(f, 0)       # shared systems: public safety, as the channel files mark them
+        return chans
 
     def manual(self):
         c = self.cfg
         if not c.area_state:
             self.chans, self.where = {}, ""
             return self.chans
+        counties = [x.lower().replace(" county", "").strip() for x in c.area_counties]
+        region = next((r for r in REGIONS if not c.police_only and r["state"] == c.area_state
+                       and r["county"] in counties), None)
         data = fq.load(c.freqs_dir, c.area_state)
         if not data:
             log.warning("no channel file for %s in %s (pi/freqs: built monthly from the FCC's license database)", c.area_state, c.freqs_dir)
-            self.chans, self.where = {}, ""
+            self.chans, self.where = self._with_region({}, region), region["name"] if region else ""
             return self.chans
-        self.chans = fq.select(data, c.area_counties, police_only=c.police_only)
+        self.chans = self._with_region(fq.select(data, c.area_counties, police_only=c.police_only), region)
         self.where = "%s%s" % (", ".join(c.area_counties) + " " if c.area_counties else "all of ", c.area_state)
         log.info("local channels for %s: %s (FCC data of %s)", self.where, fq.summary(self.chans), data.get("built", "?"))
         return self.chans
@@ -45,6 +78,8 @@ class Area:
             return False
         if self.center and fq.km(self.center[0], self.center[1], lat, lon) < MOVE_KM:
             return False
+        region = next((r for r in REGIONS if not self.cfg.police_only
+                       and fq.km(r["center"][0], r["center"][1], lat, lon) <= r["km"]), None)
         sts = fq.states_near(self.cfg.freqs_dir, lat, lon, self.cfg.radius_km)
         chans = {}
         for st in sts:
@@ -53,9 +88,15 @@ class Area:
                 chans[f] = max(chans.get(f, 0), p)
         self.center = (lat, lon)
         if not sts:
-            return False                     # no data for here: keep what we have
-        changed = chans != self.chans
-        self.chans, self.where = chans, "%.0f km around %.3f, %.3f (%s)" % (self.cfg.radius_km, lat, lon, "+".join(sts))
+            if region is self.region:
+                return False                 # no data for here: keep what we have
+            chans = self.base                # entered or left a region all the same
+        old, old_vhf = self.chans, getattr(self.chans, "vhf", ())
+        chans = self._with_region(chans, region)
+        changed = chans != old or chans.vhf != old_vhf
+        self.chans = chans
+        self.where = "%.0f km around %.3f, %.3f (%s)" % (self.cfg.radius_km, lat, lon,
+                                                        "+".join(sts) or (region["name"] if region else "no channel file"))
         if changed:
             log.info("local channels for %s: %s", self.where, fq.summary(chans))
         return changed
@@ -70,9 +111,14 @@ def plan(cfg, chans):
     high = generic + local_high
     out = []
     if high:
-        lo, hi = cfg.sweep_range(list(cfg.bands) + local_high)    # the same range wherever we are: no restarts
+        # Only as wide as what's watched here, in whole MHz (the dongle restarts when the range changes).
+        lo, hi = cfg.sweep_range(high)
+        lo, hi = math.floor(lo / 1e6) * 1e6, math.ceil(hi / 1e6) * 1e6
         out.append(("SDR 1 (700/800 MHz)", cfg.devices[0], lo, hi, cfg.bin_hz, high))
     low = [b for b in local if b.lo < 500e6]
+    picked = getattr(chans, "vhf", ())
+    if picked and cfg.second_band != "uhf":
+        low = fq.local_bands({f: chans[f] for f in picked}, Band)
     if low:
         if cfg.dongles < 2:
             log.info("local VHF/UHF channels left out: they need a second RTL-SDR ([sdr] dongles = 2)")
