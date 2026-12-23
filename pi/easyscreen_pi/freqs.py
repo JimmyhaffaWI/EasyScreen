@@ -53,6 +53,25 @@ def mobile_tx(mhz, cls):
     return None
 
 
+NOT_POLICE_RE = re.compile(r"\bFIRE\b|\bEMS\b|AMBULANCE|RESCUE|SKI PATROL|SCHOOL|HOSPITAL", re.I)
+
+
+def car_inputs(vhf):
+    """VHF frequencies that look like the car side of a repeater or trunked system: [(mhz, lat, lon, county, state)].
+
+    VHF has no standard tower-to-car offset, so this goes by what a licensee lists: a frequency it uses for trunked
+    mobiles (MO8) or control stations (FX1) but never for its own towers (FB), plus its other mobile-only frequencies
+    within 100 kHz of one of those. An inference from station classes, not something the license states."""
+    for name, recs in vhf.items():
+        if NOT_POLICE_RE.search(name):
+            continue
+        base = {m for m, c, _ in recs if c.startswith("FB")}
+        keys = {m for m, c, _ in recs if c in ("MO8", "FX1") and m not in base}
+        for mhz, cls, v in recs:
+            if v and cls.startswith(("MO", "FX1")) and mhz not in base and any(abs(mhz - k) <= 0.1 for k in keys):
+                yield mhz, v[0], v[1], v[2], v[3]
+
+
 def _lines(z, name):
     for n in z.namelist():
         if n.upper().endswith(name):
@@ -85,6 +104,7 @@ def build(zip_path, out_dir, states=None, log=print):
             if lat is not None and lon is not None and f[1] not in first:
                 first[f[1]] = v
     out = {}                                        # state -> {(mhz, lat, lon): row}
+    vhf = {}                                        # licensee -> [(mhz, class, location or None)]
     for f in _lines(z, "FR.DAT"):
         if len(f) <= 10 or f[1] not in lic:
             continue
@@ -94,13 +114,15 @@ def build(zip_path, out_dir, states=None, log=print):
             continue
         if not math.isfinite(mhz) or mhz <= 0:
             continue
-        tx = mobile_tx(mhz, f[8])
-        if tx is None:
-            continue
         v = locs.get((f[1], f[6]))
         if not v or v[0] is None or v[1] is None:
             v = first.get(f[1]) or v
-        if not v or v[0] is None or v[1] is None:
+        if v and (v[0] is None or v[1] is None):
+            v = None
+        if 136.0 <= mhz < 174.0:
+            vhf.setdefault(names.get(f[1]) or f[1], []).append((round(mhz, 5), f[8].upper(), v))
+        tx = mobile_tx(mhz, f[8])
+        if tx is None or not v:
             continue
         lat, lon, county, st = v
         if states and st not in states:
@@ -108,13 +130,18 @@ def build(zip_path, out_dir, states=None, log=print):
         name = names.get(f[1], "")
         row = [round(tx, 5), round(lat, 4), round(lon, 4), county, name, lic[f[1]], 1 if POLICE_RE.search(name) else 0]
         out.setdefault(st, {})[(row[0], row[1], row[2])] = row
+    inputs = {}                                     # state -> {(mhz, lat, lon, county)}
+    for mhz, lat, lon, county, st in car_inputs(vhf):
+        if st in out:
+            inputs.setdefault(st, set()).add((mhz, round(lat, 4), round(lon, 4), county))
     os.makedirs(out_dir, exist_ok=True)
     built = time.strftime("%Y-%m-%d")
     for st, rows in sorted(out.items()):
         nm = sorted({r[4] for r in rows.values()})
         idx = {n: i for i, n in enumerate(nm)}
         data = {"built": built, "source": "FCC ULS l_LMpriv (public domain)", "state": st, "names": nm,
-                "rows": sorted([r[0], r[1], r[2], r[3], idx[r[4]], r[5], r[6]] for r in rows.values())}
+                "rows": sorted([r[0], r[1], r[2], r[3], idx[r[4]], r[5], r[6]] for r in rows.values()),
+                "inputs": sorted(list(i) for i in inputs.get(st, ()))}
         raw = json.dumps(data, separators=(",", ":")).encode()
         with open(os.path.join(out_dir, st + ".json.gz"), "wb") as fh, gzip.GzipFile(fileobj=fh, mode="wb", mtime=0) as g:
             g.write(raw)                                # mtime 0: the same data gives the same file
@@ -171,6 +198,20 @@ def select(data, counties=None, center=None, radius_km=40.0, police_only=False):
         elif want and county.lower().replace(" county", "") not in want:
             continue
         got[mhz] = max(got.get(mhz, 0), police)
+    return got
+
+
+def select_inputs(data, counties=None, center=None, radius_km=40.0):
+    """The VHF car-radio frequencies (car_inputs) for an area, as select() picks channels: a set of MHz."""
+    want = {c.strip().lower().replace(" county", "") for c in (counties or []) if c.strip()}
+    got = set()
+    for mhz, lat, lon, county in (data or {}).get("inputs", ()):
+        if center is not None:
+            if km(center[0], center[1], lat, lon) > radius_km:
+                continue
+        elif want and county.lower().replace(" county", "") not in want:
+            continue
+        got.add(mhz)
     return got
 
 

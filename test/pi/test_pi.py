@@ -1155,6 +1155,16 @@ class Freqs(unittest.TestCase):
         self.assertTrue(b.at(43.0731, -89.4012))
         self.assertIn(159.21, b.chans)
 
+    def test_car_inputs(self):
+        site = (43.0, -89.0, "Dane", "WI")
+        recs = {"DANE, COUNTY OF": [(154.0925, "FB8", site), (154.0925, "MO8", site), (158.775, "MO8", site),
+                                    (158.82, "FX1", site), (158.86, "MO", site), (154.07, "MO", site)],
+                "ANYTOWN FIRE DEPT": [(155.0, "MO8", site)]}
+        self.assertEqual({r[0] for r in self.fq.car_inputs(recs)}, {158.775, 158.82, 158.86})
+        data = {"inputs": [[158.775, 43.0, -89.0, "Dane"], [159.0, 45.0, -92.0, "Polk"]]}
+        self.assertEqual(self.fq.select_inputs(data, ["Dane County"]), {158.775})
+        self.assertEqual(self.fq.select_inputs(data, center=(45.0, -92.0), radius_km=10), {159.0})
+
     def test_manager_restarts_only_on_range_change(self):
         from easyscreen_pi import radio
         started = []

@@ -30,8 +30,10 @@ REGIONS = (
 
 
 class Picked(dict):
-    """{mhz: police} for an area; vhf: the hand-picked VHF channels when we're in one of the REGIONS."""
+    """{mhz: police} for an area. vhf: the VHF car-radio channels for the second dongle (hand-picked in one of the
+    REGIONS, else worked out from the licenses; empty: all local VHF). hand: they're hand-picked."""
     vhf = ()
+    hand = False
 
 
 class Area:
@@ -45,11 +47,12 @@ class Area:
         self.region = None
         self.where = ""
 
-    def _with_region(self, base, region):
+    def _with_region(self, base, region, inputs=()):
         self.base, self.region = base, region
         chans = Picked(base)
+        chans.vhf = tuple(sorted(f for f in inputs if f in chans and not self.cfg.police_only))
         if region:
-            chans.vhf = region["vhf"]
+            chans.vhf, chans.hand = region["vhf"], True
             for f in region["vhf"] + region["high"]:
                 chans.setdefault(f, 0)       # shared systems: public safety, as the channel files mark them
         return chans
@@ -67,7 +70,8 @@ class Area:
             log.warning("no channel file for %s in %s (pi/freqs: built monthly from the FCC's license database)", c.area_state, c.freqs_dir)
             self.chans, self.where = self._with_region({}, region), region["name"] if region else ""
             return self.chans
-        self.chans = self._with_region(fq.select(data, c.area_counties, police_only=c.police_only), region)
+        self.chans = self._with_region(fq.select(data, c.area_counties, police_only=c.police_only), region,
+                                       fq.select_inputs(data, c.area_counties) if c.area_counties else ())
         self.where = "%s%s" % (", ".join(c.area_counties) + " " if c.area_counties else "all of ", c.area_state)
         log.info("local channels for %s: %s (FCC data of %s)", self.where, fq.summary(self.chans), data.get("built", "?"))
         return self.chans
@@ -81,18 +85,20 @@ class Area:
         region = next((r for r in REGIONS if not self.cfg.police_only
                        and fq.km(r["center"][0], r["center"][1], lat, lon) <= r["km"]), None)
         sts = fq.states_near(self.cfg.freqs_dir, lat, lon, self.cfg.radius_km)
-        chans = {}
+        chans, inputs = {}, set()
         for st in sts:
-            for f, p in fq.select(fq.load(self.cfg.freqs_dir, st), center=(lat, lon), radius_km=self.cfg.radius_km,
+            data = fq.load(self.cfg.freqs_dir, st)
+            inputs |= fq.select_inputs(data, center=(lat, lon), radius_km=self.cfg.radius_km)
+            for f, p in fq.select(data, center=(lat, lon), radius_km=self.cfg.radius_km,
                                   police_only=self.cfg.police_only).items():
                 chans[f] = max(chans.get(f, 0), p)
         self.center = (lat, lon)
         if not sts:
             if region is self.region:
                 return False                 # no data for here: keep what we have
-            chans = self.base                # entered or left a region all the same
+            chans, inputs = self.base, ()    # entered or left a region all the same
         old, old_vhf = self.chans, getattr(self.chans, "vhf", ())
-        chans = self._with_region(chans, region)
+        chans = self._with_region(chans, region, inputs)
         changed = chans != old or chans.vhf != old_vhf
         self.chans = chans
         self.where = "%.0f km around %.3f, %.3f (%s)" % (self.cfg.radius_km, lat, lon,
@@ -117,7 +123,9 @@ def plan(cfg, chans):
         out.append(("SDR 1 (700/800 MHz)", cfg.devices[0], lo, hi, cfg.bin_hz, high))
     low = [b for b in local if b.lo < 500e6]
     picked = getattr(chans, "vhf", ())
-    if picked and cfg.second_band != "uhf":
+    police = {g: sum(1 for f, p in (chans or {}).items() if p and lo_ <= f < hi_) for g, lo_, hi_ in fq.GROUPS}
+    uhf_first = not getattr(chans, "hand", False) and cfg.second_band == "auto" and police["uhf"] > police["vhf"]
+    if picked and cfg.second_band != "uhf" and not uhf_first:
         low = fq.local_bands({f: chans[f] for f in picked}, Band)
     if low:
         if cfg.dongles < 2:
