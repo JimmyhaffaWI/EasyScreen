@@ -130,6 +130,7 @@ static bool install(const Manifest& m, Say say, void (*progress)(int), String& e
   while (got < len) {
     size_t av = st->available();
     if (av) {
+      if (first && av < 64) av = 64;                                 // a small first piece: wait for the whole app header
       int n = st->readBytes(buf, av > sizeof buf ? sizeof buf : av);
       if (n <= 0) break;
       if (first) {                                                   // an app image: 0xE9 header, app descriptor magic at offset 32

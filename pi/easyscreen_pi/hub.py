@@ -398,6 +398,7 @@ class Hub:
             self.send(protocol.gone(h.proto, h.id))
 
     def _drop(self, key):
+        self.keys5.discard(key)
         h = self.hits.pop(key, None)
         if h and h.shown:
             self.send(protocol.gone(h.proto, h.id))
@@ -491,8 +492,6 @@ class Hub:
             if kind == "S":
                 self.sp5_last = self.clock()
                 return
-            if kind in ("H", "U"):
-                self.keys5.add((f[1], f[2]))
         else:
             self.sp_last = self.clock()
         if kind == "#":
@@ -533,6 +532,8 @@ class Hub:
             except ValueError:
                 return
             self.send(self.status_line())
+        if five and kind in ("H", "U") and (f[1], f[2]) in self.hits:
+            self.keys5.add((f[1], f[2]))               # goes when the 5 GHz Spotter does
 
     def spotter_gone(self, five=False):
         if five:

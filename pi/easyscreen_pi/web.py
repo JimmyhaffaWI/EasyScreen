@@ -123,6 +123,7 @@ def validate(form):
 # ---------------------------------------------------------------- the server
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "EasyScreen-Pi"
+    timeout = 60                                   # a silent connection is let go
     app = None                                     # set by serve()
 
     def log_message(self, fmt, *a):
@@ -154,7 +155,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _body(self):
-        n = min(int(self.headers.get("Content-Length") or 0), 65536)
+        try:
+            n = max(0, min(int(self.headers.get("Content-Length") or 0), 65536))
+        except ValueError:
+            n = 0
         raw = self.rfile.read(n) if n else b""
         if "json" in (self.headers.get("Content-Type") or ""):
             try:

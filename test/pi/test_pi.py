@@ -258,7 +258,7 @@ class SpotterPty(unittest.TestCase):
 
         self_test = self
         ports = []
-        def scan(setting):
+        def scan(setting, **_kw):
             return "/dev/ttyUSB%d" % len(paths)
         def open_port(path):
             paths.append(path)
@@ -424,6 +424,8 @@ class DisplayLinkFake(unittest.TestCase):
             async def __aenter__(self): return self
             async def __aexit__(self, *a): return False
             async def write_gatt_char(self, u, data, response=True): written.append(bytes(data))
+            async def start_notify(self, u, cb):       # something new while the link is still being set up
+                h.spotter_line("H|b|aa:bb:cc:dd:ee:02|P|80|80|-62|Axon body cam (BWCDEVICE)|BWCDEVICE")
 
         class FakeScanner:
             @staticmethod
@@ -459,6 +461,7 @@ class DisplayLinkFake(unittest.TestCase):
         self.assertTrue(all(len(w) <= 20 for w in written))
         text = b"".join(written).decode()
         self.assertTrue(text.startswith("I|pi%s/0.1.2|Spotter|roof|25\nZ|snapshot\nH|b|aa:bb:cc:dd:ee:01|" % SHORT), text)
+        self.assertIn("H|b|aa:bb:cc:dd:ee:02|", text)
         self.assertTrue(text.endswith("G|b|aa:bb:cc:dd:ee:01\n"), text)
         del sys.modules["bleak"]
 

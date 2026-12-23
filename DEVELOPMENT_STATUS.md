@@ -224,3 +224,20 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
 - Optional `encounter_accuracy` section in easyscreen-learned format 1; per-hit `accuracy` kept, guesses unmarked there.
 - Intelligence Manager shows it on an Encounters tab. Either side can be released first.
 - NOT run: the Windows window, a Pi.
+
+## Code review fixes (branch `bug-fixes`, 2026-12-23, Pi 0.3.38)
+
+- Pi: a drive holding backups is never offered for erasing; a failed storage check no longer blocks a Pi that never
+  enrolled; a hanging USB stick no longer stops or stalls the service; first database backup two minutes after the start
+  (skipped when one is under 20 h old), without holding up alerts; a GPS puck's port is not taken for the Spotter; changes during the
+  display's first picture are queued; a bad request length can't hold a phone page connection.
+- Display: lines to the Pi no longer share a buffer with the Pi's writes; `/update` refuses another board's image; each
+  display makes its own log page password and shows it; the Wi-Fi update waits for the whole app header.
+- Tested: host and Pi suites, the service started and stopped locally, firmware built for cyd, cyd_vortex, crowpanel_uniden
+  and t4s3. Not tested on hardware. FW_VERSION not raised: the docs name 1.5.17 as the first release with the new password.
+
+## Second Spotter (branch `dual-spotter`, includes `bug-fixes`)
+
+- A board's lines count only once its hello says which Spotter it is, so nothing of the C5's is left behind when it is
+  unplugged; the list of its devices holds only what is around. CI now builds `spotter_esp32c5` (Spotter scope or any
+  Spotter change). Not tried on a C5 yet.

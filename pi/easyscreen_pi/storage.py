@@ -4,7 +4,7 @@ Any USB stick works (FAT32, exFAT or ext4). The Pi uses the first USB disk parti
 nothing else has (FAT: with "flush", so writes reach the stick quickly when the car cuts power), and keeps its files in
 easyscreen/ on it. Without a stick there is NO drive log: the Map, Learn and the Police here / Not police marks need it
 (the phone page says so). The RAM folder (FALLBACK) only holds small working files, never the log."""
-import logging, os, re, subprocess, threading
+import logging, os, re, subprocess, threading, types
 
 log = logging.getLogger("storage")
 MOUNT = "/mnt/easyscreen-usb"
@@ -12,12 +12,13 @@ BACKUP_MOUNT = "/mnt/easyscreen-backups"
 BACKUP_COPY_MOUNT = "/mnt/easyscreen-backups-copy"
 ORIGINAL_MOUNT = "/mnt/easyscreen-original"
 FALLBACK = "/run/easyscreen-pi"
+PROBE_MOUNT = "/run/easyscreen-probe"         # read-only look at a drive before it may be erased (usb_setup)
 BACKUP_DIR = "easyscreen-backups"             # on a backup drive: it is never adopted as the data drive
 
 
 def _reserved_backup_mount(path):
     return bool(path and any(path == reserved or path.startswith(reserved + "/")
-                             for reserved in (BACKUP_MOUNT, BACKUP_COPY_MOUNT, ORIGINAL_MOUNT)))
+                             for reserved in (BACKUP_MOUNT, BACKUP_COPY_MOUNT, ORIGINAL_MOUNT, PROBE_MOUNT)))
 
 
 def _partitions(proc="/proc/partitions"):
@@ -52,9 +53,17 @@ def _identity(dev):
     return None
 
 
+def _command(cmd):
+    """A command's result. One that hangs (a dying USB stick) or can't start counts as failed."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return types.SimpleNamespace(returncode=1, stdout="", stderr=str(e))
+
+
 class Storage:
     def __init__(self, run=None, partitions=_partitions, mounted=_mounted, mount_dir=MOUNT, fallback=FALLBACK, identity=_identity, secure=None):
-        self.run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60))
+        self.run = run or _command
         self.partitions, self.mounted, self.mount_dir, self.fallback = partitions, mounted, mount_dir, fallback
         self.lock = threading.RLock()
         self.identity = identity
@@ -63,6 +72,7 @@ class Storage:
         self.root = None                     # .../easyscreen on the stick, or None
         self.secure = secure
         self.closing = False
+        self.last_usb = False
 
     def find(self):
         """(Re)find the stick. Returns the folder to use (on the stick, or the RAM fallback)."""
@@ -138,14 +148,24 @@ class Storage:
         return self.volume_id is None or self.identity(dev) == self.volume_id
 
     def usb(self):
-        with self.lock:
-            if self.closing:
-                return False
-            if self.secure is not None and self.secure.mode:
-                return bool(self.root and self.secure.healthy(self.mount_dir))
-            current_mount = self.mounted(self.dev) if self.dev else None
-            return bool(self.root and self.dev and self.dev in self.partitions() and current_mount and
-                        not _reserved_backup_mount(current_mount) and os.path.isdir(self.root) and self._same_volume(self.dev))
+        """Is the drive in use and fine? While a mount is under way in another thread: the last answer, so a slow
+        stick never holds up the caller (the live alerts)."""
+        if not self.lock.acquire(timeout=0.05):
+            return self.last_usb and not self.closing
+        try:
+            self.last_usb = self._usb()
+            return self.last_usb
+        finally:
+            self.lock.release()
+
+    def _usb(self):
+        if self.closing:
+            return False
+        if self.secure is not None and self.secure.mode:
+            return bool(self.root and self.secure.healthy(self.mount_dir))
+        current_mount = self.mounted(self.dev) if self.dev else None
+        return bool(self.root and self.dev and self.dev in self.partitions() and current_mount and
+                    not _reserved_backup_mount(current_mount) and os.path.isdir(self.root) and self._same_volume(self.dev))
 
     def encryption_status(self):
         if self.secure is None:

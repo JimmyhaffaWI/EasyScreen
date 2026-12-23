@@ -20,26 +20,41 @@ _HINTS = ("cp210", "silicon_labs", "ch340", "ch341", "ch9102", "1a86", "qinheng"
 _GPS = ("u-blox", "ublox", "gps", "gnss", "1546")     # a GPS puck (gps.py) is never the Spotter
 
 
-def find_port(setting, taken=()):
-    """The first Spotter-like port not in `taken` (the other Spotter's)."""
+# The chip in many older GPS pucks, and in very few ESP32 boards: taken for a Spotter only when nothing else is there
+_LAST = ("prolific", "067b", "pl2303")
+
+
+HELLO_WAIT_S = 10           # an old Spotter that never says hello counts as the main one after this long
+
+
+def find_port(setting, taken=(), avoid=None):
+    """The Spotter's port. Never one in `taken`, nor `avoid`, the port the settings name for the GPS puck."""
     if setting not in ("", "auto"):
         return setting
-    used = {os.path.realpath(p) for p in taken if p}   # by-id names and /dev/tty* can be the same port
+    # by-id names and /dev/tty* can be the same port
+    used = {os.path.realpath(p) for p in list(taken) + ([avoid] if avoid not in ("", "auto", "off") else []) if p}
+    last = []
     for p in sorted(glob.glob("/dev/serial/by-id/*")):
-        low = p.lower()
-        if any(h in low for h in _HINTS) and not any(h in low for h in _GPS) and os.path.realpath(p) not in used:
+        low, real = p.lower(), os.path.realpath(p)
+        if any(h in low for h in _GPS):
+            used.add(real)
+        elif real not in used and any(h in low for h in _LAST):
+            last.append(p)
+            used.add(real)
+        elif real not in used and any(h in low for h in _HINTS):
             return p
     for p in sorted(glob.glob("/dev/ttyUSB*")):        # ESP32 boards: CP210x / CH340 -> ttyUSB (ttyACM is the GPS)
         if os.path.realpath(p) not in used:
             return p
-    return None
+    return last[0] if last else None
 
 
 class SpotterReader:
     """Reads lines in a thread and hands them to on_line(line) (called from that thread). Reopens the port when the
     Spotter is unplugged and comes back."""
 
-    def __init__(self, port_setting, heartbeat_s, on_line, on_state=None):
+    def __init__(self, port_setting, heartbeat_s, on_line, on_state=None, avoid=None):
+        self.avoid = avoid                                 # the GPS puck's port, when the settings name one
         self.setting, self.hb, self.on_line, self.on_state = port_setting, heartbeat_s, on_line, on_state or (lambda up: None)
         self.ser = None
         self.path = None                                  # the port in use (the GPS finder stays off it)
@@ -56,12 +71,13 @@ class SpotterReader:
         self.claimed = None                                # this reader's port, kept while paused for flashing
         self.other = None                                  # the second Spotter's reader (SpotterPair)
         self.claim_lock = threading.Lock()
+        self.known = False                                 # it said hello on this connection
 
     def _find(self):
         with self.claim_lock:
             o = self.other                                 # its port, and the one named for it in the settings
             taken = (o.claimed, o.setting if o.setting not in ("", "auto") else None) if o else ()
-            path = find_port(self.setting, taken) if taken else find_port(self.setting)
+            path = find_port(self.setting, taken, avoid=self.avoid)
             if path and path in taken:                     # both settings name one port
                 path = None
             self.claimed = path
@@ -201,7 +217,7 @@ class SpotterReader:
             log.info("Spotter on %s", path)
             self.connection_ready = False
             self.radio_diag = None
-            self.band5 = False
+            self.band5 = self.known = False
             self.path = path
             with self.lock:
                 self.ser = ser
@@ -236,14 +252,17 @@ class SpotterReader:
                         if line:
                             kind, f = protocol.parse(line)
                             if kind == "I":
-                                self.band5 = len(f) > 5 and f[5] == "5"
+                                self.band5, self.known = len(f) > 5 and f[5] == "5", True
                             radio = self._radio_diagnostics(line) if line.startswith("D|") else None
                             if radio is not None:
                                 self.radio_diag = (time.monotonic(), radio)
                             if radio is not None or self._valid(line):
                                 self.last_valid = last = time.monotonic()
                                 self.connection_ready = True
-                            if not line.startswith("D|"):
+                            # With two Spotters, a line counts once its board is known. Nothing is lost: "hello" (sent
+                            # at the start) makes a Spotter list everything around it again.
+                            if not line.startswith("D|") and (self.known or not self.other or
+                                                              time.monotonic() - opened > HELLO_WAIT_S):
                                 self.on_line(line)
                     if len(buf) > 4096:
                         buf = b""
@@ -269,13 +288,13 @@ class SpotterPair:
     from their hello, not the port order. path / pause / resume / diagnostics mean the main (2.4 GHz + Bluetooth) one, so
     the Pi never flashes its ESP32 firmware onto the C5. on_line(line, five) and on_state(up, five)."""
 
-    def __init__(self, port_setting, heartbeat_s, on_line, on_state=None, second="auto"):
+    def __init__(self, port_setting, heartbeat_s, on_line, on_state=None, second="auto", avoid=None):
         state = on_state or (lambda up, five: None)
         self.readers = []
         two = port_setting != "off" and second != "off"
         for setting in ([port_setting, second] if two else [port_setting]):
             i = len(self.readers)
-            r = SpotterReader(setting, heartbeat_s if i == 0 else 0,
+            r = SpotterReader(setting, heartbeat_s if i == 0 else 0, avoid=avoid,
                               on_line=lambda l, i=i: on_line(l, self.readers[i].band5),
                               on_state=lambda up, i=i: state(up, self.readers[i].band5))
             self.readers.append(r)

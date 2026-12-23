@@ -69,7 +69,7 @@ class SelectionTests(unittest.TestCase):
                          ["crowpanel_uniden", "crowpanel_uniden_demo"])
 
     def test_spotter(self):
-        self.assertEqual(select(["src/spotter/main.cpp"]), ["spotter_esp32"])
+        self.assertEqual(select(["src/spotter/main.cpp"]), ["spotter_esp32", "spotter_esp32c5"])
 
     def test_cyd_shared_with_crowpanel(self):
         self.assertEqual(select(["src/boards/cyd/cyd_ui.h"]),
