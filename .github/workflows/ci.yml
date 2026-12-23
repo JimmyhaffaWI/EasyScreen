@@ -11,7 +11,7 @@ on:
       scope:
         description: Firmware validation scope
         type: choice
-        options: [all, cyd-crowpanel, t4s3]
+        options: [all, cyd-crowpanel, t4s3, spotter]
         default: all
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
           SCOPE: ${{ inputs.scope }}
         run: |
           if [[ "$EVENT" == workflow_dispatch && "$SCOPE" != all && -n "$SCOPE" ]]; then
-            python3 -c 'import os,sys,json; sys.path.insert(0,"tools"); from select_ci import ALL; p={"cyd-crowpanel":("cyd","crowpanel"),"t4s3":("t4s3",)}[os.environ["SCOPE"]]; print("matrix="+json.dumps([e for e in ALL if e.startswith(p)])); print("build=true")' >> "$GITHUB_OUTPUT"
+            python3 -c 'import os,sys,json; sys.path.insert(0,"tools"); from select_ci import ALL; p={"cyd-crowpanel":("cyd","crowpanel"),"t4s3":("t4s3",),"spotter":("spotter",)}[os.environ["SCOPE"]]; print("matrix="+json.dumps([e for e in ALL if e.startswith(p)])); print("build=true")' >> "$GITHUB_OUTPUT"
           else
             python3 tools/select_ci.py
           fi
@@ -147,7 +147,7 @@ jobs:
         if: matrix.env != 'cyd_test'
         run: ls -l .pio/build/${{ matrix.env }}/${{ matrix.env }}-full-0x0.bin .pio/build/${{ matrix.env }}/${{ matrix.env }}-update.bin
       - name: Record firmware evidence
-        if: matrix.env != 'cyd_test' && matrix.env != 'crowpanel' && matrix.env != 'crowpanel_demo' && (github.event_name == 'pull_request' || needs.select.outputs.release_evidence == 'true')
+        if: matrix.env != 'cyd_test' && matrix.env != 'crowpanel' && matrix.env != 'crowpanel_demo' && matrix.env != 'spotter_esp32c5' && (github.event_name == 'pull_request' || needs.select.outputs.release_evidence == 'true')
         id: evidence
         env:
           TARGET: ${{ matrix.env }}
@@ -177,6 +177,13 @@ jobs:
             .pio/build/${{ matrix.env }}/${{ matrix.env }}-update.bin
             .pio/build/${{ matrix.env }}/ci-reuse.json
           retention-days: 7
+          if-no-files-found: error
+      - name: Keep the 5 GHz Spotter image (not part of a display release; flash it from the installer page)
+        if: matrix.env == 'spotter_esp32c5'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spotter_esp32c5
+          path: .pio/build/spotter_esp32c5/spotter_esp32c5-full-0x0.bin
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         if: (github.ref == 'refs/heads/merge-test' || github.ref == 'refs/heads/test-branch' || (github.ref == 'refs/heads/cyd-display-compat' && startsWith(matrix.env, 'cyd'))) && matrix.env != 'cyd_test'

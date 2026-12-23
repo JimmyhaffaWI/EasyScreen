@@ -58,6 +58,7 @@ class App:
         shown = sorted((x for x in h.hits.values() if x.shown), key=lambda x: -x.score)
         sp_diag = self.reader.diagnostics() if hasattr(self.reader, 'diagnostics') else {}
         sp_up = sp_diag.get('up', bool(self.reader.path) and now - h.sp_last < 75)
+        five = getattr(self.reader, "five", None)
         g = self.gps
         if g is None or not getattr(g, "port", None):
             gps = "no GPS puck"
@@ -71,6 +72,7 @@ class App:
             "display": {"up": self.link.up, "address": self.cfg.display_address or st.get("display", ""),
                         **(self.link.diagnostics() if hasattr(self.link, "diagnostics") else {})},
             "spotter": {"up": sp_up, "fw": h.sp["fw"], "port": self.reader.path or "", "ble": h.sp_rates[0], "wifi": h.sp_rates[1], **sp_diag},
+            "spotter5": {"fw": h.sp5, "port": five.path or "", **five.diagnostics()} if five else None,
             "sdr": [{"name": n, "bands": [b.b.name for b in dets.values()],
                      **(self.sdrs.diagnostics(n) if hasattr(self.sdrs, "diagnostics") else {})}
                     for n, (_t, _k, dets) in self.sdrs.tasks.items()],

@@ -68,6 +68,10 @@ def check(hub, link, reader, sdrs, gps, storage, cfg, now=None):
         add("Spotter", "down", "on %s but %s" % (reader.path, "quiet for %d s" % int(now - hub.sp_last) if hub.sp_last else "no valid data received"))
     else:
         add("Spotter", "down", "not found on USB")
+    five = getattr(reader, "five", None)
+    if five is not None:                                   # only once a 5 GHz Spotter has been seen
+        d = five.diagnostics()
+        add("5 GHz Spotter", "ok" if d["up"] else "down", "" if d["up"] else d.get("radio_issue") or d["state"])
     if cfg.sdr_enabled == "off":
         add("SDR", "off", "turned off in the settings")
     else:

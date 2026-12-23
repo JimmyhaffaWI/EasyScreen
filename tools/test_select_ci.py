@@ -69,7 +69,7 @@ class SelectionTests(unittest.TestCase):
                          ["crowpanel_uniden", "crowpanel_uniden_demo"])
 
     def test_spotter(self):
-        self.assertEqual(select(["src/spotter/main.cpp"]), ["spotter_esp32"])
+        self.assertEqual(select(["src/spotter/main.cpp"]), ["spotter_esp32", "spotter_esp32c5"])
 
     def test_cyd_shared_with_crowpanel(self):
         self.assertEqual(select(["src/boards/cyd/cyd_ui.h"]),
@@ -164,7 +164,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_mixed_families(self):
         self.assertEqual(select(["src/spotter/main.cpp", "src/boards/crowpanel/board.h"]),
-                         [e for e in ALL if e == "spotter_esp32" or e.startswith("crowpanel")])
+                         [e for e in ALL if e.startswith(("spotter", "crowpanel"))])
 
 
 if __name__ == "__main__":
