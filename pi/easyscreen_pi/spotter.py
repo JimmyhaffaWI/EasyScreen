@@ -1,6 +1,6 @@
 """The Spotter on USB: read its lines (it has no other link: Spotter 0.2.0+). Older Spotters (0.1.2) linked to the
 display themselves unless told "hub" every few seconds: set [spotter] heartbeat_s = 5 for one of those."""
-import glob, logging, threading, time
+import glob, logging, os, threading, time
 from . import protocol
 
 log = logging.getLogger("spotter")
@@ -20,23 +20,38 @@ _HINTS = ("cp210", "silicon_labs", "ch340", "ch341", "ch9102", "1a86", "qinheng"
 _GPS = ("u-blox", "ublox", "gps", "gnss", "1546")     # a GPS puck (gps.py) is never the Spotter
 
 
-def find_port(setting):
+# The chip in many older GPS pucks, and in very few ESP32 boards: taken for a Spotter only when nothing else is there
+_LAST = ("prolific", "067b", "pl2303")
+
+
+def find_port(setting, taken=(), avoid=None):
+    """The Spotter's port. Never one in `taken`, nor `avoid`, the port the settings name for the GPS puck."""
     if setting not in ("", "auto"):
         return setting
+    # by-id names and /dev/tty* can be the same port
+    used = {os.path.realpath(p) for p in list(taken) + ([avoid] if avoid not in ("", "auto", "off") else []) if p}
+    last = []
     for p in sorted(glob.glob("/dev/serial/by-id/*")):
-        low = p.lower()
-        if any(h in low for h in _HINTS) and not any(h in low for h in _GPS):
+        low, real = p.lower(), os.path.realpath(p)
+        if any(h in low for h in _GPS):
+            used.add(real)
+        elif real not in used and any(h in low for h in _LAST):
+            last.append(p)
+            used.add(real)
+        elif real not in used and any(h in low for h in _HINTS):
             return p
     for p in sorted(glob.glob("/dev/ttyUSB*")):        # ESP32 boards: CP210x / CH340 -> ttyUSB (ttyACM is the GPS)
-        return p
-    return None
+        if os.path.realpath(p) not in used:
+            return p
+    return last[0] if last else None
 
 
 class SpotterReader:
     """Reads lines in a thread and hands them to on_line(line) (called from that thread). Reopens the port when the
     Spotter is unplugged and comes back."""
 
-    def __init__(self, port_setting, heartbeat_s, on_line, on_state=None):
+    def __init__(self, port_setting, heartbeat_s, on_line, on_state=None, avoid=None):
+        self.avoid = avoid                                 # the GPS puck's port, when the settings name one
         self.setting, self.hb, self.on_line, self.on_state = port_setting, heartbeat_s, on_line, on_state or (lambda up: None)
         self.ser = None
         self.path = None                                  # the port in use (the GPS finder stays off it)
@@ -122,7 +137,7 @@ class SpotterReader:
     def pause(self, timeout=5.0):
         """Close the port and leave it alone until resume() (for esptool). Returns the port it was using. Raises
         IOError (and stays un-paused) if the reader doesn't confirm the port is closed in time: nothing may flash then."""
-        port = self.path or find_port(self.setting)
+        port = self.path or find_port(self.setting, avoid=self.avoid)
         self.closed.clear()
         self.paused.set()
         if self.thread is None or not self.thread.is_alive():
@@ -162,7 +177,7 @@ class SpotterReader:
                 self.closed.set()
                 time.sleep(0.5)
                 continue
-            path = find_port(self.setting)
+            path = find_port(self.setting, avoid=self.avoid)
             if not path:
                 if not said_missing:
                     log.info("no Spotter on USB (looking every 5 s)")

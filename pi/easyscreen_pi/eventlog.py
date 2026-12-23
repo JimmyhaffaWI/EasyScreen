@@ -106,9 +106,20 @@ class EventLog:
         self.capture = Capture(self.evidence, auto_enabled, auto_threshold, auto_tolerance)
         self._auto_error_t = -1e9
         self.storage_error = None
-        self._backup_due = time.monotonic() + 21600
+        self._backup_due = time.monotonic() + self._first_backup_s()
         self._closed = False
         self._backup_lock = threading.Lock()
+
+    def _backup_dir(self):
+        return os.path.join(os.path.dirname(os.path.abspath(self.path)), 'backups')
+
+    def _first_backup_s(self):
+        """Two minutes after the start, unless there is one from the last day: a drive rarely lasts six hours."""
+        try:
+            newest = max(int(n[7:27]) for n in os.listdir(self._backup_dir()) if re.fullmatch(r'drives-\d{20}\.db', n))
+        except (OSError, ValueError):
+            return 120
+        return 21600 if 0 <= time.time_ns() - newest < 72000 * 10**9 else 120
 
     def close(self):
         self._closed = True
@@ -191,28 +202,45 @@ class EventLog:
     def _backup_worker(self):
         tmp = None
         try:
-            folder = os.path.join(os.path.dirname(os.path.abspath(self.path)), 'backups')
+            if self._closed:
+                return
+            folder = self._backup_dir()
             os.makedirs(folder, mode=0o700, exist_ok=True)
+            for n in os.listdir(folder):                     # left by a power cut
+                if n.startswith('.pending-'):
+                    os.unlink(os.path.join(folder, n))
             fd, tmp = tempfile.mkstemp(prefix='.pending-', dir=folder)
             os.close(fd)
             target = sqlite3.connect(tmp)
+            # Its own connection, on one fixed picture of the database, a little at a time: alerts are logged meanwhile.
+            source = sqlite3.connect(self.path, timeout=10)
+
+            def going(_status, _left, _total):
+                if self._closed:
+                    raise InterruptedError('closing')
             try:
-                with self.lock:
-                    self.db.backup(target)
+                source.execute('BEGIN')
+                source.execute('SELECT COUNT(*) FROM sqlite_master').fetchone()
+                source.backup(target, pages=256, progress=going, sleep=0.01)
                 if target.execute('PRAGMA journal_mode=DELETE').fetchone()[0].lower() != 'delete':
                     raise sqlite3.DatabaseError('Backup must be a standalone database')
                 if target.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
                     raise sqlite3.DatabaseError('Backup integrity check failed')
             finally:
+                source.close()
                 target.close()
             with open(tmp, 'rb') as saved:
                 os.fsync(saved.fileno())
-            name = 'drives-%020d.db' % time.time_ns()
+            names = sorted(n for n in os.listdir(folder) if re.fullmatch(r'drives-\d{20}\.db', n))
+            # after the others even when the Pi's clock is behind (it has none of its own), so it isn't the one pruned
+            name = 'drives-%020d.db' % max([time.time_ns()] + [int(n[7:27]) + 1 for n in names[-1:]])
             os.replace(tmp, os.path.join(folder, name))
             tmp = None
             names = sorted(n for n in os.listdir(folder) if re.fullmatch(r'drives-\d{20}\.db', n))
             for old in names[:-7]:
                 os.unlink(os.path.join(folder, old))
+        except InterruptedError:
+            pass
         except Exception as e:
             log.warning('Database backup failed: %s', e)
             self._backup_due = time.monotonic() + 300

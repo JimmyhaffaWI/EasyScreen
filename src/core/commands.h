@@ -59,7 +59,7 @@ static bool serialCommand(const char* c) {
 #endif
 #if BOARD_WEB_UPDATE
   if (sscanf(c, "wifi %d", &x) == 1) {                            // Wi-Fi page + firmware update: "!wifi 1" on, "!wifi 0" off
-    if (x) { dg::wifiStart(prefs); Serial.println("@OK wifi on: join " BOARD_WIFI_AP_SSID " (password " BOARD_WIFI_AP_PASS "), open http://192.168.4.1/update"); }
+    if (x) { dg::wifiStart(prefs); Serial.printf("@OK wifi on: join " BOARD_WIFI_AP_SSID " (password %s), open http://192.168.4.1/update\n", dg::apPass); }
     else { dg::wifiStop(); Serial.println("@OK wifi off"); }
     return true;
   }

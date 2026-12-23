@@ -138,6 +138,7 @@ class EncryptedStorage:
         self.run = run
         self.enrollment = None
         self.mode = False
+        self.known = False              # an enrollment record was really read once
         self.mounted = None
         self.status = "not_enrolled"
 
@@ -147,11 +148,13 @@ class EncryptedStorage:
             if enrolled is None:
                 if self.plaintext_guard is not None and not self.plaintext_guard():
                     raise SecureStorageError("Replacement migration is pending; plaintext storage blocked")
-                if self.mode:
+                if self.known or getattr(self.store, "seen", False) is True:
                     raise SecureStorageError("Previously enrolled USB key is missing")
+                # Never enrolled: an earlier failed check (the SD card was being saved to) must not block it for good.
+                self.mode = False
                 self.status = "not_enrolled"
                 return None
-            self.mode = True
+            self.mode = self.known = True
             self.enrollment = enrolled
             if enrolled.state != "active":
                 self.status = "pending_restore"

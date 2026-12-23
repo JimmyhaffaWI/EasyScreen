@@ -9,6 +9,7 @@ import os
 import sqlite3
 import stat
 import subprocess
+import threading
 import time
 
 from .backup_format import validate_passphrase, confirm_passphrase
@@ -16,9 +17,10 @@ from .migration_identity import (MigrationError, _dev_id, _read_mountinfo, ident
                                  revalidate_target)
 from .secure_enrollment import EnrollmentStore
 from .secure_storage import _local_mounts, _raw_volume, _trusted, mapper_name
-from .storage import BACKUP_MOUNT, MOUNT, ORIGINAL_MOUNT
+from .storage import BACKUP_DIR, BACKUP_MOUNT, MOUNT, ORIGINAL_MOUNT, PROBE_MOUNT
 from .storage_diagnostics import usb_system_exclusion
 
+_PROBE = threading.Lock()
 _PLAIN = ("exfat", "vfat", "ext4")
 
 
@@ -36,6 +38,31 @@ def _protected_originals():
 
 def phrase(target):
     return f"ERASE {target.capacity_bytes // 10 ** 9} GB {target.partuuid[-6:].upper()}"
+
+
+def holds_backups(part, *, run=subprocess.run):
+    """Look for an EasyScreen backup folder on a drive that may be erased. Read-only; fails when it can't look."""
+    problem = "The drive could not be checked for backups, so it will not be erased. Format it on a computer first"
+
+    def look(folder):                              # listed, not just tested for: a read error must not pass for "none"
+        return BACKUP_DIR in os.listdir(folder)
+    mounted = [m for m in _local_mounts() if m["device"] == part["major_minor"] and m.get("root", "/") == "/"]
+    options = "ro,nodev,nosuid,noexec" + (",noload" if part["filesystem"]["type"] == "ext4" else "")
+    with _PROBE:
+        try:
+            if mounted:
+                return look(mounted[0]["target"])
+            os.makedirs(PROBE_MOUNT, mode=0o700, exist_ok=True)
+            mount, umount = _trusted(("/usr/bin/mount", "/bin/mount")), _trusted(("/usr/bin/umount", "/bin/umount"))
+            if run([mount, "-o", options, part["path"], PROBE_MOUNT], capture_output=True, timeout=60).returncode:
+                raise MigrationError(problem)
+            try:
+                return look(PROBE_MOUNT)
+            finally:
+                if run([umount, PROBE_MOUNT], capture_output=True, timeout=60).returncode:
+                    raise MigrationError("The drive is busy; try again")
+        except (OSError, subprocess.SubprocessError):
+            raise MigrationError(problem) from None
 
 
 def candidate(inventory=None):
@@ -59,6 +86,9 @@ def candidate(inventory=None):
     if len(parts) != 1 or parts[0]["filesystem"]["type"] not in _PLAIN:
         raise MigrationError("The drive needs a single exFAT, FAT32 or EXT4 partition. "
                              "Format it that way on a computer first")
+    if holds_backups(parts[0]):
+        raise MigrationError("This drive holds EasyScreen backups. It will not be erased. "
+                             "Unplug it and plug in the drive to prepare")
     return identify_target(parts[0]["major_minor"], inventory=inventory), disk, parts[0]
 
 
