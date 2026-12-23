@@ -585,11 +585,31 @@ class App:
         self.job["lines"] = (self.job["lines"] + [line])[-60:]
         log.info("update: %s", line)
 
+    def _flash_spotter_job(self, name, chip):
+        self._say("%s firmware: downloading..." % name)
+        img = self.updater.spotter_image(chip)
+        paused = False
+        try:
+            port = self.reader.pause(five=chip == "esp32c5")     # raises if the port isn't confirmed closed
+            paused = True
+            if not port:
+                raise IOError("no Spotter on USB")
+            self._say("Flashing the %s on %s (erases it first, about a minute)..." % (name, port))
+            flash_spotter(port, img, lambda l: self._say("  " + l) if ("%" in l or "Hash" in l or "Erasing" in l or "Hard" in l) else None,
+                          chip=chip)
+            self._say("  %s flashed." % name)
+        finally:
+            if paused:
+                self.reader.resume()
+            os.remove(img)
+
     def _job(self, kind, parts):
         try:
             if kind == "check":
                 self._say("Checking GitHub (%s, branch %s)..." % (self.cfg.repo, self.cfg.branch))
-                self.job["result"] = self.updater.check(self.hub.sp["fw"])
+                five = self.reader.five
+                self.job["result"] = self.updater.check(self.hub.sp["fw"],
+                                                        self.hub.sp5 if five and five.path else None)
                 self.setup.data["update_check"] = {"version": VERSION, "branch": self.cfg.branch,
                     "pi_pending": self.job["result"]["pi"]["update"], "at": int(time.time())}
                 self.setup.save()
@@ -605,21 +625,9 @@ class App:
                         self._say("  Community list: %d police gear patterns." % c)
                     self.call(lambda: self.sdrs.apply(self.area.manual()))
                 if "spotter" in parts:
-                    self._say("Spotter firmware: downloading...")
-                    img = self.updater.spotter_image()
-                    paused = False
-                    try:
-                        port = self.reader.pause()          # raises if the port isn't confirmed closed
-                        paused = True
-                        if not port:
-                            raise IOError("no Spotter on USB")
-                        self._say("Flashing the Spotter on %s (erases it first, about a minute)..." % port)
-                        flash_spotter(port, img, lambda l: self._say("  " + l) if ("%" in l or "Hash" in l or "Erasing" in l or "Hard" in l) else None)
-                        self._say("  Spotter flashed.")
-                    finally:
-                        if paused:
-                            self.reader.resume()
-                        os.remove(img)
+                    self._flash_spotter_job("Spotter", "esp32")
+                if "spotter5" in parts:
+                    self._flash_spotter_job("5 GHz Spotter", "esp32c5")
                 if "map" in parts:       # legacy Update button uses the same independent tasks
                     self._prepare([self.cfg.area_state], [], [])
                 if "places" in parts:

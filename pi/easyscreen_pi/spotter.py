@@ -285,8 +285,8 @@ class SpotterReader:
 
 class SpotterPair:
     """The Spotter plus an optional second one (an ESP32-C5 on 5 GHz), each on its own USB port. Which is which comes
-    from their hello, not the port order. path / pause / resume / diagnostics mean the main (2.4 GHz + Bluetooth) one, so
-    the Pi never flashes its ESP32 firmware onto the C5. on_line(line, five) and on_state(up, five)."""
+    from their hello, not the port order. path and diagnostics mean the main (2.4 GHz + Bluetooth) one. pause(five=...)
+    picks the board to be flashed, so neither chip's firmware goes to the other. on_line(line, five) and on_state(up, five)."""
 
     def __init__(self, port_setting, heartbeat_s, on_line, on_state=None, second="auto", avoid=None):
         state = on_state or (lambda up, five: None)
@@ -341,7 +341,13 @@ class SpotterPair:
         for r in self.readers:
             r.start()
 
-    def pause(self, timeout=5.0):
+    def pause(self, timeout=5.0, five=False):
+        if five:                            # only a C5 that has said hello on the port it has now
+            r = self.five
+            if not (r and r.band5 and r.path):
+                raise IOError("the 5 GHz Spotter isn't connected, so nothing was flashed")
+            self._paused = r
+            return r.pause(timeout)
         self._paused = self.main
         if self._paused.band5 or (not self._paused.path and any(r.band5 for r in self.readers)):
             self._paused = None

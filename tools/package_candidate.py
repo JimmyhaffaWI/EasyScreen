@@ -23,6 +23,7 @@ for board in ("t4s3", "cyd", "cyd_classic", "cyd_vortex", "cyd_valentine", "cyd_
 for theme in ("classic", "scope", "redline", "valentine", "horizon", "nexus", "strata"):
     collect("t4s3_"+theme, "t4s3/dist", "latest-"+theme+".json")
 Path("spotter/dist").mkdir(parents=True, exist_ok=True)
-shutil.copyfile(images/"spotter_esp32-full-0x0.bin", "spotter/dist/spotter_esp32-full-0x0.bin")
+for env in ("spotter_esp32", "spotter_esp32c5"):
+    shutil.copyfile(images/(env+"-full-0x0.bin"), "spotter/dist/"+env+"-full-0x0.bin")
 subprocess.run([sys.executable, "tools/make_tool.py"], check=True)
 

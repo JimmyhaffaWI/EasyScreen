@@ -1432,6 +1432,7 @@ class UpdaterTest(unittest.TestCase):
             "pi/easyscreen_pi/__init__.py": open(os.path.join(ROOT, "pi/easyscreen_pi/__init__.py"), "rb").read().replace(b'VERSION = "', b'VERSION = "9.'),
             "src/spotter/spotter_main.cpp": b'#define SPOTTER_FW "0.3.0"\n',
             "spotter/dist/spotter_esp32-full-0x0.bin": b"\xe9" + b"\x00" * 100,
+            "spotter/dist/spotter_esp32c5-full-0x0.bin": b"\xe9\x05" + b"\x00" * 100,
             "pi/freqs/WI.json.gz": b"gzdata", "pi/freqs/index.json": b"{}", "pi/guard.sh": b"#!/bin/sh\nexit 0\n",
             "README.md": b"x",
         }
@@ -1473,6 +1474,10 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(open(os.path.join(self.cfg.freqs_dir, "WI.json.gz"), "rb").read(), b"gzdata")
         self.assertFalse(self.u.check("0.3.0")["channels"]["update"])                 # now current
         img = self.u.spotter_image(); self.assertEqual(open(img, "rb").read()[:1], b"\xe9"); os.remove(img)
+        self.assertNotIn("spotter5", self.u.check("0.3.0"))                              # no 5 GHz Spotter
+        self.assertTrue(self.u.check("0.3.0", "0.2.0")["spotter5"]["update"])
+        self.assertFalse(self.u.check("0.3.0", "0.3.0")["spotter5"]["update"])
+        img = self.u.spotter_image("esp32c5"); self.assertEqual(open(img, "rb").read()[:2], b"\xe9\x05"); os.remove(img)
 
     def test_install_uses_checked_revision_after_branch_moves(self):
         self.u.check("0.2.0")
@@ -1508,12 +1513,13 @@ class ControlTest(unittest.TestCase):
             if cmd[:2] == ["nmcli", "-t"]:
                 return types.SimpleNamespace(returncode=0, stdout="Home:802-11-wireless:wlan0\nJimmy\\:s iPhone:802-11-wireless:\nlo:loopback:lo\n", stderr="")
             return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
-        reader = types.SimpleNamespace(path="/dev/ttyUSB0", pause=lambda: "/dev/ttyUSB0", resume=lambda: None)
+        reader = types.SimpleNamespace(path="/dev/ttyUSB0", five=types.SimpleNamespace(path="/dev/ttyUSB1", diagnostics=lambda: {"up": True, "state": "working"}),
+                                       pause=lambda five=False: "/dev/ttyUSB1" if five else "/dev/ttyUSB0", resume=lambda: None)
         flashed = []
 
         class FakeUp:
-            def check(self, fw): return {"pi": {"update": False}, "fw": fw}
-            def spotter_image(self):
+            def check(self, fw, fw5=None): return {"pi": {"update": False}, "fw": fw}
+            def spotter_image(self, chip="esp32"):
                 f = os.path.join(tmp, "img.bin"); open(f, "wb").write(b"x"); return f
             def install_pi(self): return 0
             def install_channels(self): return 0
@@ -1528,7 +1534,7 @@ class ControlTest(unittest.TestCase):
             area = types.SimpleNamespace(where="Dane WI", manual=lambda: {})
             app = control.App(cfg, conf, loop, hub, area, sdrs, link, reader, None, Persist(active=False), FakeUp(), run)
             app.later = lambda secs, cmd: later.append(cmd)
-            control.flash_spotter = lambda port, img, say: flashed.append(port)
+            control.flash_spotter = lambda port, img, say, chip="esp32": flashed.append((port, chip))
             st = await loop.run_in_executor(None, app.status)
             self.assertTrue(st["spotter"]["up"]); self.assertEqual(st["hits"][0]["rule"], "Axon body cam (BWCDEVICE)")
             self.assertEqual(st["gps"], "no GPS puck"); self.assertTrue(st["display"]["up"])
@@ -1549,11 +1555,11 @@ class ControlTest(unittest.TestCase):
             nets = await loop.run_in_executor(None, app.wifi_list)
             self.assertEqual(nets, [{"name": "Home", "active": True}, {"name": "Jimmy:s iPhone", "active": False}])
             self.assertRaises(ValueError, app.wifi_add, "x", "short")
-            app.start_job("install", ["spotter"])
+            app.start_job("install", ["spotter", "spotter5"])
             for _ in range(50):
                 await asyncio.sleep(0.02)
                 if not app.job["running"]: break
-            self.assertEqual(flashed, ["/dev/ttyUSB0"]); self.assertEqual(app.job["error"], "")
+            self.assertEqual(flashed, [("/dev/ttyUSB0", "esp32"), ("/dev/ttyUSB1", "esp32c5")]); self.assertEqual(app.job["error"], "")
             self.assertRaises(ValueError, app.action, "nonsense")
             self.assertIn("Pair phone", app.action("repair")["message"])
         asyncio.run(go())

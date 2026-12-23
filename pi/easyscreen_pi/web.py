@@ -1094,8 +1094,9 @@ let polling=null;function showJob(j){$("job").hidden=!j.lines.length;$("job").te
  if(j.result&&j.kind==="check"){const u=j.result;let h="";
   h+=row("Pi program",u.pi.have+(u.pi.update?" → "+u.pi.new+" ("+u.pi.files+" files)":" (current)"),u.pi.update?"":"ok");
   h+=row("Radio channels",u.channels.state?(u.channels.update?"new data for "+u.channels.state:(u.channels.available?"current":"none on GitHub yet")):"no state set",u.channels.update?"":"ok");
-  h+=row("Spotter firmware",u.spotter.have+(u.spotter.update?" → "+u.spotter.new:" (current)"),u.spotter.update?"":"ok");
-  const parts=["pi","channels","spotter"].filter(k=>u[k].update);
+  const spRow=(n,s)=>row(n,s.have+(s.update?" → "+s.new:" (current)"),s.update?"":"ok");
+  h+=spRow("Spotter firmware",u.spotter)+(u.spotter5?spRow("5 GHz Spotter firmware",u.spotter5):"");
+  const parts=["pi","channels","spotter","spotter5"].filter(k=>u[k]&&u[k].update);
   h+=parts.length?`<div class="btns"><button class="pri" id="inst">Install ${parts.length} update${parts.length>1?"s":""}</button></div>`:`<div class="mu">Everything is current (branch ${esc(u.branch)}).</div>`;
   $("upd").innerHTML=h;if(parts.length)$("inst").onclick=()=>run("/api/update/install",{parts})}}
 async function run(p,b){$("check").disabled=true;try{await api(p,b||{})}catch(e){$("upd").textContent=e.message;$("check").disabled=false;return}

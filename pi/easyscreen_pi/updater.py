@@ -3,8 +3,8 @@
 Check: resolve the branch to a commit, then list that commit's files and git hashes; the Pi compares
   - its program (pi/easyscreen_pi/*.py): the VERSION in the branch's __init__.py against its own
   - the channel file for its state (pi/freqs/<ST>.json.gz, index.json): the git hash against the file it has
-  - the Spotter's firmware (spotter/dist/spotter_esp32-full-0x0.bin): SPOTTER_FW in src/spotter/spotter_main.cpp
-    against what the Spotter said in its hello
+  - each Spotter's firmware (spotter/dist/spotter_<chip>-full-0x0.bin: esp32, and esp32c5 for the 5 GHz one):
+    SPOTTER_FW in src/spotter/spotter_main.cpp against what that Spotter said in its hello
 Install: each file is downloaded from raw.githubusercontent.com and checked against its git hash, then saved through the
 read-only SD card (persist.py). The program folder is swapped whole and the old one kept (easyscreen_pi.prev); if the
 new one keeps failing to start, guard.sh puts the old one back. The Spotter is flashed over its USB cable with esptool
@@ -17,6 +17,8 @@ from . import VERSION
 log = logging.getLogger("update")
 APP_DIR = "/opt/easyscreen-pi"
 SPOTTER_BIN = "spotter/dist/spotter_esp32-full-0x0.bin"
+SPOTTER5_BIN = "spotter/dist/spotter_esp32c5-full-0x0.bin"     # the 5 GHz one: another chip, its own image
+SPOTTERS = {"esp32": SPOTTER_BIN, "esp32c5": SPOTTER5_BIN}
 SPOTTER_SRC = "src/spotter/spotter_main.cpp"
 COMMUNITY = "pi/community/learned.json"   # police gear learned by many boxes (tools/merge_learned.py), with the channels
 EXTRA = {"pi/guard.sh": (APP_DIR + "/guard.sh", 0o755)}
@@ -69,7 +71,7 @@ class Updater:
         except OSError:
             return None
 
-    def check(self, spotter_fw=""):
+    def check(self, spotter_fw="", spotter5_fw=None):
         self.last = None
         revision = self._revision()
         tree = self._tree(revision)
@@ -106,9 +108,13 @@ class Updater:
         m = re.search(rb'#define SPOTTER_FW "([^"]+)"', self._get(SPOTTER_SRC, tree, revision))
         if m:
             sp_new = m.group(1).decode()
-        out["spotter"] = {"have": spotter_fw or "?", "new": sp_new,
-                          "update": bool(spotter_fw) and SPOTTER_BIN in tree and _vtuple(sp_new) > _vtuple(spotter_fw)}
-        out["_tree"] = {p: tree[p] for p in files + ch + ([SPOTTER_BIN] if SPOTTER_BIN in tree else []) +
+        def spotter(have, image):
+            return {"have": have or "?", "new": sp_new,
+                    "update": bool(have) and image in tree and _vtuple(sp_new) > _vtuple(have)}
+        out["spotter"] = spotter(spotter_fw, SPOTTER_BIN)
+        if spotter5_fw is not None:         # only when there is a 5 GHz Spotter
+            out["spotter5"] = spotter(spotter5_fw, SPOTTER5_BIN)
+        out["_tree"] = {p: tree[p] for p in files + ch + [p for p in SPOTTERS.values() if p in tree] +
                         [p for p in EXTRA if p in tree]}
         self.last = out
         return {k: v for k, v in out.items() if not k.startswith("_")}
@@ -215,23 +221,25 @@ class Updater:
         log.info("channel files updated (%d)", n)
         return n
 
-    def spotter_image(self):
+    def spotter_image(self, chip="esp32"):
         if self.last is None:
             self.check()
         snapshot = self.last
         tree, revision = snapshot["_tree"], snapshot["_revision"]
-        if SPOTTER_BIN not in tree:
-            raise IOError("no Spotter firmware on branch %s" % self.cfg.branch)
-        data = self._get(SPOTTER_BIN, tree, revision)
+        image = SPOTTERS[chip]
+        if image not in tree:
+            raise IOError("no %s Spotter firmware on branch %s" % (chip, self.cfg.branch))
+        data = self._get(image, tree, revision)
         fd, path = tempfile.mkstemp(suffix=".bin", prefix="spotter-")
         with os.fdopen(fd, "wb") as f:
             f.write(data)
         return path
 
 
-def flash_spotter(port, image, log_line=lambda s: None):
-    """Erase the ESP32 and write the image at 0x0 (esptool, installed in the Pi's venv)."""
-    cmd = [sys.executable, "-m", "esptool", "--chip", "esp32", "--port", port, "--baud", "460800",
+def flash_spotter(port, image, log_line=lambda s: None, chip="esp32"):
+    """Erase the chip and write the image at 0x0 (esptool, installed in the Pi's venv). esptool refuses, before erasing,
+    a board whose chip isn't `chip`."""
+    cmd = [sys.executable, "-m", "esptool", "--chip", chip, "--port", port, "--baud", "460800",
            "write_flash", "--erase-all", "0x0", image]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail = []

@@ -117,7 +117,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        env: [t4s3, t4s3_demo, t4s3_classic, t4s3_classic_demo, t4s3_scope, t4s3_scope_demo, t4s3_redline, t4s3_redline_demo, t4s3_valentine, t4s3_valentine_demo, t4s3_horizon, t4s3_horizon_demo, t4s3_nexus, t4s3_nexus_demo, t4s3_strata, t4s3_strata_demo, cyd, cyd_demo, cyd_classic, cyd_classic_demo, cyd_vortex, cyd_vortex_demo, cyd_valentine, cyd_valentine_demo, cyd_redline, cyd_redline_demo, cyd_scope, cyd_scope_demo, cyd_horizon, cyd_horizon_demo, cyd_nexus, cyd_nexus_demo, cyd_strata, cyd_strata_demo, crowpanel_strata, crowpanel_strata_demo, crowpanel_classic, crowpanel_classic_demo, crowpanel_uniden, crowpanel_uniden_demo, crowpanel_horizon, crowpanel_horizon_demo, spotter_esp32]
+        env: [t4s3, t4s3_demo, t4s3_classic, t4s3_classic_demo, t4s3_scope, t4s3_scope_demo, t4s3_redline, t4s3_redline_demo, t4s3_valentine, t4s3_valentine_demo, t4s3_horizon, t4s3_horizon_demo, t4s3_nexus, t4s3_nexus_demo, t4s3_strata, t4s3_strata_demo, cyd, cyd_demo, cyd_classic, cyd_classic_demo, cyd_vortex, cyd_vortex_demo, cyd_valentine, cyd_valentine_demo, cyd_redline, cyd_redline_demo, cyd_scope, cyd_scope_demo, cyd_horizon, cyd_horizon_demo, cyd_nexus, cyd_nexus_demo, cyd_strata, cyd_strata_demo, crowpanel_strata, crowpanel_strata_demo, crowpanel_classic, crowpanel_classic_demo, crowpanel_uniden, crowpanel_uniden_demo, crowpanel_horizon, crowpanel_horizon_demo, spotter_esp32, spotter_esp32c5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
@@ -192,7 +192,7 @@ jobs:
             cp "stage/$b/latest-$th.json" "out/$b-latest.json"
             cp images/"$b"-full-0x0.bin images/"$b"_demo-full-0x0.bin images/"$b"-update.bin images/"$b"_demo-update.bin out/
           done
-          cp images/spotter_esp32-full-0x0.bin out/
+          cp images/spotter_esp32-full-0x0.bin images/spotter_esp32c5-full-0x0.bin out/
           ls -l out
       - name: Refuse superseded automatic release
         if: github.event_name == 'workflow_run'
@@ -251,7 +251,7 @@ jobs:
             cp out/"$b-latest.json" "t4s3/dist/latest-$th.json"
           done
           mkdir -p spotter/dist
-          cp out/spotter_esp32-full-0x0.bin spotter/dist/
+          cp out/spotter_esp32-full-0x0.bin out/spotter_esp32c5-full-0x0.bin spotter/dist/
           python3 tools/make_tool.py
       - name: Commit
         run: |

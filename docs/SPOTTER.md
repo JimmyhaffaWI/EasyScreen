@@ -138,5 +138,8 @@ Bluetooth, no 4.9 GHz) and never transmits. Its hello has a sixth field: `I|fw|l
 2. Flash: installer page > Spotter tab > "A .bin file I choose". Use the board's USB port marked **UART**.
 3. Plug both Spotters into the Pi (the C5 by its UART port). The Pi tells them apart by their hello.
 
-`[spotter] port2` in `/etc/easyscreen-pi.conf` is `auto` by default. The Pi updates only the 2.4 GHz board's firmware;
-reflash the C5 from the installer page.
+`[spotter] port2` in `/etc/easyscreen-pi.conf` is `auto` by default.
+
+Updates: once the C5 has said hello, the Pi phone page's Update tab lists its firmware beside the other Spotter's and
+flashes it over USB. The first flash is by hand, as above; so is recovery if an update fails part way (a blank board says
+no hello, so the Pi can't tell it is the C5). The C5 image is published to `spotter/dist` by a display release.

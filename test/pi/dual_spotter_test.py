@@ -36,6 +36,22 @@ class Dual(unittest.TestCase):
         with self.assertRaises(IOError):
             p.pause()
 
+    def test_flashing_the_5ghz_board_needs_its_hello_and_a_port(self):
+        p = spotter.SpotterPair("auto", 0, on_line=lambda l, five: None)
+        a, b = p.readers
+        a.path, b.path = "/dev/a", "/dev/b"
+        with self.assertRaises(IOError):              # no 5 GHz board has said hello
+            p.pause(five=True)
+        b.band5 = True
+        self.assertEqual(p.pause(five=True), "/dev/b")
+        self.assertTrue(b.paused.is_set())
+        self.assertFalse(a.paused.is_set())
+        p.resume()
+        self.assertFalse(b.paused.is_set())
+        b.path = None
+        with self.assertRaises(IOError):
+            p.pause(five=True)
+
     def test_5ghz_list_is_only_as_long_as_what_is_around(self):
         h = Hub("t")
         for i in range(500):
