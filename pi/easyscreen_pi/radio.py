@@ -3,7 +3,7 @@
 Bands: the fixed [sdr] bands (Band 14, the 700 / 800 MHz public-safety bands) plus the local channels for the area
 (freqs.py): picked by state and counties in the settings, or, with a GPS fix, the ones within radius_km of where you are
 (redone after every 10 km). Dongle 0 watches everything at 700/800 MHz. A second dongle (dongles = 2) watches the local
-VHF or UHF channels. With one dongle those are left out (logged once).
+VHF channels (UHF where there's no VHF, or with second_band = uhf). With one dongle those are left out (logged once).
 """
 import asyncio, logging, math, time
 
@@ -123,18 +123,15 @@ def plan(cfg, chans):
         out.append(("SDR 1 (700/800 MHz)", cfg.devices[0], lo, hi, cfg.bin_hz, high))
     low = [b for b in local if b.lo < 500e6]
     picked = getattr(chans, "vhf", ())
-    police = {g: sum(1 for f, p in (chans or {}).items() if p and lo_ <= f < hi_) for g, lo_, hi_ in fq.GROUPS}
-    uhf_first = not getattr(chans, "hand", False) and cfg.second_band == "auto" and police["uhf"] > police["vhf"]
-    if picked and cfg.second_band != "uhf" and not uhf_first:
+    if picked and cfg.second_band != "uhf":
         low = fq.local_bands({f: chans[f] for f in picked}, Band)
     if low:
         if cfg.dongles < 2:
             log.info("local VHF/UHF channels left out: they need a second RTL-SDR ([sdr] dongles = 2)")
         else:
             groups = {"vhf": [b for b in low if b.hi < 175e6], "uhf": [b for b in low if b.lo >= 380e6]}
-            pick = cfg.second_band if cfg.second_band in groups else \
-                max(groups, key=lambda g: sum(len(b.channels) for b in groups[g] if b.cat == "P") * 1000 +
-                    sum(len(b.channels) for b in groups[g]))
+            # auto: VHF, where the county, sheriff and State Patrol car radios are; UHF only where there's no VHF.
+            pick = cfg.second_band if cfg.second_band in groups else "vhf" if groups["vhf"] else "uhf"
             bs = groups[pick]
             if bs:
                 lo = min(b.lo for b in bs) - 0.2e6

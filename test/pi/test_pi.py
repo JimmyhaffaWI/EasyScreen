@@ -1146,7 +1146,8 @@ class Freqs(unittest.TestCase):
         self.assertTrue(155.8e6 < p[1][2] and p[1][3] < 160e6)               # VHF: just the hand-picked window
         self.assertTrue(a.at(42.7, -89.0))                                   # Rock County: back to the files
         self.assertEqual(set(a.chans), {802.25, 453.1})
-        self.assertEqual(radio.plan(cfg, a.chans)[1][0], "SDR 2 (UHF)")
+        self.assertEqual(radio.plan(cfg, a.chans)[1][0], "SDR 2 (UHF)")     # no VHF there
+        self.assertEqual(radio.plan(cfg, {159.1: 0, 453.1: 1})[-1][0], "SDR 2 (VHF)")   # VHF wins over police UHF
         self.assertTrue(a.at(43.0731, -89.4012))
         self.assertTrue(a.at(20.0, -100.0))                                  # no channel file there: region dropped
         self.assertNotIn(159.21, a.chans)

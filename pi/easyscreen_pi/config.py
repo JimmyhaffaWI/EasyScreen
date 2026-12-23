@@ -40,8 +40,8 @@ DEFAULTS = {
         "min_width_khz": "150",      # default burst width for a band without its own min_width_khz
         "hold_s": "20",              # a hit stays this long after the last sweep that saw it
         "bands": "band14_ul, ps700, ps800",
-        # A second RTL-SDR (device 1) watches the local VHF or UHF channels (whichever has more police channels, or
-        # set second_band). Device numbers or serials (rtl_eeprom -s) as rtl_power -d takes them.
+        # A second RTL-SDR (device 1) watches the local VHF channels (UHF where there are none, or with
+        # second_band = uhf). Device numbers or serials (rtl_eeprom -s) as rtl_power -d takes them.
         "dongles": "1",
         "device0": "0",
         "device1": "1",
