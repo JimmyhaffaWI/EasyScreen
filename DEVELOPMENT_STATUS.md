@@ -235,3 +235,9 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
   display makes its own log page password and shows it; the Wi-Fi update waits for the whole app header.
 - Tested: host and Pi suites, the service started and stopped locally, firmware built for cyd, cyd_vortex, crowpanel_uniden
   and t4s3. Not tested on hardware. Display 1.5.17 is the first release with the new log page password.
+
+## Second Spotter (branch `dual-spotter`, includes `bug-fixes`)
+
+- A board's lines count only once its hello says which Spotter it is, so nothing of the C5's is left behind when it is
+  unplugged; the list of its devices holds only what is around. CI now builds `spotter_esp32c5` (Spotter scope or any
+  Spotter change). Not tried on a C5 yet.

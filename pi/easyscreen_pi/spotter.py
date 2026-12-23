@@ -24,6 +24,9 @@ _GPS = ("u-blox", "ublox", "gps", "gnss", "1546")     # a GPS puck (gps.py) is n
 _LAST = ("prolific", "067b", "pl2303")
 
 
+HELLO_WAIT_S = 10           # an old Spotter that never says hello counts as the main one after this long
+
+
 def find_port(setting, taken=(), avoid=None):
     """The Spotter's port. Never one in `taken`, nor `avoid`, the port the settings name for the GPS puck."""
     if setting not in ("", "auto"):
@@ -64,6 +67,21 @@ class SpotterReader:
         self.recovery_attempts = 0
         self.connection_ready = False
         self.radio_diag = None
+        self.band5 = False                                 # set by its hello: an ESP32-C5 (5 GHz, no Bluetooth)
+        self.claimed = None                                # this reader's port, kept while paused for flashing
+        self.other = None                                  # the second Spotter's reader (SpotterPair)
+        self.claim_lock = threading.Lock()
+        self.known = False                                 # it said hello on this connection
+
+    def _find(self):
+        with self.claim_lock:
+            o = self.other                                 # its port, and the one named for it in the settings
+            taken = (o.claimed, o.setting if o.setting not in ("", "auto") else None) if o else ()
+            path = find_port(self.setting, taken, avoid=self.avoid)
+            if path and path in taken:                     # both settings name one port
+                path = None
+            self.claimed = path
+            return path
 
     def diagnostics(self):
         """USB enumeration is not proof that the ESP32 is communicating."""
@@ -77,8 +95,9 @@ class SpotterReader:
             radio = dict(values, diagnostic_age_s=int(max(0, time.monotonic() - stamp)))
             if radio["diagnostic_age_s"] >= RADIO_DIAG_STALE_S:
                 radio["radio_issue"] = "scanner diagnostics are stale"
-            elif not radio["ble_scanning"] or not radio["wifi_scanning"]:
-                names = [name for name, key in (("Bluetooth", "ble_scanning"), ("Wi-Fi", "wifi_scanning")) if not radio[key]]
+            elif not (radio["ble_scanning"] or self.band5) or not radio["wifi_scanning"]:
+                names = [name for name, key in (("Bluetooth", "ble_scanning"), ("Wi-Fi", "wifi_scanning"))
+                         if not radio[key] and not (self.band5 and key == "ble_scanning")]
                 radio["radio_issue"] = " / ".join(names) + " scanner recovering"
         if self.setting == "off":
             state = "off"
@@ -137,7 +156,7 @@ class SpotterReader:
     def pause(self, timeout=5.0):
         """Close the port and leave it alone until resume() (for esptool). Returns the port it was using. Raises
         IOError (and stays un-paused) if the reader doesn't confirm the port is closed in time: nothing may flash then."""
-        port = self.path or find_port(self.setting, avoid=self.avoid)
+        port = self.path or self._find()
         self.closed.clear()
         self.paused.set()
         if self.thread is None or not self.thread.is_alive():
@@ -177,7 +196,7 @@ class SpotterReader:
                 self.closed.set()
                 time.sleep(0.5)
                 continue
-            path = find_port(self.setting, avoid=self.avoid)
+            path = self._find()
             if not path:
                 if not said_missing:
                     log.info("no Spotter on USB (looking every 5 s)")
@@ -198,6 +217,7 @@ class SpotterReader:
             log.info("Spotter on %s", path)
             self.connection_ready = False
             self.radio_diag = None
+            self.band5 = self.known = False
             self.path = path
             with self.lock:
                 self.ser = ser
@@ -230,13 +250,19 @@ class SpotterReader:
                         line, buf = buf.split(b"\n", 1)
                         line = line.decode(errors="replace").strip("\r")
                         if line:
+                            kind, f = protocol.parse(line)
+                            if kind == "I":
+                                self.band5, self.known = len(f) > 5 and f[5] == "5", True
                             radio = self._radio_diagnostics(line) if line.startswith("D|") else None
                             if radio is not None:
                                 self.radio_diag = (time.monotonic(), radio)
                             if radio is not None or self._valid(line):
                                 self.last_valid = last = time.monotonic()
                                 self.connection_ready = True
-                            if not line.startswith("D|"):
+                            # With two Spotters, a line counts once its board is known. Nothing is lost: "hello" (sent
+                            # at the start) makes a Spotter list everything around it again.
+                            if not line.startswith("D|") and (self.known or not self.other or
+                                                              time.monotonic() - opened > HELLO_WAIT_S):
                                 self.on_line(line)
                     if len(buf) > 4096:
                         buf = b""
@@ -255,3 +281,78 @@ class SpotterReader:
             self.path = None
             self.on_state(False)
             self.paused.wait(2)
+
+
+class SpotterPair:
+    """The Spotter plus an optional second one (an ESP32-C5 on 5 GHz), each on its own USB port. Which is which comes
+    from their hello, not the port order. path / pause / resume / diagnostics mean the main (2.4 GHz + Bluetooth) one, so
+    the Pi never flashes its ESP32 firmware onto the C5. on_line(line, five) and on_state(up, five)."""
+
+    def __init__(self, port_setting, heartbeat_s, on_line, on_state=None, second="auto", avoid=None):
+        state = on_state or (lambda up, five: None)
+        self.readers = []
+        two = port_setting != "off" and second != "off"
+        for setting in ([port_setting, second] if two else [port_setting]):
+            i = len(self.readers)
+            r = SpotterReader(setting, heartbeat_s if i == 0 else 0, avoid=avoid,
+                              on_line=lambda l, i=i: on_line(l, self.readers[i].band5),
+                              on_state=lambda up, i=i: state(up, self.readers[i].band5))
+            self.readers.append(r)
+        if two:
+            a, b = self.readers
+            a.other, b.other = b, a
+            b.claim_lock = a.claim_lock
+        self.seen5 = False
+        self._paused = None
+
+    @property
+    def main(self):
+        a = self.readers[0]
+        if len(self.readers) == 1:
+            return a
+        b = self.readers[1]
+        if a.band5:
+            return b
+        if b.band5 or a.path:
+            return a
+        return b if b.path else a
+
+    @property
+    def five(self):
+        """The 5 GHz Spotter's reader once one has said hello, else None (it's optional: nothing shows without one)."""
+        for r in self.readers:
+            if r.band5:
+                self.seen5 = r
+        return self.seen5 or None
+
+    @property
+    def path(self):
+        r = self.main
+        return None if r.band5 else r.path
+
+    @property
+    def paths(self):
+        return [r.path for r in self.readers if r.path]
+
+    def diagnostics(self):
+        return self.main.diagnostics()
+
+    def start(self):
+        for r in self.readers:
+            r.start()
+
+    def pause(self, timeout=5.0):
+        self._paused = self.main
+        if self._paused.band5 or (not self._paused.path and any(r.band5 for r in self.readers)):
+            self._paused = None
+            raise IOError("only the 5 GHz Spotter was found; this firmware is for the 2.4 GHz one")
+        return self._paused.pause(timeout)
+
+    def resume(self):
+        if self._paused:
+            self._paused.resume()
+            self._paused = None
+
+    def send(self, text):
+        for r in self.readers:
+            r.send(text)

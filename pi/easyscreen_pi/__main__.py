@@ -18,7 +18,7 @@ from .persist import Persist
 from .config import Config
 from .hub import Hub
 from .radio import Area, SdrManager, plan
-from .spotter import SpotterReader, find_port
+from .spotter import SpotterPair, find_port
 
 
 def ride_path(cfg):
@@ -55,9 +55,10 @@ async def cmd_run(cfg, conf_path):
     link = DisplayLink(cfg, hub.snapshot, on_notify=hub.display_notify)
     hub.send = link.send
     # The Spotter is read in its own thread; its lines are handled on this loop, like everything else.
-    reader = SpotterReader(cfg.spotter_port, cfg.heartbeat_s, avoid=cfg.gps_port,
-                           on_line=lambda l: loop.call_soon_threadsafe(hub.spotter_line, l),
-                           on_state=lambda up: None if up else loop.call_soon_threadsafe(hub.spotter_gone))
+    reader = SpotterPair(cfg.spotter_port, cfg.heartbeat_s,
+                         on_line=lambda l, five: loop.call_soon_threadsafe(hub.spotter_line, l, five),
+                         on_state=lambda up, five: None if up else loop.call_soon_threadsafe(hub.spotter_gone, five),
+                         second=cfg.spotter_port2, avoid=cfg.gps_port)
     reader.start()
     area, sdrs = Area(cfg), SdrManager(cfg, hub.sdr_event)
     sdrs.apply(area.manual())
@@ -66,7 +67,7 @@ async def cmd_run(cfg, conf_path):
         hub.speed(mps, "gps")
         if area.at(lat, lon):
             sdrs.apply(area.chans)
-    gps = Gps(lambda lat, lon, mps: loop.call_soon_threadsafe(on_fix, lat, lon, mps), cfg.gps_port, lambda: reader.path)
+    gps = Gps(lambda lat, lon, mps: loop.call_soon_threadsafe(on_fix, lat, lon, mps), cfg.gps_port, lambda: reader.paths)
     gps.start()
     hub.position = lambda: (gps.lat, gps.lon) if gps.lat is not None and time.time() - gps.t < 10 else None
 
@@ -264,7 +265,8 @@ def cmd_freqs(cfg, args):
 
 def cmd_spotter(cfg):
     print("Spotter port:", find_port(cfg.spotter_port, avoid=cfg.gps_port) or "none found")
-    SpotterReader(cfg.spotter_port, 0, avoid=cfg.gps_port, on_line=lambda l: print(l, flush=True)).start()   # no heartbeat: watch only
+    SpotterPair(cfg.spotter_port, 0, second=cfg.spotter_port2, avoid=cfg.gps_port,   # no heartbeat: watch only
+                on_line=lambda l, five: print(("5G " if five else "   ") + l, flush=True)).start()
     try:
         while True:
             time.sleep(1)
