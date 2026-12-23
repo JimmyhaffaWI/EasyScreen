@@ -164,7 +164,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_mixed_families(self):
         self.assertEqual(select(["src/spotter/main.cpp", "src/boards/crowpanel/board.h"]),
-                         [e for e in ALL if e == "spotter_esp32" or e.startswith("crowpanel")])
+                         [e for e in ALL if e.startswith(("spotter", "crowpanel"))])
 
 
 if __name__ == "__main__":

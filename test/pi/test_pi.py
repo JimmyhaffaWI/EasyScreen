@@ -258,7 +258,7 @@ class SpotterPty(unittest.TestCase):
 
         self_test = self
         ports = []
-        def scan(setting, **_kw):
+        def scan(setting, *_a, **_kw):
             return "/dev/ttyUSB%d" % len(paths)
         def open_port(path):
             paths.append(path)
