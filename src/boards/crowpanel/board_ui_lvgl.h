@@ -349,8 +349,10 @@ static void drawWifiSetup(){
  g.rowText(8,38,304,24,"Saved home network (for updates)",strata::grey,0);
  g.textBg(8,64,304,44,ssid.length()?ssid.c_str():"Choose Wi-Fi network",strata::contrast(a),0,a);
  g.rowText(8,118,304,26,"Diagnostic Wi-Fi log",strata::white,0);
- g.textBg(8,146,304,40,dg::wifiOn?"Log access point: ON":"Log access point: OFF",strata::white,0,0x26303A);
- g.text(8,192,304,40,wifiNotice[0]?wifiNotice:"Tap network above to scan",wifiNotice[0]?a:strata::grey,0);
+ char ap[40]="Log access point: OFF";
+ if(dg::wifiOn)snprintf(ap,sizeof ap,"Log Wi-Fi ON, password %s",dg::apPass);
+ g.textBg(8,146,304,40,ap,strata::white,0,0x26303A);
+ g.text(8,192,304,40,wifiNotice[0]?wifiNotice:dg::wifiOn?"Join " BOARD_WIFI_AP_SSID ", open 192.168.4.1":"Tap network above to scan",wifiNotice[0]?a:strata::grey,0);
  g.endFrame();
 }
 static void drawWifiEditor(){

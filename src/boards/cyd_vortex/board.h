@@ -15,4 +15,3 @@
 #define BOARD_TOUCH_CAL 1                       // the UI has a touch calibration (!calib, Menu > Calibrate touch)
 #define BOARD_WEB_UPDATE 1                      // Wi-Fi log page also serves /update (upload the -update.bin)
 #define BOARD_WIFI_AP_SSID "R8CYD-LOG"          // access point of the Wi-Fi log page
-#define BOARD_WIFI_AP_PASS "update123"

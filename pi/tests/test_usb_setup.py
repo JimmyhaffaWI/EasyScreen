@@ -130,6 +130,7 @@ def disk(filesystem="exfat", system=False, parts=1, number=0):
 class CandidateTests(unittest.TestCase):
     def refused(self, inventory, text, originals=()):
         with patch.object(usb_setup, "_protected_originals", return_value=list(originals)), \
+             patch.object(usb_setup, "holds_backups", return_value=False), \
              patch.object(usb_setup, "identify_target", return_value=TARGET):
             with self.assertRaisesRegex(MigrationError, text):
                 usb_setup.candidate(inventory)
@@ -355,11 +356,37 @@ class BackupDriveTests(unittest.TestCase):
     def test_mounted_backup_drive_is_never_offered_for_erase(self):
         with patch.object(usb_setup, "_local_mounts", return_value=mounted(usb_setup.BACKUP_MOUNT, "8:17")), \
              patch.object(usb_setup, "_protected_originals", return_value=[]), \
+             patch.object(usb_setup, "holds_backups", return_value=False), \
              patch.object(usb_setup, "identify_target", return_value=TARGET):
             found = usb_setup.candidate([disk(), disk("ext4", number=16)])
             self.assertEqual(found[1]["major_minor"], "8:0")
             with self.assertRaisesRegex(MigrationError, "Plug in the USB"):
                 usb_setup.candidate([disk("ext4", number=16)])
+
+    def test_unmounted_backup_drive_is_refused(self):
+        ran = []
+        with tempfile.TemporaryDirectory() as probe:
+            def run(command, **_):
+                ran.append(command)
+                if "-o" in command:
+                    os.mkdir(os.path.join(probe, usb_setup.BACKUP_DIR))
+                return SimpleNamespace(returncode=0)
+            part = dict(disk("ext4")["partitions"][0], path="/dev/sda1")
+            with patch.object(usb_setup, "_local_mounts", return_value=[]), \
+                 patch.object(usb_setup, "_trusted", side_effect=lambda c: c[0]), \
+                 patch.object(usb_setup, "PROBE_MOUNT", probe):
+                self.assertTrue(usb_setup.holds_backups(part, run=run))
+                self.assertIn("ro,", ran[0][2])                       # looked at read-only, then let go
+                self.assertEqual(ran[-1], ["/usr/bin/umount", probe])
+                broken = Mock(return_value=SimpleNamespace(returncode=1))
+                with self.assertRaisesRegex(MigrationError, "could not be checked"):
+                    usb_setup.holds_backups(part, run=broken)         # can't look: never erased
+        with patch.object(usb_setup, "_local_mounts", return_value=[]), \
+             patch.object(usb_setup, "_protected_originals", return_value=[]), \
+             patch.object(usb_setup, "holds_backups", return_value=True), \
+             patch.object(usb_setup, "identify_target", return_value=TARGET):
+            with self.assertRaisesRegex(MigrationError, "holds EasyScreen backups"):
+                usb_setup.candidate([disk("ext4")])
 
     def test_mount_needs_exactly_one_unused_ext4_drive(self):
         run = Mock()

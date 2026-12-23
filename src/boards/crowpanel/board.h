@@ -42,7 +42,6 @@
 #define BOARD_TOUCH_CAL 0                       // capacitive GT911: no calibration needed
 #define BOARD_WEB_UPDATE 1                      // Wi-Fi log page also serves /update (upload the -update.bin)
 #define BOARD_WIFI_AP_SSID "CROWPANEL-LOG"      // access point of the Wi-Fi log page
-#define BOARD_WIFI_AP_PASS "update123"
 
 // Info Box pictures: reuse the CYD's (same tools). -Isrc/boards/cyd on the include path finds these.
 // The Redline, Scope and Horizon looks never show logos or car brands (no Info Box pictures), so they leave them out:

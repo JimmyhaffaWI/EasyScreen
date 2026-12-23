@@ -17,6 +17,7 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `src/core/escort_keys.h`
 - `src/core/escort_protocol.h`
 - `src/core/fw_version.h`
+- `src/core/image_board.h`
 - `src/core/link_policy.h`
 - `src/core/link_text.h`
 - `src/core/manifest.h`

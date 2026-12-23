@@ -66,6 +66,7 @@ int relay_gate_protect_cccd(uint16_t val_handle);
 }
 static const uint32_t UNAUTH_GRACE_MS = 10000;
 struct PhoneLink { bool used, auth, spot; uint16_t h; uint32_t since, kickAt; uint8_t sub; ble_addr_t id; };   // spot: a Spotter, not a phone
+static const uint8_t SPOT_SUB = 0x80;          // PhoneLink.sub: subscribed to the Spotter characteristic (bits 0..6: rc[])
 static PhoneLink gLinks[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
 static portMUX_TYPE gLinkMux = portMUX_INITIALIZER_UNLOCKED;
 static const int MAX_BONDS_LIST = CONFIG_BT_NIMBLE_MAX_BONDS;
@@ -284,6 +285,13 @@ class WriteCb : public NimBLECharacteristicCallbacks {
     }
   }
   void onSubscribe(NimBLECharacteristic* c, ble_gap_conn_desc* d, uint16_t sub) override {
+    if (c == gSpotChr) {
+      portENTER_CRITICAL(&gLinkMux);
+      PhoneLink* l = linkFind(d->conn_handle);
+      if (l) l->sub = sub ? (uint8_t)(l->sub | SPOT_SUB) : (uint8_t)(l->sub & ~SPOT_SUB);
+      portEXIT_CRITICAL(&gLinkMux);
+      return;
+    }
     for (int i = 0; i < RC_COUNT; i++) if (rc[i].srv == c) {
       portENTER_CRITICAL(&gLinkMux);
       PhoneLink* l = linkFind(d->conn_handle);
@@ -816,6 +824,20 @@ static void relayLinkUp(NimBLEClient* cl, NimBLERemoteService* dataSvc) {
   relayAdvStart();
 }
 
+// A line to the Pi box. Sent from its own bytes, never through the characteristic's stored value: the Pi's writes land
+// there too (on the host task), and either side could then read the other's line.
+static void spotNotify(const char* line) {
+  uint16_t to[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
+  int nt = 0;
+  portENTER_CRITICAL(&gLinkMux);
+  for (auto& l : gLinks) if (l.used && l.auth && (l.sub & SPOT_SUB)) to[nt++] = l.h;
+  portEXIT_CRITICAL(&gLinkMux);
+  for (int k = 0; k < nt; k++) {
+    os_mbuf* om = ble_hs_mbuf_from_flat(line, strlen(line));
+    if (om) ble_gattc_notify_custom(to[k], gSpotChr->getHandle(), om);
+  }
+}
+
 // Once a second, to a linked Pi box: "V|<mph>|<heading>" from the detector (speed -1 / heading - when unknown). The Pi
 // uses it for distance driven ("rides along") when it has no GPS of its own. Notify only goes to a subscribed link.
 static void spotSpeedNotify() {
@@ -824,7 +846,7 @@ static void spotSpeedNotify() {
   t = millis();
   bool pi = false;
   portENTER_CRITICAL(&gLinkMux);
-  for (auto& l : gLinks) if (l.used && l.auth && l.spot) pi = true;
+  for (auto& l : gLinks) if (l.used && l.auth && l.spot && (l.sub & SPOT_SUB)) pi = true;
   portEXIT_CRITICAL(&gLinkMux);
   if (!pi) return;
   // ...a lock-out of one of its alerts, "M|N|<proto>|<address>", once (piLockOut in spotter_link.h)...
@@ -849,8 +871,7 @@ static void spotSpeedNotify() {
     if (n < (int)sizeof line - 1) { line[n++] = '\n'; line[n] = 0; }
     if (gPiMark[0] && n + strlen(gPiMark) < sizeof line) { strlcat(line, gPiMark, sizeof line); gPiMark[0] = 0; }   // NOT POLICE (spotter_link.h)
   }
-  gSpotChr->setValue((const uint8_t*)line, strlen(line));
-  gSpotChr->notify();
+  spotNotify(line);
   // Separate short packet fits the minimum ATT payload.
   char mark[20]="";
   {
@@ -861,8 +882,7 @@ static void spotSpeedNotify() {
     }
   }
   if (mark[0]) {
-    gSpotChr->setValue((const uint8_t*)mark,strlen(mark));
-    gSpotChr->notify();
+    spotNotify(mark);
   }
 }
 
