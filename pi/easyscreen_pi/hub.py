@@ -131,6 +131,7 @@ class Hub:
         self.clock = clock
         self.t0 = clock()
         self.sp = {"fw": "", "label": "Spotter", "pos": "roof", "schema": "0"}
+        self.sp5, self.sp5_last, self.keys5 = "", 0.0, set()     # the optional 5 GHz Spotter
         self.sp_last = 0.0
         self.sp_rates = (0, 0, 0)
         self.hits = {}                                 # (proto, id) -> Hit
@@ -476,11 +477,24 @@ class Hub:
                     break
         return fs, st
 
-    def spotter_line(self, line):
+    def spotter_line(self, line, five=False):
+        """five: from the second Spotter (5 GHz). It adds hits; the hello, rates and liveness stay the main one's."""
         kind, f = protocol.parse(line)
         if kind is None:
             return
-        self.sp_last = self.clock()
+        if five:
+            if kind == "I":
+                if f[1] != self.sp5:
+                    self.sp5 = f[1]
+                    log.info("5 GHz Spotter %s (%s, %s)", f[1], f[2], f[3])
+                return
+            if kind == "S":
+                self.sp5_last = self.clock()
+                return
+            if kind in ("H", "U"):
+                self.keys5.add((f[1], f[2]))
+        else:
+            self.sp_last = self.clock()
         if kind == "#":
             log.info("spotter: %s", f[0])
         elif kind == "I":
@@ -520,9 +534,12 @@ class Hub:
                 return
             self.send(self.status_line())
 
-    def spotter_gone(self):
-        self.sp_last = 0.0
-        for key in [k for k in self.hits if k[0] in ("b", "w")]:
+    def spotter_gone(self, five=False):
+        if five:
+            self.sp5_last = 0.0
+        else:
+            self.sp_last = 0.0
+        for key in [k for k in self.hits if k[0] in ("b", "w") and (k in self.keys5) == five]:
             self._drop(key)
 
     # ---- from the SDR

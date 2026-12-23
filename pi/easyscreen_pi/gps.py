@@ -12,12 +12,13 @@ _HINTS = ("u-blox", "ublox", "gps", "gnss", "1546")
 def find_port(setting="auto", avoid=None):
     if setting not in ("", "auto"):
         return None if setting == "off" else setting
-    taken = os.path.realpath(avoid) if avoid else None     # by-id names and /dev/ttyACM* can be the same port
+    ports = avoid if isinstance(avoid, (list, tuple)) else [avoid]
+    taken = {os.path.realpath(p) for p in ports if p}      # by-id names and /dev/ttyACM* can be the same port
     for p in sorted(glob.glob("/dev/serial/by-id/*")):
-        if any(h in p.lower() for h in _HINTS) and os.path.realpath(p) != taken:
+        if any(h in p.lower() for h in _HINTS) and os.path.realpath(p) not in taken:
             return p
     for p in sorted(glob.glob("/dev/ttyACM*")):
-        if os.path.realpath(p) != taken:
+        if os.path.realpath(p) not in taken:
             return p
     return None
 
