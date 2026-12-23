@@ -242,9 +242,9 @@ Commit 7f4bb3340b742c316cd9f68b8bff233f74b0375b: CI run 50637736333 succeeded; s
   unplugged; the list of its devices holds only what is around. CI now builds `spotter_esp32c5` (Spotter scope or any
   Spotter change). Not tried on a C5 yet.
 
-## 5 GHz Spotter updates from the Pi (branch `c5-spotter-ota`, Pi 0.3.39)
+## 5 GHz Spotter updates from the Pi (Pi 0.3.39, display 1.5.18)
 
 - Releases and test-branch candidates now put `spotter_esp32c5-full-0x0.bin` in `spotter/dist`; the Pi's Update tab
   checks and flashes the C5 with `--chip esp32c5` (the Pi's pinned esptool 4.10.0 supports it). The C5 file appears on
-  main only after the next display release (needs a FW_VERSION bump).
-- Not tried on a C5. Don't merge until the user's board has been flashed once and the Pi sees it.
+  main once the 1.5.18 release finishes.
+- Not tried on a C5. Merged before the board arrived, at the user's request.
