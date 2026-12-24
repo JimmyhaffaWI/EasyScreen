@@ -42,10 +42,11 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
    if(!uniden)r.add(I::AlertButtons);
    r.add(I::OpenSystem);break;
   case Display:
-   if(horizon){r.add(I::Brightness);r.add(I::HorizonScene);if(piConnected)r.add(I::PiStatus);break;}
+   if(horizon){r.add(I::Brightness);r.add(I::HorizonScene);r.add(I::Layout);if(piConnected)r.add(I::PiStatus);break;}
    r.add(I::Brightness);r.add(I::InfoPanel);r.add(I::Accent);
-   if(classic||uniden){r.add(I::Layout);if(uniden)r.add(I::ScanBar);}
-   else {r.add(I::OpenVehicle);if(piConnected)r.add(I::PiIndicator);}
+   r.add(I::Layout);
+   if(uniden)r.add(I::ScanBar);
+   else if(!classic)r.add(I::OpenVehicle);
    break;
   case Vehicle:
    r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;
@@ -56,7 +57,10 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
    if(!demo)r.add(I::SelectDetector);
    r.add(I::PairPhone);r.add(I::PairedPhones);r.add(I::WifiSetup);break;
   case System:
-   r.add(I::SoftwareUpdate);r.add(I::Diagnostics);break;
+   r.add(I::SoftwareUpdate);r.add(I::Diagnostics);
+   // Strata's Display page is full, so its Pi indicator setting lives here.
+   if(piConnected&&!classic&&!uniden&&!horizon)r.add(I::PiIndicator);
+   break;
  }
  return r;
 }

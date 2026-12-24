@@ -27,12 +27,14 @@ int main(){
   }
   assert(has(rows(Root,pi,demo),I::AlertButtons));
   auto display=rows(Display,pi,demo);
-  assert(has(display,I::Brightness)&&has(display,I::OpenVehicle)&&has(display,I::PiIndicator)==pi);
+  assert(has(display,I::Brightness)&&has(display,I::OpenVehicle)&&has(display,I::Layout)&&!has(display,I::PiIndicator));
+  assert(display.count==5);
   assert(has(rows(Vehicle,pi,demo),I::LogoStyle));
   auto horizon=rows(Display,pi,demo,false,false,true);
   assert(has(horizon,I::Brightness)&&has(horizon,I::HorizonScene)&&has(horizon,I::PiStatus)==pi);
-  assert(!has(horizon,I::InfoPanel)&&!has(horizon,I::OpenVehicle)&&!has(horizon,I::Layout));
-  assert(horizon.count==(pi?3:2));
+  assert(!has(horizon,I::InfoPanel)&&!has(horizon,I::OpenVehicle)&&has(horizon,I::Layout));
+  assert(horizon.count==(pi?4:3));
+  assert(!has(rows(System,pi,demo,false,false,true),I::PiIndicator)&&!has(rows(System,pi,demo,true),I::PiIndicator)&&!has(rows(System,pi,demo,false,true),I::PiIndicator));
   auto clock=rows(Clock,pi,demo);
   assert(has(clock,I::ClockFormat)&&has(clock,I::TimeZone)&&has(clock,I::SetClock)&&has(clock,I::RtcStatus));
   assert(!has(clock,I::Brightness)&&!has(clock,I::PiIndicator));
@@ -40,7 +42,7 @@ int main(){
   assert(has(conn,I::SelectDetector)==!demo);
   assert(has(conn,I::PairPhone)&&has(conn,I::PairedPhones)&&has(conn,I::WifiSetup));
   auto system=rows(System,pi,demo);
-  assert(has(system,I::SoftwareUpdate)&&has(system,I::Diagnostics));
+  assert(has(system,I::SoftwareUpdate)&&has(system,I::Diagnostics)&&has(system,I::PiIndicator)==pi);
   assert(!has(system,I::PairedPhones));
   assert(parent(Vehicle)==Display&&parent(Display)==Root&&parent(Clock)==Root&&parent(Connections)==Root&&parent(System)==Root);
  }

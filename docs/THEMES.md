@@ -224,7 +224,7 @@ The gallery is rendered by the existing host simulators using the native UI:
 
 Available on CYD (320 × 240), LilyGO T4-S3 (600 × 450 landscape) and CrowPanel Advance 3.5 (480 × 320). Strata uses horizontal status rails and a shared layout with seven home panels: arc speed, compass, local clock, brand + compass, brand + heading, brand + connections and brand only.
 
-Choose the home panel, vehicle make/model, logo style, and accent on the device. The CrowPanel's grouped Display menu includes Information panel, Accent color and Vehicle branding; Clock includes format, time zone, local clock and RTC status. CYD and LilyGO expose their own device menus. Set or synchronize the clock while parked. Clock retention across power loss requires a valid RTC; CrowPanel supports an RTC and exposes its status. No Pi or phone is required for normal operation.
+Choose the home panel, vehicle make/model, logo style, and accent on the device. The CrowPanel's grouped Display menu includes Information panel, Accent color, Screen layout (Normal, Flip, HUD, HUD flip) and Vehicle branding; Clock includes format, time zone, local clock and RTC status. CYD and LilyGO expose their own device menus. Set or synchronize the clock while parked. Clock retention across power loss requires a valid RTC; CrowPanel supports an RTC and exposes its status. No Pi or phone is required for normal operation.
 
 Single radar alerts use Strata's current full-width banner, arrows, strength meter and available alert controls, without a speed readout. Specialty/multiple-alert layouts are board- and alert-dependent. Connected optional Pi status is conditional; manual reporting is acknowledged by the Pi rather than creating a synthetic radar alert.
 

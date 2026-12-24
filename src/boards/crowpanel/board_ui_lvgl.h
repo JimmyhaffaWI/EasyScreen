@@ -1388,7 +1388,7 @@ static void loop(const View& v){
 #endif
  if(menuPiConnected!=piConnected){
   menuPiConnected=piConnected;
-  if(menuOpen&&menuPage==crowmenu::Display){menuDirty=true;if(tap.tracking)tap.canceled=true;}
+  if(menuOpen&&(menuPage==crowmenu::Display||menuPage==crowmenu::System)){menuDirty=true;if(tap.tracking)tap.canceled=true;}
  }
  if(menuBonds!=(int)gPhoneBonds){menuBonds=(int)gPhoneBonds;if(menuOpen&&menuPage==crowmenu::Connections)menuDirty=true;}
  static Presentation touchPresentation=Presentation::Idle;
@@ -1449,11 +1449,9 @@ static void loop(const View& v){
   int x=0,y=0;
   const bool sample=xt::read(x,y);
   int touchRotation=1;
-#if CROWPANEL_NATIVE_RADAR
   const auto orientation=croworientation::forLayout(gLayout,menuOpen);
   if(sample)orientation.point(x,y);
   touchRotation=1+int(orientation.x)+2*int(orientation.y);
-#endif
 #if CROWPANEL_UNIDEN
   static uint32_t unidenTouchStarted=0;
   if(sample&&!tap.tracking)unidenTouchStarted=millis();
@@ -1532,9 +1530,7 @@ static void loop(const View& v){
 #endif
   }
  }
- #if CROWPANEL_NATIVE_RADAR
  runtime.orient(croworientation::forLayout(gLayout,menuOpen));
-#endif
  if(menuOpen){
 #if CROWPANEL_HORIZON
   horizonLive.invalidate();

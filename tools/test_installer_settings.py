@@ -46,7 +46,7 @@ TEST = r"""
     const expected = {
       cyd: {Uniden:"info ibmatch colsrc frame acol btns",Classic:"info ibmatch colsrc frame acol btns",Nexus:"info ibmatch colsrc frame acol btns",Redline:"info ibmatch btns","Valentine One":"btns",Scope:"btns",Horizon:"btns",Strata:"btns"},
       t4s3: {Uniden:"colsrc frame acol",Classic:"colsrc frame acol",Nexus:"colsrc frame acol",Redline:"","Valentine One":"",Scope:"",Horizon:"",Strata:""},
-      crowpanel:{Strata:"",Classic:"layout",Uniden:"layout",Horizon:""}
+      crowpanel:{Strata:"layout",Classic:"layout",Uniden:"layout",Horizon:"layout"}
     };
     let count=0;
     for (const b of Object.keys(expected)) {
@@ -103,7 +103,7 @@ TEST = r"""
     pick("t4s3","Uniden"); check($("setBody").disabled,"LilyGO change requires fresh confirmation");
     $("bConfirmLook").click(); check(shown("frame"),"Uniden colors");
     connectFake("crowpanel_strata","real","ui=lvgl-experimental");
-    check(!$("setBody").disabled && shown("bright") && !shown("layout") && !shown("calib") && !shown("btns"),"CrowPanel native controls");
+    check(!$("setBody").disabled && shown("bright") && shown("layout") && canSet("layout") && !shown("calib") && !shown("btns"),"CrowPanel native controls");
     connectFake("crowpanel_classic","real","ui=lvgl-experimental");
     check(selectedLook()==="Classic"&&shown("layout")&&canSet("layout")&&!shown("calib"),"CrowPanel Classic controls");
     setValue("layout",0);check(writes.pop()==="!set layout 0\n","Classic layout command");
@@ -111,7 +111,7 @@ TEST = r"""
     connectFake("crowpanel_uniden","demo","ui=lvgl-experimental");
     check(selectedLook()==="Uniden"&&shown("layout")&&$("bFind").hidden,"CrowPanel Uniden controls");
     connectFake("crowpanel_horizon","real","ui=lvgl-experimental");
-    check(selectedLook()==="Horizon"&&canSet("bright")&&shown("link")&&!shown("layout")&&!shown("btns"),"CrowPanel Horizon controls");
+    check(selectedLook()==="Horizon"&&canSet("bright")&&shown("link")&&shown("layout")&&canSet("layout")&&!shown("btns"),"CrowPanel Horizon controls");
     connectFake("crowpanel_strata","real","colsrc=0 frame=1 ibmatch=0 btns=1");
     check($("setBody").disabled,"older CrowPanel UI not assumed compatible");
     connectFake("cyd","demo","colsrc=0 frame=1 ibmatch=1 btns=1");

@@ -424,8 +424,8 @@ const SETTINGS_CAPS = {
     Nexus: ["colsrc","frame","acol"],
     Redline: [], "Valentine One": [], Scope: [], Horizon: [], Strata: []
   },
-  // Native Classic and Uniden support core layout commands; colors and other options stay on the device.
-  crowpanel: {Strata: [], Classic: ["layout"], Uniden: ["layout"], Horizon: []}
+  // Every CrowPanel look supports the core layout command; colors and other options stay on the device.
+  crowpanel: {Strata: ["layout"], Classic: ["layout"], Uniden: ["layout"], Horizon: ["layout"]}
 };
 const DEVICE_TIPS = {
   Strata: "On the display, choose your home panel, vehicle make/model, logo style, accent color, clock format and time zone. Manual Pi reporting is available when the Pi is linked.",
@@ -535,10 +535,10 @@ function refreshSettings() {
   let tip = caps ? DEVICE_TIPS[look] || "" : "";
   if (board === "crowpanel" && caps) {
     const tips = {
-      Strata: "Settings > Display: Information panel, Accent color, Vehicle branding and (when connected) Pi indicator. Settings > Clock: format, time zone, local clock and RTC status. Settings > Alert buttons: alert controls.",
+      Strata: "Settings > Display: Information panel, Accent color, Screen layout and Vehicle branding. Settings > System: Pi indicator (when connected). Settings > Clock: format, time zone, local clock and RTC status. Settings > Alert buttons: alert controls.",
       Classic: "Settings > Display: Information panel, Accent color and Screen layout. Settings > Alert buttons: alert controls.",
       Uniden: "Settings > Display: Information panel, Accent color, Screen layout and Scanning bar (on/off).",
-      Horizon: "Settings > Display: Landscape scene. Settings > Alert buttons: alert controls."
+      Horizon: "Settings > Display: Landscape scene and Screen layout. Settings > Alert buttons: alert controls."
     };
     tip = tips[look] + " Settings > Connections: Wi-Fi setup. Settings > System: Software update and Diagnostics.";
   }
