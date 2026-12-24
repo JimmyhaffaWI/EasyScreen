@@ -194,6 +194,13 @@ jobs:
           done
           cp images/spotter_esp32-full-0x0.bin images/spotter_esp32c5-full-0x0.bin out/
           ls -l out
+          # The release page gets one zip per hardware family; out/ stays as it is for the dist/ refresh.
+          mkdir -p assets
+          (cd out && zip -q ../assets/EasyScreen-CYD.zip cyd[-_]*)
+          (cd out && zip -q ../assets/EasyScreen-T4S3.zip t4s3[-_]*)
+          (cd out && zip -q ../assets/EasyScreen-CrowPanel.zip crowpanel_*)
+          cp out/spotter_*-full-0x0.bin assets/
+          ls -l assets
       - name: Refuse superseded automatic release
         if: github.event_name == 'workflow_run'
         env:
@@ -206,7 +213,7 @@ jobs:
           tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ needs.version.outputs.source }}
           name: EasyScreen ${{ needs.version.outputs.tag }}
-          files: out/*
+          files: assets/*
           generate_release_notes: true
           fail_on_unmatched_files: true
           prerelease: ${{ contains(needs.version.outputs.tag, '-') }}

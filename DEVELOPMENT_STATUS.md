@@ -10,6 +10,7 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 - 1.5.18: the Pi can update the 5 GHz (ESP32-C5) Spotter.
 - Pi (2026-12-23): radio channels come from the FCC license database (pi/freqs/, one file per state, plus index.json); sweeps narrowed to the area; second dongle stays on VHF unless there is none or second_band = uhf.
 - Encounter-accuracy and bug-fixes work is merged to main.
+- Branch zip-release-assets (unmerged): release page gets one zip per hardware family plus the two Spotter images; dist/ is unchanged. Packaging step tested locally; no real release yet.
 
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.
