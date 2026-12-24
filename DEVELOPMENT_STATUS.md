@@ -14,6 +14,7 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 - Installer is now dist/installer.html (same site link): downloads firmware from the dist/ folders when used; dist/previous/ is the fallback release, filled by release.yml.
 - Git history was rewritten 2026-12-24 to remove old installer pages and firmware. Re-clone; never push from an older clone.
 - 1.5.20 (release triggered 2026-12-24): CrowPanel "Screen layout" opens a list instead of cycling. Host tests and crowpanel_strata build passed; not tried on hardware.
+- 1.5.20 OTA update confirmed on hardware by the owner (CrowPanel, 2026-12-24).
 
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.
