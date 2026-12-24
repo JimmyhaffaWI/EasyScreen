@@ -2,21 +2,23 @@
 // Strata uses its existing 320x240 design grid mapped to the native
 // 480x320 panel. Use the same visible row table for drawing and tapping.
 namespace crowmenu {
-enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=17 };
+enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=17, Layouts=23 };
 enum class Item {
  None, OpenDisplay, OpenClock, OpenConnections, OpenSystem, AlertButtons,
  Brightness, Layout, InfoPanel, Accent, OpenVehicle, PiIndicator,
  VehicleMake, VehicleModel, LogoStyle, ClockFormat, TimeZone, SetClock, RtcStatus,
  RadarLink, SelectDetector, PairPhone, PairedPhones, WifiSetup,
- SoftwareUpdate, Diagnostics, ScanBar, HorizonScene, PiStatus
+ SoftwareUpdate, Diagnostics, ScanBar, HorizonScene, PiStatus,
+ LayoutNormal, LayoutFlip, LayoutHud, LayoutHudFlip // keep together, in LY_ order
 };
 constexpr int rowLeft=8,rowWidth=304,rowTop=36,rowStep=40,rowHeight=36,capacity=5;
 constexpr int rowY(int i){return rowTop+i*rowStep;}
-inline int parent(int page){return page==Vehicle?Display:Root;}
+inline int parent(int page){return page==Vehicle||page==Layouts?Display:Root;}
 inline const char* title(int page){
  switch(page){
   case Display:return "DISPLAY";
   case Vehicle:return "VEHICLE BRANDING";
+  case Layouts:return "SCREEN LAYOUT";
   case Clock:return "CLOCK";
   case Connections:return "CONNECTIONS";
   case System:return "SYSTEM";
@@ -48,6 +50,8 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
    if(uniden)r.add(I::ScanBar);
    else if(!classic)r.add(I::OpenVehicle);
    break;
+  case Layouts:
+   r.add(I::LayoutNormal);r.add(I::LayoutFlip);r.add(I::LayoutHud);r.add(I::LayoutHudFlip);break;
   case Vehicle:
    r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;
   case Clock:
@@ -77,6 +81,10 @@ inline const char* label(Item i){
   case I::HorizonScene:return "Landscape scene";
   case I::PiStatus:return "Pi connection";
   case I::Layout:return "Screen layout";
+  case I::LayoutNormal:return "Normal";
+  case I::LayoutFlip:return "Flip";
+  case I::LayoutHud:return "HUD";
+  case I::LayoutHudFlip:return "HUD flip";
   case I::InfoPanel:return "Information panel";
   case I::Accent:return "Accent color";
   case I::OpenVehicle:return "Vehicle branding";

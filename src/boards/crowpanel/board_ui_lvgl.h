@@ -844,6 +844,8 @@ static void drawMenu(){
    case I::PiStatus:value=piView().down?"Needs attention":"Connected";break;
 #endif
    case I::Layout:value=LY_NAME[gLayout>=0&&gLayout<LY_N?gLayout:LY_NORMAL];break;
+   case I::LayoutNormal:case I::LayoutFlip:case I::LayoutHud:case I::LayoutHudFlip:
+    value=(int)item-(int)I::LayoutNormal==gLayout?"Selected":"";break;
    case I::InfoPanel:
 #if CROWPANEL_NATIVE_RADAR
  value=classicInfoName();
@@ -944,7 +946,9 @@ static void menuTap(int x,int y){
 #endif
    break;
   case I::PiStatus:return;
-  case I::Layout:gLayout=(gLayout>=0&&gLayout<LY_N?(gLayout+1)%LY_N:LY_NORMAL);prefs.putUChar("layout",(uint8_t)gLayout);requestRebuild();break;
+  case I::Layout:menuPage=crowmenu::Layouts;break;
+  case I::LayoutNormal:case I::LayoutFlip:case I::LayoutHud:case I::LayoutHudFlip:
+   gLayout=(int)item-(int)I::LayoutNormal;prefs.putUChar("layout",(uint8_t)gLayout);menuPage=crowmenu::Display;requestRebuild();break;
   case I::InfoPanel:
 #if CROWPANEL_NATIVE_RADAR
  classicPickerPage=0;menuPage=CLASSIC_INFO;

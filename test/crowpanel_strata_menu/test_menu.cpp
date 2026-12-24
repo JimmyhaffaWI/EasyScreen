@@ -10,7 +10,7 @@ static bool has(Rows m,Item item){
 int main(){
  using I=Item;
  for(bool demo:{false,true})for(bool pi:{false,true}){
-  for(int page:{Root,Display,Vehicle,Clock,Connections,System}){
+  for(int page:{Root,Display,Vehicle,Clock,Connections,System,Layouts}){
    auto m=rows(page,pi,demo);
    assert(m.count>0&&m.count<=capacity);
    for(int i=0;i<capacity;i++){
@@ -26,6 +26,9 @@ int main(){
    assert(rowY(m.count-1)+rowHeight<=240);
   }
   assert(has(rows(Root,pi,demo),I::AlertButtons));
+  auto layouts=rows(Layouts,pi,demo);
+  assert(layouts.count==4&&layouts.items[0]==I::LayoutNormal&&layouts.items[3]==I::LayoutHudFlip);
+  assert(parent(Layouts)==Display);
   auto display=rows(Display,pi,demo);
   assert(has(display,I::Brightness)&&has(display,I::OpenVehicle)&&has(display,I::Layout)&&!has(display,I::PiIndicator));
   assert(display.count==5);
