@@ -135,7 +135,7 @@ An ESP32-C5 board (external antenna) can run beside the 2.4 GHz Spotter. It list
 Bluetooth, no 4.9 GHz) and never transmits. Its hello has a sixth field: `I|fw|label|pos|schema|5`.
 
 1. Build: `pio run -e spotter_esp32c5` → `.pio/build/spotter_esp32c5/spotter_esp32c5-full-0x0.bin`.
-2. Flash: installer page > Spotter tab > "A .bin file I choose". Use the board's USB port marked **UART**.
+2. Flash: installer page > Spotter tab > "Second Spotter, 5 GHz (ESP32-C5)". Use the board's USB port marked **UART**.
 3. Plug both Spotters into the Pi (the C5 by its UART port). The Pi tells them apart by their hello.
 
 `[spotter] port2` in `/etc/easyscreen-pi.conf` is `auto` by default.
