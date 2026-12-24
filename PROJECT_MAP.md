@@ -1,8 +1,23 @@
 # EasyScreen project map
 
-Verified tracked paths from main tree `4a577e1ecc64d016821d7cfb219264b4e73d7a28`. This is a navigation index, not a verified call graph; inspect the selected file before editing. Keep this index current when paths change. Read AGENTS.md first.
+Navigation index, not a call graph; inspect the selected file before editing. Add, move or remove entries when paths change. Read AGENTS.md first. Uniden keeps the legacy `cyd_vortex` paths. Skip generated dist files, preview images, fonts and vendored libraries.
 
-Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared application code, `src/boards/` for board-specific UI, `pi/easyscreen_pi/` for Pi modules, and `index.html` / `tools/tool_template.html` for installer work. Uniden retains legacy `cyd_vortex` paths. Generated distributions, preview images and vendored libraries are intentionally excluded from routine source discovery.
+## Where to look
+| Task | Start here |
+|---|---|
+| Build targets | `platformio.ini` |
+| Shared display behavior | `src/core/app.cpp` |
+| Detector protocols | `src/core/*_protocol.h`, `src/core/ble_task.h` |
+| CYD screens | `src/boards/cyd/` (Uniden: `src/boards/cyd_vortex/`) |
+| CrowPanel / T4-S3 screens | `src/boards/crowpanel/`, `src/boards/t4s3/` |
+| Shared theme drawing and settings | `src/boards/*_style.h`, `src/boards/theme_opts.h` |
+| Web installer | `tools/tool_template.html`, `tools/make_tool.py`, `index.html` |
+| Pi phone pages | `pi/easyscreen_pi/web.py` |
+| Pi alerts, accuracy, replay | `pi/easyscreen_pi/hub.py`, `rules.py`, `learning.py`, `replay.py` |
+| Pi radio channels | `pi/easyscreen_pi/sdr.py`, `radio.py`, `freqs.py`, `pi/freqs/` |
+| Pi USB storage and backup | `pi/easyscreen_pi/usb_setup.py`, `secure_*.py`, `backup_*.py` |
+| Spotter | `src/spotter/`, `pi/easyscreen_pi/spotter.py` |
+| Release and CI | `.github/workflows/`, `tools/select_ci.py` |
 
 ## Firmware core
 
@@ -111,6 +126,8 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `src/boards/t4s3/t4s3_valentine.h`
 - `src/boards/uniden_style.h`
 - `src/boards/valentine_style.h`
+- `src/boards/theme_opts.h` — theme settings listed to the web installer.
+- `src/boards/t4s3/fonts/`, `src/boards/cyd_vortex/fonts/`, `src/boards/cyd/*pt7b.h` — generated fonts; skip.
 
 ## Diagnostics and Spotter
 
@@ -167,6 +184,12 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/tests/test_hardware_test_reliability.py`
 - `pi/tests/test_hardware_test_r8.py` — lifetime pin, sanitized cryptsetup evidence, report-bound recovery, dependency handling.
 - `pi/tests/test_replacement.py` — R9 original exclusion, tested-spare proof, two-copy authentication/capacity, maintenance lock, cancellation and reopen tests.
+- `pi/easyscreen_pi/backup_*.py` — encrypted backup, verify, restore, jobs.
+- `pi/easyscreen_pi/secure_storage.py`, `secure_enrollment.py`, `storage_diagnostics.py`, `usb_setup.py`, `setup_worker.py`, `tls.py` — encrypted USB setup.
+- `pi/easyscreen_pi/migration_identity.py`, `migration_plan.py`, `migration_proof.py` — migration safety.
+- `pi/easyscreen_pi/rules.py`, `replay.py` — alert combination rule and replay.
+- `pi/freqs/` — per-state channel data; do not read the .gz files.
+- `pi/tests/test_*.py` — includes backup, storage, sharing and USB setup tests.
 
 ## Installer, build and release
 
@@ -259,6 +282,7 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `tests/crowpanel_dirty_host.cpp`
 - `tests/crowpanel_render_host.cpp`
 - `tests/crowpanel_touch_host.cpp`
+- `test/pi/bughunt_test.py`, `test/pi/dual_spotter_test.py`, `test/pi/replay_test.py`
 
 ## Documentation
 
@@ -279,6 +303,8 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `pi/easyscreen_pi/computer_migration.py` — R10A authenticated SD archive + independent computer-file readback, offline replacement and supervised resume. No format HTTP route.
 - `pi/tests/test_computer_migration.py` — R10A durable evidence, full-file readback, reserved original mount, physical exclusion, pre-write reauthentication and offline-only checks.
 - `pi/tests/test_frozen_database.py` — R10A.1 real SQLite journal recovery regressions; source remains read-only, journal recovery only on independent private clone.
+- `docs/ARCHITECTURE.md`, `docs/ALERT_OUTCOMES.md`, `docs/REPLAY.md`, `docs/SHARING_CONSENT.md`
+- `docs/DEVELOPMENT_HISTORY.md` — archive; do not read by default.
 
 ## Batch 9 archive export
 - `pi/easyscreen_pi/report_envelope.py` — optional privacy-preserving archival wrapper for a format-1 aggregate.
@@ -311,14 +337,3 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `docs/preview_tools/strata.cpp`, `docs/preview_tools/render_strata.py` — host adapter for shared Strata firmware drawing geometry; native landscape dimensions, synthetic data and substitute fonts.
 
 - `pi/easyscreen_pi/privacy.py`: consent text version and the last privacy check on outgoing reports.
-
-## Added 2026-12-24
-- `pi/easyscreen_pi/backup_*.py` — encrypted backup, verify, restore and jobs.
-- `pi/easyscreen_pi/secure_storage.py`, `secure_enrollment.py`, `storage_diagnostics.py`, `usb_setup.py`, `setup_worker.py`, `tls.py` — encrypted USB setup.
-- `pi/easyscreen_pi/migration_identity.py`, `migration_plan.py`, `migration_proof.py` — migration safety.
-- `pi/easyscreen_pi/rules.py`, `replay.py` — alert combination rule and historical replay.
-- `pi/freqs/` — per-state radio channel data (generated; do not read the .gz files).
-- `src/boards/theme_opts.h` — theme settings listed to the web installer.
-- `src/boards/t4s3/fonts/`, `src/boards/cyd_vortex/fonts/`, `src/boards/cyd/*pt7b.h` — generated fonts; skip.
-- `test/pi/bughunt_test.py`, `dual_spotter_test.py`, `replay_test.py`; `pi/tests/test_*.py` for backup, storage, sharing and USB setup.
-- `docs/ARCHITECTURE.md`, `ALERT_OUTCOMES.md`, `REPLAY.md`, `SHARING_CONSENT.md`, `DEVELOPMENT_HISTORY.md` (archive).

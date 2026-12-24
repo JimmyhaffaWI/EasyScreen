@@ -11,6 +11,7 @@
 - Start with PROJECT_MAP.md and DEVELOPMENT_STATUS.md when present. Retrieve exact paths directly; use narrowly scoped searches only when the index is missing or stale.
 - Reuse verified source reads for the same revision; inspect changed files and dependencies rather than rescanning the repository.
 - Prefer small targeted operations and consolidate related changes and tests. Do not poll CI repeatedly or create background monitoring unless explicitly requested. Check results at batch completion or on request; never claim unverified success.
+- Keep DEVELOPMENT_STATUS.md under about 60 lines: replace old state, move detail worth keeping to docs/DEVELOPMENT_HISTORY.md, and do not read that archive by default. Add new source files to PROJECT_MAP.md in the same change.
 - Keep project maps and checkpoints accurate when changing paths, interfaces or development status. Record blockers and the next actionable step.
 - Documentation-only changes do not require firmware or executable rebuilds unless they affect build inputs or required checks.
 
