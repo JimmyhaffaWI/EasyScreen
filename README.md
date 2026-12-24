@@ -31,6 +31,27 @@ All three display families share the same detector protocol code and support the
 
 Some combinations still need physical testing. R9 (non-W) has not been tested separately but should work the same as the R9W; DS1 support is early, and DS1 and V1 Gen2 have been physically tested on the T4-S3 but not yet on the CYD. Shared code does not mean every combination has been hardware-validated. Check the installer for current support details.
 
+## Equipment needed for each function
+
+The display and detector work on their own. Everything from the Pi box down is optional.
+
+| Function | What you need |
+| --- | --- |
+| Radar and laser alerts on screen | A supported display and detector (listed above), and USB power |
+| First-time setup of the display | A computer with Chrome or Edge and a USB data cable |
+| Phone apps such as R/Tach | The above, plus your phone |
+| Over-the-air display updates | A Wi-Fi network |
+| **Pi box** (needed for every row below) | Raspberry Pi 3 or later, 16 GB+ microSD card, 2.5 A car USB supply (a Pi 5 needs more), display firmware 1.3.0 or later, and a phone or computer for its web page |
+| Police gear detection over Bluetooth and 2.4 GHz Wi-Fi | Spotter: a classic ESP32 board (such as ESP32-WROOM-32U with a 2.4 GHz antenna) and a USB data cable |
+| 5 GHz Wi-Fi detection | A second Spotter: an ESP32-C5 board, connected by its **UART** port |
+| 700/800 MHz radio and FirstNet Band 14 activity | RTL-SDR (such as Nooelec NESDR Smart v5) with a 700-800 MHz antenna |
+| VHF or UHF radio activity | A second RTL-SDR with a VHF or UHF antenna, matching what your area uses |
+| Channels that follow your location, places on the map | USB GPS puck (u-blox) |
+| Drive log, learning, offline maps | USB flash drive (8 GB+ for maps) |
+| Backup of the Pi's data | The USB drive above and somewhere to keep the copy; see [backup and restore](pi/BACKUP.md) |
+
+A Raspberry Pi has four USB ports. With more than four USB devices (for example two Spotters, two RTL-SDRs, GPS and a flash drive), add a USB hub, preferably a powered one.
+
 ## Choose your look
 
 Eight looks are available on CYD and LilyGO T4-S3; the CrowPanel Advance supports Strata, Classic, Uniden and Horizon. Choose your exact board in the installer to see its available looks. Here are examples of the home and radar alert screens.
