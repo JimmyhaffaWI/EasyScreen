@@ -219,7 +219,8 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 
 <div class="card"><h2><i>2</i> Flash the Spotter</h2>
  <div class="mu">Plug the Spotter's ESP32 into this computer with a USB cable. Flashing <b>wipes the whole chip</b> first (any other firmware and its settings go), then writes the Spotter firmware — built <span id="spTime"></span>.</div>
- <label class="radio"><input type="radio" name="spfw" value="real" checked> Spotter firmware</label>
+ <label class="radio"><input type="radio" name="spfw" value="real" checked> Spotter firmware (ESP32, 2.4 GHz)</label>
+ <label class="radio"><input type="radio" name="spfw" value="five"> Second Spotter, 5 GHz (ESP32-C5): use the board's USB port marked <b>UART</b></label>
  <label class="radio"><input type="radio" name="spfw" value="file"> A .bin file I choose: <input type="file" id="spFile" accept=".bin"></label>
  <div class="row"><button id="spFlash" class="pri">Flash Spotter</button><span class="mu" id="spFlashMsg">Pick the ESP32's port when asked (often "CP210x" or "CH340").</span></div>
  <div class="bar"><div id="spBar"></div></div><div class="mu" id="spTxt"></div>
@@ -327,6 +328,9 @@ document.querySelectorAll(".bdb").forEach(x => { x.onclick = () => selectBoard(x
 const $ = id => document.getElementById(id);
 const CDNS = ["https://cdn.jsdelivr.net/npm/esptool-js@0.6.0/bundle.js","https://unpkg.com/esptool-js@0.6.0/bundle.js",
               "https://cdn.jsdelivr.net/npm/esptool-js@0.5.4/bundle.js","https://unpkg.com/esptool-js@0.5.4/bundle.js"];
+// The ESP32-C5 needs a newer library: 0.6.0 recognises chips by a fixed list of signatures and fails on a C5 that is not on it.
+const CDNS_C5 = ["https://cdn.jsdelivr.net/npm/esptool-js@0.7.1/bundle.js","https://unpkg.com/esptool-js@0.7.1/bundle.js"];
+const SPOTTER5_FW = "spotter/dist/spotter_esp32c5-full-0x0.bin";
 const COLORS = ["#ff1e14","#286eff","#00dc3c","#ff8200","#ffe600","#ffffff","#b43cff"];
 let port = null, reader = null, writer = null, reading = false, dumpBuf = "", dumpTimer = null, capture = false, fullLog = "";
 let lists = {B:[],L:[],C:[],A:[],I:[]}, cfg = null, flashing = false, spMode = false;
@@ -737,9 +741,9 @@ $("bWifi").onclick = async () => {
   try { await cmd("wifi 1"); $("updMsg").textContent = "The display's Wi-Fi is on for 20 minutes: join R8CYD-LOG (password: Menu > Diagnostics on the display; before 1.5.17 update123), open http://192.168.4.1/update"; }
   catch (e) { $("updMsg").textContent = "Connect to the display first (step 2), or use Menu > Diagnostics > Wi-Fi on the display."; }
 };
-async function loadLib() {
+async function loadLib(urls = CDNS) {
   let err;
-  for (const u of CDNS) { try { const m = await import(u); if (m.ESPLoader && m.Transport) return m; } catch (e) { err = e; } }
+  for (const u of urls) { try { const m = await import(u); if (m.ESPLoader && m.Transport) return m; } catch (e) { err = e; } }
   throw new Error("could not download the flashing library (are you online?) " + (err ? err.message : ""));
 }
 $("bFlash").onclick = async () => {
@@ -761,7 +765,7 @@ async function doFlash(bd, which, data, ui) {
   for (let attempt = 0; attempt < 2; attempt++) {          // a dropped byte at the fast speed is the usual cause of "Failed": retry once, slower
   try {
     if (writer || reader) { await closeConsole(); setConn(false); }
-    say(attempt ? "Retrying at a slower speed…" : "Downloading the flashing library…"); const lib = await loadLib();
+    say(attempt ? "Retrying at a slower speed…" : "Downloading the flashing library…"); const lib = await loadLib(bd === "spotter" && which !== "real" ? CDNS_C5 : CDNS);
     const term = {clean() {}, writeLine(d) { say(String(d).slice(0, 90)); }, write(d) {}};
     transport = new lib.Transport(port, true);
     const loader = new lib.ESPLoader({transport, baudrate: attempt ? 115200 : 460800, romBaudrate: 115200, terminal: term});
@@ -773,12 +777,16 @@ async function doFlash(bd, which, data, ui) {
       const got = String(chip).toUpperCase();
       const isS3 = got.includes("ESP32-S3");
       const isClassic = got.includes("ESP32") && !/ESP32-(S\d|C\d|H\d|P\d)/.test(got);
-      const ok = (bd === "t4s3" || bd === "crowpanel") ? isS3 : isClassic;
+      const isC5 = got.includes("ESP32-C5");
+      const ok = which === "five" ? isC5 : (bd === "t4s3" || bd === "crowpanel") ? isS3 : isClassic;
       if (!ok) {
         try { await loader.after("hard_reset"); } catch (e) {}
         try { await transport.disconnect(); } catch (e) {}
         port = null;                                     // reconnect cleanly on the next try
-        throw Object.assign(new Error(isS3 || isClassic
+        throw Object.assign(new Error(which === "five"
+          ? "this is not an ESP32-C5. Pick the other Spotter firmware for a classic ESP32 board. Nothing was changed on it."
+          : bd === "spotter" && isC5 ? "this is an ESP32-C5. Pick \"Second Spotter, 5 GHz\" above. Nothing was changed on it."
+          : isS3 || isClassic
           ? (bd === "spotter" ? "this is not a classic ESP32 (it looks like " + (isS3 ? "an ESP32-S3" : "a display") + "). The Spotter firmware needs a classic ESP32 board. Nothing was changed on it." : "wrong display picked. This looks like a " + (isS3 ? "ESP32-S3 display (LilyGO or CrowPanel)" : "2.8\" ESP32 Touch Display (CYD)") + ". Pick that one in step 3 and try again. Nothing was changed on your display.")
           : "this display isn't one EasyScreen supports yet. Nothing was changed on it."), {wrongBoard: true});
       }
@@ -802,7 +810,8 @@ async function doFlash(bd, which, data, ui) {
     try { await transport.disconnect(); } catch (e) {}
     if (bd === "spotter") {                           // no screen, nothing to reconnect to: opening its port again resets it
       port = null; setConn(false);
-      say("Done. The Spotter is flashed. Unplug it and power it from the car or a USB charger, then pair it (step 3), or watch it live in step 4.");
+      say(which === "five" ? "Done. The 5 GHz Spotter is flashed. Unplug it and plug it into the Pi by the same UART port."
+        : "Done. The Spotter is flashed. Unplug it and power it from the car or a USB charger, then pair it (step 3), or watch it live in step 4.");
       break;                                             // out of the retry loop: the buttons come back below
     }
     if (bd === "crowpanel") {
@@ -863,7 +872,7 @@ $("spFlash").onclick = async () => {
   let data;
   try {
     if (which === "file") { const f = $("spFile").files[0]; if (!f) { $("spFlashMsg").textContent = "Choose a .bin file first."; return; } data = new Uint8Array(await f.arrayBuffer()); }
-    else data = await fwBytes(FW.spotter.real);
+    else data = await fwBytes(which === "five" ? SPOTTER5_FW : FW.spotter.real);
     if (writer || reader) { await closeConsole(); spSetConn(false); port = null; }
     if (!port) port = await navigator.serial.requestPort();
   } catch (e) { $("spFlashMsg").textContent = "Cancelled: " + e.message; return; }
