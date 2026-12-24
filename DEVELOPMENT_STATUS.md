@@ -13,7 +13,7 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 - From the next release: release page gets one zip per hardware family plus the two Spotter images; dist/ is unchanged. Packaging step tested locally; no real release yet.
 - Installer is now dist/installer.html (same site link): downloads firmware from the dist/ folders when used; dist/previous/ is the fallback release, filled by release.yml.
 - Git history was rewritten 2026-12-24 to remove old installer pages and firmware. Re-clone; never push from an older clone.
-- Branch crowpanel-layout-menu (unmerged): CrowPanel "Screen layout" opens a list instead of cycling. Host tests and crowpanel_strata build passed; not tried on hardware.
+- On main for the next release: CrowPanel "Screen layout" opens a list instead of cycling. Host tests and crowpanel_strata build passed; not tried on hardware.
 
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.
