@@ -1,0 +1,14 @@
+{
+ "build_real": "Dec 23 2026 15:43:58",
+ "board_real": "t4s3_strata",
+ "file_real": "t4s3_strata-update.bin",
+ "size_real": 2498000,
+ "md5_real": "e51d2f464b1c52401e451c0150ba92a6",
+ "sha256_real": "70ecf00e170045d2c85f9ec574e30d365c5e5227965e5df51e8affd92325cd9b",
+ "build_demo": "Dec 23 2026 15:44:04",
+ "board_demo": "t4s3_strata",
+ "file_demo": "t4s3_strata_demo-update.bin",
+ "size_demo": 2199552,
+ "md5_demo": "15276ffc3c84d26f514d533f393b5084",
+ "sha256_demo": "e791b9ddf761f6d52af4b9961f4d9ceff8a8b6d333737ba31aab0d9f55d752fb"
+}

@@ -1,0 +1,14 @@
+{
+ "build_real": "Dec 23 2026 15:46:01",
+ "board_real": "cyd_strata",
+ "file_real": "cyd_strata-update.bin",
+ "size_real": 1779216,
+ "md5_real": "e0143051a4fdba50c41bfd7bfdc88805",
+ "sha256_real": "3a8e60f875babfe83f8e888a94f56314a4386fa2982330880856ed57cddfc805",
+ "build_demo": "Dec 23 2026 15:45:29",
+ "board_demo": "cyd_strata",
+ "file_demo": "cyd_strata_demo-update.bin",
+ "size_demo": 1424256,
+ "md5_demo": "46fc2bfd5794e818b47be51c74273259",
+ "sha256_demo": "f4446dea36d404fbd51a7335eaf250e5f518291a9904efe3781a757d77a36b52"
+}

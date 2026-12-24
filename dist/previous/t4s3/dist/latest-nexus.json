@@ -1,0 +1,14 @@
+{
+ "build_real": "Dec 23 2026 15:44:07",
+ "board_real": "t4s3_nexus",
+ "file_real": "t4s3_nexus-update.bin",
+ "size_real": 2304368,
+ "md5_real": "b5865af24e5938dbc8239bb39dabc3e8",
+ "sha256_real": "5685d51d207901396551657411980c57c640f2e350e669de34f3a7a276e8ebfb",
+ "build_demo": "Dec 23 2026 15:44:09",
+ "board_demo": "t4s3_nexus",
+ "file_demo": "t4s3_nexus_demo-update.bin",
+ "size_demo": 2005536,
+ "md5_demo": "cb097661d4b6db0c3bd96ded089c7549",
+ "sha256_demo": "12a7bfde7b160a556d3a04bef79d9acfe029b3aa72640e54381031253116156e"
+}

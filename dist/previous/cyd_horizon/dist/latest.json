@@ -1,0 +1,14 @@
+{
+ "build_real": "Dec 23 2026 15:45:44",
+ "board_real": "cyd_horizon",
+ "file_real": "cyd_horizon-update.bin",
+ "size_real": 1584128,
+ "md5_real": "01635ea4a49a761fc9a0736b94867781",
+ "sha256_real": "428371af7e0ea48cda13e3365a4b0d46f22911d78a9e90289139e88ecfa25318",
+ "build_demo": "Dec 23 2026 15:44:36",
+ "board_demo": "cyd_horizon",
+ "file_demo": "cyd_horizon_demo-update.bin",
+ "size_demo": 1228352,
+ "md5_demo": "146f70d8d290b6b3b0ed448fa93184d5",
+ "sha256_demo": "f060d929302fd04df0083bef88e79371e0bced824206f65d93058d68862a567a"
+}

@@ -11,6 +11,7 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 - Pi (2026-12-23): radio channels come from the FCC license database (pi/freqs/, one file per state, plus index.json); sweeps narrowed to the area; second dongle stays on VHF unless there is none or second_band = uhf.
 - Encounter-accuracy and bug-fixes work is merged to main.
 - From the next release: release page gets one zip per hardware family plus the two Spotter images; dist/ is unchanged. Packaging step tested locally; no real release yet.
+- Installer is now dist/installer.html (same site link): downloads firmware from the dist/ folders when used; dist/previous/ is the fallback release, filled by release.yml.
 
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.

@@ -147,6 +147,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <label class="radio"><input type="radio" name="fw" value="real" checked> Real build (talks to your detector) — built <span id="tReal"></span></label>
  <label class="radio"><input type="radio" name="fw" value="demo"> Demo build (fake alerts, no detector needed) — built <span id="tDemo"></span></label>
  <label class="radio"><input type="radio" name="fw" value="file"> A .bin file I choose: <input type="file" id="fFile" accept=".bin"></label>
+ <label class="radio"><input type="checkbox" id="fwPrev"> Use the previous release instead (if the newest one gives trouble)</label>
  <div class="row"><button id="bFlash" class="pri">Flash to display</button><span class="mu" id="flashMsg">Writes the whole image at address 0x0. Saved settings may reset. Needs an internet connection the first time (downloads the flashing library).</span></div>
  <div class="bar"><div id="pbar"></div></div><div class="mu" id="pTxt"></div>
 <div data-bd="cyd" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bd,#ddd)">
@@ -279,15 +280,35 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
 </div>
 <script>
 "use strict";
-// firmware images, raw-deflate compressed then base64
-const FW = __FW__;            // firmware images per board (raw-deflate + base64)
+const FW = __FW__;            // firmware image paths per board, from the repository root
 const BOARDS = __BOARDS__;    // per-board settings, built from <board>/tools/board.json
 let board = null;
 let themeIdx = 0;             // look chosen for the board (CYD: Uniden, Classic, Uniden LVGL); 0 = the board's default build
-function fwFor(which) { const f = FW[board], t = f.t && f.t[themeIdx]; return (t || f)[which]; }
+function fwFor(which) { const f = FW[board] || {}, t = f.t && f.t[themeIdx]; return (t || f)[which]; }
+// The page sits in dist/, next to the board folders. A saved copy (file://) reads them from GitHub instead.
+const BASE = location.protocol === "file:" ? "https://raw.githubusercontent.com/JimmyhaffaWI/EasyScreen/__PI_BRANCH__/" : new URL("../", location.href).href;
+const usePrev = () => !!($("fwPrev") && $("fwPrev").checked);
+const fwUrl = path => BASE + (usePrev() ? "dist/previous/" : "") + path;
+async function getFile(url) {
+  const r = await fetch(url, {cache: "no-cache"});
+  if (!r.ok) throw new Error("could not download " + url.slice(BASE.length) + " (" + r.status + ")");
+  return r;
+}
+// Build time of an image, from the update manifest beside it.
+async function buildTime(path, which) {
+  const env = path.split("/").pop().replace(/(_demo)?-full-0x0\.bin$/, "");
+  const name = env.startsWith("t4s3_") ? "latest-" + env.slice(5) + ".json" : "latest.json";
+  try { return (await (await getFile(fwUrl(path.replace(/[^/]+$/, name)))).json())["build_" + which] || ""; } catch (e) { return ""; }
+}
+getFile(BASE + "src/core/fw_version.h").then(r => r.text()).then(t => {
+  const m = t.match(/FW_VERSION "([^"]+)"/);
+  if (m) document.querySelectorAll(".fwver").forEach(x => { x.textContent = m[1]; });
+}).catch(() => {});
 function showTimes() {
-  const b = BOARDS[board], t = b.themes && b.themes[themeIdx] || b;
-  $("tReal").textContent = t.realTime; $("tDemo").textContent = t.demoTime;
+  for (const [which, id] of [["real", "tReal"], ["demo", "tDemo"]]) {
+    const path = fwFor(which), key = board + themeIdx + usePrev(); $(id).textContent = "";
+    if (path) buildTime(path, which).then(v => { if (key === board + themeIdx + usePrev()) $(id).textContent = v; });
+  }
   document.querySelectorAll(".thb").forEach(x => x.classList.toggle("sel", x.dataset.bd === board && +x.dataset.th === themeIdx));
   document.querySelectorAll(".thmset").forEach(x => { x.hidden = x.dataset.bd !== board || +x.dataset.th !== themeIdx; });
 }
@@ -698,15 +719,16 @@ $("bTheme").onclick = () => {
 showTheme();
 
 // ---------- flashing
-async function fwBytes(b64) {
-  const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
-  const ds = new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream("deflate-raw")));
-  return new Uint8Array(await ds.arrayBuffer());
+if ($("fwPrev")) $("fwPrev").onchange = () => { if (board) showTimes(); };
+async function fwBytes(path) {
+  if (!path) throw new Error("no firmware listed for this choice");
+  return new Uint8Array(await (await getFile(fwUrl(path))).arrayBuffer());
 }
 $("bUpd").onclick = async () => {
   const which = document.querySelector("input[name=fw]:checked").value;
   if (!board || which === "file") { $("updMsg").textContent = "Choose the Real or Demo build above first."; return; }
-  const all = await fwBytes(fwFor(which));
+  let all;
+  try { all = await fwBytes(fwFor(which)); } catch (e) { $("updMsg").textContent = e.message; return; }
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([all.slice(0x10000)], {type: "application/octet-stream"}));
   a.download = board + (which === "demo" ? "_demo" : "") + "-update.bin"; a.click();
   $("updMsg").textContent = "Saved " + a.download + ".";
@@ -834,7 +856,6 @@ document.querySelectorAll(".tabs button").forEach(b => { b.onclick = () => showT
 if (location.hash === "#spotter") showTab("spotter");
 
 // ---------- Spotter: flash
-if (BOARDS.spotter) $("spTime").textContent = BOARDS.spotter.realTime;
 if (!("serial" in navigator)) { $("spFlash").disabled = true; $("spConn").disabled = true; $("spFlashMsg").textContent = "This browser can't talk to USB serial ports. Open this page in Chrome or Edge on a computer."; }
 $("spFile").onchange = () => { document.querySelector("input[name=spfw][value=file]").checked = true; };
 $("spFlash").onclick = async () => {

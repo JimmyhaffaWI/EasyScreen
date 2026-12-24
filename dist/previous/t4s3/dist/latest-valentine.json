@@ -1,0 +1,14 @@
+{
+ "build_real": "Dec 23 2026 15:45:47",
+ "board_real": "t4s3_valentine",
+ "file_real": "t4s3_valentine-update.bin",
+ "size_real": 2288624,
+ "md5_real": "01f760583a56c9765cd8dd3cdcee5391",
+ "sha256_real": "2ffad38ef096691330ab6232a5ec193bc41005607dc75e939eaf080b96616463",
+ "build_demo": "Dec 23 2026 15:43:59",
+ "board_demo": "t4s3_valentine",
+ "file_demo": "t4s3_valentine_demo-update.bin",
+ "size_demo": 1989568,
+ "md5_demo": "9b9f1bdcba9fdde3edf1a1f6aaba5d82",
+ "sha256_demo": "5a62f2f33f90377d00df4dd6bfb9c2f1e3be1aedce9f24938f9a5ffe3a778332"
+}

@@ -19,7 +19,7 @@ def select(paths):
                     "tools/test_crowpanel_catalog.py",
                     "tools/select_ci.py", ".github/workflows/pi-storage-validation.yml",
                     ".github/workflows/installer-settings.yml",
-                    ".github/workflows/installer-refresh.yml", "index.html") or re.fullmatch(r"dist/EasyScreen-\d+\.\d+(?:\.\d+)?\.html", path):
+                    ".github/workflows/installer-refresh.yml", "index.html") or re.fullmatch(r"dist/(installer\.html|previous/.*)", path) or re.fullmatch(r"dist/EasyScreen-\d+\.\d+(?:\.\d+)?\.html", path):
             continue
         # Exact allowlist: cosmetic header included only under Strata theme guards.
         if path == "src/boards/strata_style.h":
