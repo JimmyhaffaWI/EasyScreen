@@ -20,7 +20,7 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.
 - "Check the drive" fix (Pi 0.3.35) on a real Pi.
-- 5 GHz Spotter (C5): second-Spotter support and Pi updates.
+- 5 GHz Spotter (C5): Pi updates. (Installer flash and Pi detection confirmed by the owner 2026-12-24, with both Spotters and both SDRs on the CrowPanel.)
 - Encounter timeline, sensor health, replay and accuracy pages (Pi 0.3.31-0.3.33) on a Pi.
 - Display bug-hunt fixes (1.5.15), log page password (1.5.17), web installer theme settings (1.5.16) on boards.
 - 1.5.19 and 2026-12-23 Pi radio changes: no hardware result recorded.

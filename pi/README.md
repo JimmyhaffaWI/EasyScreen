@@ -14,6 +14,8 @@ Spotter (ESP32) ── USB ──> Raspberry Pi + RTL-SDR (+ GPS puck) ── Bl
 - **The display stays in charge.** If the Pi is off, still starting up or broken, the detector and your phone keep
   working.
 
+**What to buy:** see [equipment needed for each function](../README.md#equipment-needed-for-each-pi--spotter-function).
+
 ## What the Pi decides
 
 | On the display | Means | Alert? |
