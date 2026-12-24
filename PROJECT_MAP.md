@@ -311,3 +311,14 @@ Start with `platformio.ini` for build targets, `src/core/app.cpp` for shared app
 - `docs/preview_tools/strata.cpp`, `docs/preview_tools/render_strata.py` — host adapter for shared Strata firmware drawing geometry; native landscape dimensions, synthetic data and substitute fonts.
 
 - `pi/easyscreen_pi/privacy.py`: consent text version and the last privacy check on outgoing reports.
+
+## Added 2026-12-24
+- `pi/easyscreen_pi/backup_*.py` — encrypted backup, verify, restore and jobs.
+- `pi/easyscreen_pi/secure_storage.py`, `secure_enrollment.py`, `storage_diagnostics.py`, `usb_setup.py`, `setup_worker.py`, `tls.py` — encrypted USB setup.
+- `pi/easyscreen_pi/migration_identity.py`, `migration_plan.py`, `migration_proof.py` — migration safety.
+- `pi/easyscreen_pi/rules.py`, `replay.py` — alert combination rule and historical replay.
+- `pi/freqs/` — per-state radio channel data (generated; do not read the .gz files).
+- `src/boards/theme_opts.h` — theme settings listed to the web installer.
+- `src/boards/t4s3/fonts/`, `src/boards/cyd_vortex/fonts/`, `src/boards/cyd/*pt7b.h` — generated fonts; skip.
+- `test/pi/bughunt_test.py`, `dual_spotter_test.py`, `replay_test.py`; `pi/tests/test_*.py` for backup, storage, sharing and USB setup.
+- `docs/ARCHITECTURE.md`, `ALERT_OUTCOMES.md`, `REPLAY.md`, `SHARING_CONSENT.md`, `DEVELOPMENT_HISTORY.md` (archive).
