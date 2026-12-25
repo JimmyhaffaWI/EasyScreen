@@ -1,14 +1,14 @@
 {
- "build_real": "Dec 24 2026 12:36:35",
+ "build_real": "Dec 24 2026 18:56:18",
  "board_real": "t4s3_horizon",
  "file_real": "t4s3_horizon-update.bin",
  "size_real": 2448336,
- "md5_real": "f7deaf4596ba5f95f92acb757b8ae8e0",
- "sha256_real": "add3aeac2d3a7ce03b75d60a10c89123d49e78f9cfd3910fe9ae6b8fa40bc6da",
- "build_demo": "Dec 24 2026 12:35:15",
+ "md5_real": "5709fa023a0e266497753fe392f527ee",
+ "sha256_real": "3b5a444667b1e4b24b4ee109c0a0ec9d37acc50dde889f04b00682143fe31168",
+ "build_demo": "Dec 24 2026 18:55:08",
  "board_demo": "t4s3_horizon",
  "file_demo": "t4s3_horizon_demo-update.bin",
  "size_demo": 2149504,
- "md5_demo": "933b841900625ef52f43b72d71e48f06",
- "sha256_demo": "983262fe650f5bc5e9cf0a7c31e406c1f03cab8637f92a4c0adeb01db61f2571"
+ "md5_demo": "13692e42a7025b8c38f13f3ea015c012",
+ "sha256_demo": "176c4a1bac7b7e636b5ab0cf7621908f2912869b8e625b0b3451be3c45682862"
 }
