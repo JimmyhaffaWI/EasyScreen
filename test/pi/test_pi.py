@@ -1709,12 +1709,91 @@ class HubEvidence(unittest.TestCase):
         self.assertFalse(any(l.startswith("H|") for l in self.out))                            # unknown: not shown
         self.h.events.set_status("bname:GTX-#", "rule")
         self.now[0] += 70; self.h.spotter_line("U|b|11:22:33:44:55:77|-60|0|0a12|-|GTX-4410")
-        hl = [l for l in self.out if l.startswith("H|b|11:22:33:44:55:77|P|65|65|")]
+        hl = [l for l in self.out if l.startswith("H|b|11:22:33:44:55:77|P|70|70|")]
         self.assertTrue(hl and "Learned: Bluetooth named like" in hl[0], self.out)
         self.h.events.set_status("id:00:30:44:aa:bb:cc", "ignore")
         n = len(self.out)
         self.h.spotter_line("H|w|00:30:44:aa:bb:cc|F|60|60|-70|Cradlepoint (OUI)|IBR900")
         self.assertEqual(len(self.out), n)                                                     # ignored: nothing shown
+
+    def _sighting(self, strengths=(-70, -55, -70), police=True):
+        car = "U|w|02:11:22:33:44:55|%d|1|-|-|SquadNet-1234"
+        for v in strengths[:2]:
+            self.now[0] += 5; self.h.spotter_line(car % v)
+        self.h.mark(police)
+        self.now[0] += 10; self.h.spotter_line(car % strengths[2])
+        self.now[0] += 25; self.h.tick()
+
+    def _squad_again(self):
+        self.now[0] += 700; del self.out[:]
+        self.seq = getattr(self, "seq", 0) + 1                          # a new device each time (a locked out one stays hidden)
+        mac = "02:aa:bb:cc:dd:%02x" % self.seq
+        self.h.spotter_line("H|w|%s|F|60|60|-70|Cradlepoint Router|SquadNet-9876" % mac)
+        return [l.split("|") for l in self.out if l.startswith("H|w|" + mac)][-1]
+
+    def test_pattern_alerts_after_two_sightings_and_not_police_demotes_it(self):
+        self._sighting()
+        self.assertEqual(self._squad_again()[5], "60")                  # one sighting: still a router
+        self.now[0] += 700; self._sighting()
+        got = self._squad_again()
+        self.assertEqual((got[3], got[5]), ("P", "70"))
+        self.assertIn("Learned", got[7])
+        self.h.lockout("w", got[2])
+        self.now[0] += 700; del self.out[:]
+        self.h.spotter_line("H|w|02:aa:bb:cc:dd:ff|F|60|60|-70|Cradlepoint Router|SquadNet-5555")
+        self.assertEqual([l for l in self.out if l.startswith("H|w")][-1].split("|")[5], "60")
+        self.now[0] += 700; self._sighting()                            # 3 sightings against one "not": still a hint
+        self.assertEqual(self._squad_again()[5], "60")
+        self.now[0] += 700; self._sighting()                            # the 4th outweighs it
+        self.assertEqual(self._squad_again()[5], "70")
+
+    def test_marks_under_15s_apart_are_one_sighting(self):
+        car = "U|w|02:11:22:33:44:55|%d|1|-|-|SquadNet-1234"
+        self.now[0] += 5; self.h.spotter_line(car % -70)
+        self.now[0] += 5; self.h.spotter_line(car % -55); self.h.mark(True)
+        self.now[0] += 10; self.h.spotter_line(car % -70); self.h.mark(True)
+        self.now[0] += 35; self.h.tick()
+        self.assertFalse(self.h.events.alerts("ssid:SquadNet-#"))
+
+    def _tap(self, mac, gap, police=True):
+        car = "U|w|" + mac + "|%d|1|-|-|SquadNet-1234"
+        self.now[0] += gap; self.h.spotter_line(car % -70)
+        self.now[0] += 5; self.h.spotter_line(car % -55); self.h.mark(police)
+        self.now[0] += 35; self.h.tick()
+
+    def test_same_car_counts_after_a_minute_and_another_car_sooner(self):
+        key = "ssid:SquadNet-#"
+        self._tap("02:11:22:33:44:01", 5); self._tap("02:11:22:33:44:01", 0)     # same car, 40 s later
+        self.assertFalse(self.h.events.alerts(key))
+        self._tap("02:11:22:33:44:02", 0)                                        # another car
+        self.assertTrue(self.h.events.alerts(key))
+
+    def test_not_police_device_can_be_earned_back(self):
+        mac = "02:11:22:33:44:03"
+        for _ in range(2):
+            self._tap(mac, 700, police=False)
+        keys = ["id:" + mac]
+        self.assertEqual(self.h.events.status_of(keys), "ignore")
+        for _ in range(4):
+            self._tap(mac, 700)
+        self.assertEqual(self.h.events.status_of(keys), "ignore")
+        self._tap(mac, 700)
+        self.assertNotEqual(self.h.events.status_of(keys), "ignore")
+
+    def test_flat_signal_alone_never_promotes(self):
+        for _ in range(3):
+            self.now[0] += 700; self._sighting((-60, -60, -60))
+        self.assertEqual(self._squad_again()[5], "60")
+
+    def test_maker_is_never_promoted_and_mark_window_is_30s(self):
+        self.h.spotter_line("U|b|11:22:33:44:55:66|-60|1|0a12|-|OLDTHING")
+        self.now[0] += 45
+        for _ in range(2):
+            self.now[0] += 700; self._sighting()
+        self.assertFalse(self.h.events.alerts("woui:02:11:22"))
+        self.assertTrue(self.h.events.alerts("ssid:SquadNet-#"))
+        rows = {r["key"] for r in self.h.events.learn_table()["suggest_police"]}
+        self.assertNotIn("bname:OLDTHING", rows)
 
     def test_police_station(self):
         self.h.places = [{"k": "police", "lat": 43.0731, "lon": -89.3838, "name": "Madison Police North"}]

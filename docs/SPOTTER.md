@@ -25,6 +25,8 @@ SignalSweep does:
 - a device is **listed** from a score of **60**;
 - it is an **alert** (`!` on the diagnostics page) only when **one** signal identifies it on its own (**70** or more),
   never because several weak hints add up.
+- Exception (Spotter 0.3.4): fleet routers are listed on their own (60). They never alert alone, but count in
+  combinations. The Pi can learn a router's name pattern from your POLICE marks and then alert on it (pi/README.md).
 
 Range is short compared with a radar detector: tens to a couple of hundred metres for body-cam Bluetooth, more for
 router Wi-Fi, depending on the antenna and where it is mounted. A roof antenna helps most.
@@ -79,7 +81,7 @@ to the display's Spotter characteristic (service `e5c0a000-7d3b-4c6e-9e1d-53706f
   when you tap NOT POLICE on one of the Pi's alerts (the Pi hides it for the drive and counts that device's features as
   "not police" in its learning; an address marked twice, and never as police, is ignored from then on).
 - **Strong devices no rule matches** go to the Pi only: `U|<b|w>|<address>|<rssi>|<public 0/1>|<company id>|<uuid16s>|<name>`,
-  at most once a minute each (Spotter 0.3.0+). The Pi learns new police gear from them, using your marks.
+  at most every 5 s each (Spotter 0.3.4; once a minute before). The Pi learns new police gear from them, using your marks.
 
 | Line | Meaning |
 |---|---|

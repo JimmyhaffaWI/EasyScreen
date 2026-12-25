@@ -29,10 +29,10 @@ int main() {
   std::vector<uint8_t> nm = adName("ID205"); w.insert(w.end(), nm.begin(), nm.end());
   r = ble(w, {0xF4, 0xFD, 0x16, 0x01, 0x02, 0x03}, 1);
   CHECK(!r.alert());
-  // 4. Fleet router OUI (Cradlepoint 00:30:44) on Wi-Fi: 30, not even listed alone.
+  // 4. Fleet router OUI (Cradlepoint 00:30:44) on Wi-Fi: listed (60), never alerts alone.
   uint8_t b1[6] = {0x00, 0x30, 0x44, 0x01, 0x02, 0x03};
   r = spotMatchWifi(b1, "");
-  CHECK(r.score == 30 && !r.listed());
+  CHECK(r.listed() && !r.alert() && r.best == 60 && r.cat == SC_FLEET);
   // 5. Axon body cam pairing hotspot "AB3-1234": Wi-Fi SSID rule, 80.
   uint8_t b2[6] = {0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc};
   r = spotMatchWifi(b2, "AB3-1234");

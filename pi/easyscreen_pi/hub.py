@@ -147,6 +147,7 @@ class Hub:
         self.net = ("", "")
         self.events = None                             # EventLog (drive log + learning), when there's a USB drive
         self.position = lambda: None                   # () -> (lat, lon) with a GPS fix, else None
+        self.noted, self.fresh = {}, True              # unmatched devices: last logged, and whether to log this one
         self.places = []                               # police stations / plate readers (maps.fetch_places)
         self.descs = {}                                # feature key -> description, for marks
         self.manual_last = -1e9
@@ -459,6 +460,20 @@ class Hub:
             log.info("community list: %d police gear patterns", len(self.community))
         return len(self.community)
 
+    def _minute(self, proto, addr, rule):
+        """True unless this unmatched device was already noted in the last minute (Spotter 0.3.4 repeats every 5 s)."""
+        if rule is not None:
+            return True
+        now = self.clock()
+        if now - self.noted.get((proto, addr), -1e9) < 55:
+            self.fresh = False
+            return False
+        if len(self.noted) > 2000:
+            self.noted = {k: t for k, t in self.noted.items() if now - t < 55}
+        self.noted[(proto, addr)] = now
+        self.fresh = True
+        return True
+
     def _features(self, proto, addr, pub, cid, u16, name, rule=None, rssi=None):
         fs = features(proto, addr, pub, cid, u16, name) + ([("rule:" + rule, "rule \"%s\"" % rule)] if rule else [])
         for k, d in fs:
@@ -468,7 +483,8 @@ class Hub:
         keys = [k for k, _ in fs]
         st = None
         if self.events:
-            self.events.seen(keys, self.clock(), source=proto, value=rssi)
+            # strength is kept for every report (for marks); the automatic capture and the log take one a minute
+            self.events.seen(keys, self.clock(), source=proto, value=rssi, observe=self._minute(proto, addr, rule))
             st = self.events.status_of(keys)
         if st is None and self.community:              # your own choices first; then the community list
             for k in keys:
@@ -508,7 +524,11 @@ class Hub:
             except ValueError:
                 return
             fs, st = self._features(f[1], f[2], f[1] == "w", "-", "-", f[8], rule=f[7], rssi=rssi)
-            self._update(f[1], f[2], f[3], score, best, rssi, f[7], f[8], ignored=st == "ignore", keys=[k for k, _ in fs])
+            cat, rule = f[3], f[7]
+            if st and st != "ignore" and self.events and self.events.alerts(st):   # a listed device matching what you learned
+                cat, rule = "P", ("Learned: " + dict(fs).get(st, st))[:40]
+                score, best = max(score, protocol.ALERT_BEST), max(best, protocol.ALERT_BEST)
+            self._update(f[1], f[2], cat, score, best, rssi, rule, f[8], ignored=st == "ignore", keys=[k for k, _ in fs])
         elif kind == "U":
             try:
                 rssi = int(f[3])
@@ -519,9 +539,10 @@ class Hub:
                 community = st.startswith("community:")
                 key = st.split(":", 1)[1] if community else st
                 desc = dict(fs).get(key, key)
-                self._update(f[1], f[2], "P", LEARNED_SCORE, LEARNED_SCORE, rssi, (("Community: " if community else "Learned: ") + desc)[:40],
+                score = protocol.ALERT_BEST if not community and self.events.alerts(key) else LEARNED_SCORE
+                self._update(f[1], f[2], "P", score, score, rssi, (("Community: " if community else "Learned: ") + desc)[:40],
                              f[7], keys=[k for k, _ in fs])
-            elif self.events:
+            elif self.events and self.fresh:
                 self.events.add("unk", f[1], key=f[2], label=f[7], rssi=rssi, info={"cid": f[5], "u16": f[6], "pub": f[4]},
                                 pos=self.position())
         elif kind == "G":
@@ -562,6 +583,10 @@ class Hub:
         now = self.clock()
         if self.events:
             self.events.auto_tick(now)
+            try:
+                self.events.mark_tick(now)
+            except Exception:
+                log.exception("Mark follow-up could not be saved")
         for key in [k for k, h in self.hits.items() if k != COMBO_KEY and now - h.last > HIT_STALE_S]:
             self._drop(key)
         for key in [k for k, a in self.det.items() if now - a.last > 5]:

@@ -59,6 +59,12 @@ struct SpotResult {
   }
 };
 
+// Fleet routers are listed on their own (60) so they reach the Pi box and count in combinations, but never alert alone.
+// Raised here, so regenerating the table keeps it.
+static inline int spotWeight(const SpotSig& s, int w) {
+  return s.cat == SC_FLEET && w < SPOT_LIST_MIN ? SPOT_LIST_MIN : w;
+}
+
 // A later sighting of the same device: the score only grows, and a stronger identifying signal takes over the label even
 // when its total is lower, so weak hints that added up can't hide an alert. True when the strongest signal got stronger.
 static inline bool spotMerge(SpotResult& seen, const SpotResult& now) {
@@ -167,7 +173,7 @@ static SpotResult spotMatchBle(const SpotAdv& a) {
       if (!a.publicAddr || !spotPrefix(mac, s.oui)) continue;
       w = s.weight ? s.weight : SPOT_W_OUI;
     } else continue;
-    r.add(w, s.cat, s.name);
+    r.add(spotWeight(s, w), s.cat, s.name);
   }
   if (a.raw && spotTag(a.raw, a.rawLen, "BWCDEVICE")) r.add(SPOT_W_AXON_TAG, SC_POLICE, "Axon body cam (BWCDEVICE)");
   if (a.raw && spotTag(a.raw, a.rawLen, "METROPOLISDEVICE")) r.add(SPOT_W_AXON_TAG, SC_POLICE, "Axon device (METROPOLISDEVICE)");
@@ -192,8 +198,8 @@ static SpotResult spotMatchWifi(const uint8_t bssid[6], const char* ssid) {
   char mac[18]; spotMacStr(bssid, mac);
   for (int i = 0; i < SPOT_SIG_N; i++) {
     const SpotSig& s = SPOT_SIGS[i];
-    if (s.ssid[0]) { if (ssid[0] && !strncmp(ssid, s.ssid, strlen(s.ssid))) r.add(s.weight ? s.weight : SPOT_W_SSID, s.cat, s.name); continue; }
-    if (s.oui[0] && s.mfg < 0 && !s.uuid[0] && !s.dev[0] && spotPrefix(mac, s.oui)) r.add(s.weight ? s.weight : SPOT_W_OUI, s.cat, s.name);
+    if (s.ssid[0]) { if (ssid[0] && !strncmp(ssid, s.ssid, strlen(s.ssid))) r.add(spotWeight(s, s.weight ? s.weight : SPOT_W_SSID), s.cat, s.name); continue; }
+    if (s.oui[0] && s.mfg < 0 && !s.uuid[0] && !s.dev[0] && spotPrefix(mac, s.oui)) r.add(spotWeight(s, s.weight ? s.weight : SPOT_W_OUI), s.cat, s.name);
   }
   return r;
 }

@@ -34,7 +34,7 @@
 #include <atomic>
 #include "spotter_match.h"
 
-#define SPOTTER_FW "0.3.3"
+#define SPOTTER_FW "0.3.4"
 
 static Preferences prefs;
 static char gLabel[16] = "Spotter", gPos[10] = "roof";
@@ -162,7 +162,7 @@ static void report(Tracked& t) {
   t.sentMs = millis(); t.lastSentRssi = t.rssi;
 }
 // Strong devices that match no rule: "U|b|<addr>|<rssi>|<pub 0/1>|<company id hex or ->|<uuid16s, or ->|<name>" and
-// "U|w|<bssid>|<rssi>|1|-|-|<ssid>", each at most once a minute. The Pi box learns new police gear from these (devices
+// "U|w|<bssid>|<rssi>|1|-|-|<ssid>", each at most every 5 seconds (so the signal can be seen to rise and fall). The Pi box learns new police gear from these (devices
 // that keep turning up next to cars you marked as police) and drops what turns up next to the ones you marked not.
 static const int U_RSSI = -75;
 struct Unk { uint8_t key[7]; uint32_t ms; };
@@ -173,7 +173,7 @@ static void reportUnknown(char proto, const uint8_t addr[6], int8_t rssi, bool p
   int slot = 0;
   for (int i = 0; i < (int)(sizeof gU / sizeof gU[0]); i++) {
     if (gU[i].key[0] == (uint8_t)proto && !memcmp(gU[i].key + 1, addr, 6)) {
-      if (now - gU[i].ms < 60000) return;
+      if (now - gU[i].ms < 5000) return;
       slot = i; break;
     }
     if (gU[i].ms < gU[slot].ms) slot = i;
