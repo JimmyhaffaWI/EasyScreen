@@ -10,8 +10,9 @@ learn: features of devices (maker, Bluetooth company + name pattern, Wi-Fi name 
 often they were around when you marked police (pos) or not police (neg). The phone page's Learn tab shows suggestions:
     police gear   pos >= 2, neg == 0  -> you approve: status "rule"
 An approved pattern alerts (70). A name pattern also alerts without approval after two separate sightings (marks you
-didn't call a guess), at least one with the signal peaking near the tap. Any "not police" count drops either back to a
-hint (65). Learning marks cover 30 s each side of the tap.
+didn't call a guess), at least one with the signal peaking near the tap. "Not police" weighs more: it drops either
+back to a hint (65) until the police sightings reach 2 plus 4 for each "not police" (a guessed one counts half).
+Learning marks cover 30 s each side of the tap.
     ignore        neg >= 2, pos == 0  -> a single device's own address is ignored by itself; patterns need your OK
 """
 import csv, io, json, logging, math, os, re, sqlite3, threading, time, tempfile
@@ -32,6 +33,7 @@ PEAK_DB = 6                  # ...and this much stronger than its weakest: rose 
 SIGHTING_GAP_S = 600         # marks closer together than this are one sighting
 RIDING_S = 600               # heard without a break this long: it travels with you, a police mark skips it
 AUTO_SIGHTINGS = 2
+NOT_WEIGHT = 4               # one "not police" takes this many further police sightings to outweigh
 COMMON_CIDS = {"004c", "0006", "00e0", "0075", "0087", "0157", "038f", "02e5"}   # Apple, Microsoft, Google, Samsung, ...
 
 
@@ -368,7 +370,9 @@ class EventLog:
         alerting, hints = set(), set()
         for k, st, enc, peak, neg, gneg in rows:
             if st == "rule" or (st == "candidate" and (enc or 0) >= AUTO_SIGHTINGS and peak and auto_key(k)):
-                (hints if neg or gneg else alerting).add(k)
+                against = (neg or 0) + (gneg or 0) * GUESS_WEIGHT
+                outweighed = against and (enc or 0) < AUTO_SIGHTINGS + NOT_WEIGHT * against
+                (hints if outweighed else alerting).add(k)
         self._alerting, self._hints = alerting, hints
 
     def alerts(self, key):

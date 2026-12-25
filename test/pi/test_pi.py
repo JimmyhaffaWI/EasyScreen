@@ -1726,8 +1726,10 @@ class HubEvidence(unittest.TestCase):
 
     def _squad_again(self):
         self.now[0] += 700; del self.out[:]
-        self.h.spotter_line("H|w|02:aa:bb:cc:dd:ee|F|60|60|-70|Cradlepoint Router|SquadNet-9876")
-        return [l.split("|") for l in self.out if l.startswith("H|w|02:aa")][-1]
+        self.seq = getattr(self, "seq", 0) + 1                          # a new device each time (a locked out one stays hidden)
+        mac = "02:aa:bb:cc:dd:%02x" % self.seq
+        self.h.spotter_line("H|w|%s|F|60|60|-70|Cradlepoint Router|SquadNet-9876" % mac)
+        return [l.split("|") for l in self.out if l.startswith("H|w|" + mac)][-1]
 
     def test_pattern_alerts_after_two_sightings_and_not_police_demotes_it(self):
         self._sighting()
@@ -1736,10 +1738,15 @@ class HubEvidence(unittest.TestCase):
         got = self._squad_again()
         self.assertEqual((got[3], got[5]), ("P", "70"))
         self.assertIn("Learned", got[7])
-        self.h.lockout("w", "02:aa:bb:cc:dd:ee")
+        self.h.lockout("w", got[2])
         self.now[0] += 700; del self.out[:]
         self.h.spotter_line("H|w|02:aa:bb:cc:dd:ff|F|60|60|-70|Cradlepoint Router|SquadNet-5555")
         self.assertEqual([l for l in self.out if l.startswith("H|w")][-1].split("|")[5], "60")
+        for _ in range(3):                                              # 5 sightings against one "not": still a hint
+            self.now[0] += 700; self._sighting()
+        self.assertEqual(self._squad_again()[5], "60")
+        self.now[0] += 700; self._sighting()                            # the 6th outweighs it
+        self.assertEqual(self._squad_again()[5], "70")
 
     def test_flat_signal_alone_never_promotes(self):
         for _ in range(3):

@@ -121,7 +121,8 @@ every feature of what was around in the 30 seconds before and after (makers, Blu
 name pattern, each device itself):
 - **Learned alerts:** a name pattern alerts by itself (70, "Learned") after two separate police sightings (10 minutes
   or more apart, not marked as a guess), at least one where its signal rose and fell near your tap. Makers and services
-  never do this without your approval. Any "not police" count drops it back to a hint (65). Devices heard non-stop for
+  never do this without your approval. A "not police" weighs more than a police mark: it
+  drops the pattern to a hint (65) until it has 2 police sightings plus 4 for each "not police". Devices heard non-stop for
   10 minutes are treated as riding with you and skipped by police marks.
 - **Learn tab, "Looks like police gear":** features seen at 2+ police marks and no "not police" ones. Approve one
   and the Pi alerts on devices with it (score 70), and they count as police gear in combinations.
