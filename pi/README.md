@@ -119,7 +119,7 @@ the map works with no signal. Until it's built, the Map tab uses OpenStreetMap's
 **Your marks.** On the Status tab, tap **Police here** or **Not police** right after passing something. The Pi counts
 every feature of what was around in the 30 seconds before and after (makers, Bluetooth company + name pattern, Wi-Fi
 name pattern, each device itself):
-- **Learned alerts:** a name pattern alerts by itself (70, "Learned") after two separate police sightings (10 minutes
+- **Learned alerts:** a name pattern alerts by itself (70, "Learned") after two separate police sightings (15 seconds
   or more apart, not marked as a guess), at least one where its signal rose and fell near your tap. Makers and services
   never do this without your approval. A "not police" weighs more than a police mark: it
   drops the pattern to a hint (65) until it has 2 police sightings plus 4 for each "not police". Devices heard non-stop for

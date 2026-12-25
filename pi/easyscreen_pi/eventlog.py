@@ -30,7 +30,8 @@ MARK_AFTER_S = 15            # ...and just after
 LEARN_S = 30                 # this long before and after the tap
 PEAK_NEAR_S = 10             # strongest this close to the tap...
 PEAK_DB = 6                  # ...and this much stronger than its weakest: rose and fell with what you saw
-SIGHTING_GAP_S = 600         # marks closer together than this are one sighting
+SIGHTING_GAP_S = 15          # marks closer together than this are one sighting (accidental double taps)
+AROUND_GAP_S = 60            # a device not heard for this long starts over as far as riding with you goes
 RIDING_S = 600               # heard without a break this long: it travels with you, a police mark skips it
 AUTO_SIGHTINGS = 2
 NOT_WEIGHT = 4               # one "not police" takes this many further police sightings to outweigh
@@ -185,9 +186,9 @@ class EventLog:
         self.recent.append((t, keys, value))
         if keys:
             first, last = self.around.get(keys[0], (t, t))
-            self.around[keys[0]] = (first if t - last <= SIGHTING_GAP_S / 10 else t, t)
+            self.around[keys[0]] = (first if t - last <= AROUND_GAP_S else t, t)
             if len(self.around) > 5000:
-                self.around = {k: v for k, v in self.around.items() if t - v[1] <= SIGHTING_GAP_S / 10}
+                self.around = {k: v for k, v in self.around.items() if t - v[1] <= AROUND_GAP_S}
         cut = t - MARK_BEFORE_S - 60
         while self.recent and self.recent[0][0] < cut:
             self.recent.pop(0)

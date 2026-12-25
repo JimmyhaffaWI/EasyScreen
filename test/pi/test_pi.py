@@ -1748,6 +1748,14 @@ class HubEvidence(unittest.TestCase):
         self.now[0] += 700; self._sighting()                            # the 6th outweighs it
         self.assertEqual(self._squad_again()[5], "70")
 
+    def test_marks_under_15s_apart_are_one_sighting(self):
+        car = "U|w|02:11:22:33:44:55|%d|1|-|-|SquadNet-1234"
+        self.now[0] += 5; self.h.spotter_line(car % -70)
+        self.now[0] += 5; self.h.spotter_line(car % -55); self.h.mark(True)
+        self.now[0] += 10; self.h.spotter_line(car % -70); self.h.mark(True)
+        self.now[0] += 35; self.h.tick()
+        self.assertFalse(self.h.events.alerts("ssid:SquadNet-#"))
+
     def test_flat_signal_alone_never_promotes(self):
         for _ in range(3):
             self.now[0] += 700; self._sighting((-60, -60, -60))
