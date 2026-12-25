@@ -1,6 +1,6 @@
 # Development checkpoint — EasyScreen
 
-Updated 2026-12-24 (through release 1.5.19, commit a44710b). Keep this file under about 60 lines: replace old state, and move detail worth keeping to docs/DEVELOPMENT_HISTORY.md (do not read that by default).
+Updated 2026-12-25 (through release 1.5.19, commit a44710b). Keep this file under about 60 lines: replace old state, and move detail worth keeping to docs/DEVELOPMENT_HISTORY.md (do not read that by default).
 
 ## Resume protocol
 Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it all). Open docs/ARCHITECTURE.md only if dependencies matter. Update this checkpoint in the same batch as meaningful work.
@@ -16,6 +16,8 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 - 1.5.20 (release triggered 2026-12-24): CrowPanel "Screen layout" opens a list instead of cycling. Host tests and crowpanel_strata build passed; not tried on hardware.
 - 1.5.20 OTA update confirmed on hardware by the owner (CrowPanel, 2026-12-24).
 - Merged 2026-12-24 (PR #54): web installer gets a 5 GHz (ESP32-C5) Spotter choice, flashed with esptool-js 0.7.1 (0.6.0 failed to identify the owner's C5). Simulated only; not tried on the board.
+
+- Released 2026-12-25 via spotter-release/0.3.4 (Spotter 0.3.4, Pi 0.3.40; confirm the workflow passed): Spotter 0.3.4 lists fleet routers at 60 and repeats unmatched devices every 5 s. Pi: marks teach from 30 s each side; learned name patterns alert at 70 (two sightings, one peaked, or approved); one NOT POLICE needs 4 police sightings to outweigh, two need 5. A device hidden by NOT POLICE can be earned back. Host tests only, not tried on hardware. The 5 GHz (C5) Spotter gets it with the next display release.
 
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.

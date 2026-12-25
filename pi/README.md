@@ -117,10 +117,16 @@ stations and plate readers from OpenStreetMap. The phone draws it with Leaflet +
 the map works with no signal. Until it's built, the Map tab uses OpenStreetMap's online map through the phone.
 
 **Your marks.** On the Status tab, tap **Police here** or **Not police** right after passing something. The Pi counts
-every feature of what was around in the two minutes before (makers, Bluetooth company + name pattern, Wi-Fi name
-pattern, each device itself):
+every feature of what was around in the 30 seconds before and after (makers, Bluetooth company + name pattern, Wi-Fi
+name pattern, each device itself):
+- **Learned alerts:** a name pattern alerts by itself (70, "Learned") after two separate police sightings (15 seconds
+  or more apart for different cars, 1 minute for the same one, not marked as a guess), at least one where its signal rose and fell near your tap. Makers and services
+  never do this without your approval. A "not police" weighs more than a police mark: it
+  drops the pattern to a hint (65) until it has 2 police sightings plus 1.5 for each "not police" (4 after one, 5 after two). Devices heard non-stop for
+  10 minutes are treated as riding with you and skipped by police marks.
+- **Not police twice** on one device hides it, but not for good: 5 police sightings bring it back, as does Undo.
 - **Learn tab, "Looks like police gear":** features seen at 2+ police marks and no "not police" ones. Approve one
-  and the Pi reports devices with it (score 65), and they count as police gear in combinations.
+  and the Pi alerts on devices with it (score 70), and they count as police gear in combinations.
 - **Learn tab, "Looks like not police":** the reverse (the same city bus twice, say). A single device marked "not
   police" twice is ignored by itself; patterns wait for your OK.
 
