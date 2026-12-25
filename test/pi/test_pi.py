@@ -1775,7 +1775,7 @@ class HubEvidence(unittest.TestCase):
             self._tap(mac, 700, police=False)
         keys = ["id:" + mac]
         self.assertEqual(self.h.events.status_of(keys), "ignore")
-        for _ in range(9):
+        for _ in range(4):
             self._tap(mac, 700)
         self.assertEqual(self.h.events.status_of(keys), "ignore")
         self._tap(mac, 700)
