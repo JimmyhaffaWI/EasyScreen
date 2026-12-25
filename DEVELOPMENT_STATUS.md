@@ -17,6 +17,8 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 - 1.5.20 OTA update confirmed on hardware by the owner (CrowPanel, 2026-12-24).
 - Merged 2026-12-24 (PR #54): web installer gets a 5 GHz (ESP32-C5) Spotter choice, flashed with esptool-js 0.7.1 (0.6.0 failed to identify the owner's C5). Simulated only; not tried on the board.
 
+- Branch fleet-alerts (not merged or released): Spotter 0.3.4 makes fleet routers, Motorola and PRO-VISION alert alone, at the owner's request. Host tests only.
+
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.
 - "Check the drive" fix (Pi 0.3.35) on a real Pi.

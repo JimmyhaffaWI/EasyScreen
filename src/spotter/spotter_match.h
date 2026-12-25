@@ -46,6 +46,8 @@ struct SpotSig {
 #define SPOT_W_FLOCK_FS 60
 #define SPOT_LIST_MIN 60
 #define SPOT_ALERT_MIN 70
+// Owner's choice (Dec 2026): fleet routers, Motorola Solutions and PRO-VISION alert on their own, false alarms included,
+// so they can be marked POLICE / NOT POLICE on the display and judged on local evidence.
 
 struct SpotResult {
   int score = 0, best = 0;   // sum of matches (capped at 100), strongest single match
@@ -58,6 +60,12 @@ struct SpotResult {
     if (w > best) { best = w; cat = c; snprintf(label, sizeof label, "%s", l); }
   }
 };
+
+// A rule's weight, raised to alert strength for the makers named above (here, so regenerating the table keeps it).
+static inline int spotWeight(const SpotSig& s, int w) {
+  const bool raise = s.cat == SC_FLEET || !strncmp(s.name, "Motorola", 8) || !strncmp(s.name, "PRO-VISION", 10);
+  return raise && w < SPOT_ALERT_MIN ? SPOT_ALERT_MIN : w;
+}
 
 // A later sighting of the same device: the score only grows, and a stronger identifying signal takes over the label even
 // when its total is lower, so weak hints that added up can't hide an alert. True when the strongest signal got stronger.
@@ -167,7 +175,7 @@ static SpotResult spotMatchBle(const SpotAdv& a) {
       if (!a.publicAddr || !spotPrefix(mac, s.oui)) continue;
       w = s.weight ? s.weight : SPOT_W_OUI;
     } else continue;
-    r.add(w, s.cat, s.name);
+    r.add(spotWeight(s, w), s.cat, s.name);
   }
   if (a.raw && spotTag(a.raw, a.rawLen, "BWCDEVICE")) r.add(SPOT_W_AXON_TAG, SC_POLICE, "Axon body cam (BWCDEVICE)");
   if (a.raw && spotTag(a.raw, a.rawLen, "METROPOLISDEVICE")) r.add(SPOT_W_AXON_TAG, SC_POLICE, "Axon device (METROPOLISDEVICE)");
@@ -192,8 +200,8 @@ static SpotResult spotMatchWifi(const uint8_t bssid[6], const char* ssid) {
   char mac[18]; spotMacStr(bssid, mac);
   for (int i = 0; i < SPOT_SIG_N; i++) {
     const SpotSig& s = SPOT_SIGS[i];
-    if (s.ssid[0]) { if (ssid[0] && !strncmp(ssid, s.ssid, strlen(s.ssid))) r.add(s.weight ? s.weight : SPOT_W_SSID, s.cat, s.name); continue; }
-    if (s.oui[0] && s.mfg < 0 && !s.uuid[0] && !s.dev[0] && spotPrefix(mac, s.oui)) r.add(s.weight ? s.weight : SPOT_W_OUI, s.cat, s.name);
+    if (s.ssid[0]) { if (ssid[0] && !strncmp(ssid, s.ssid, strlen(s.ssid))) r.add(spotWeight(s, s.weight ? s.weight : SPOT_W_SSID), s.cat, s.name); continue; }
+    if (s.oui[0] && s.mfg < 0 && !s.uuid[0] && !s.dev[0] && spotPrefix(mac, s.oui)) r.add(spotWeight(s, s.weight ? s.weight : SPOT_W_OUI), s.cat, s.name);
   }
   return r;
 }

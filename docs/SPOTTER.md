@@ -25,6 +25,8 @@ SignalSweep does:
 - a device is **listed** from a score of **60**;
 - it is an **alert** (`!` on the diagnostics page) only when **one** signal identifies it on its own (**70** or more),
   never because several weak hints add up.
+- Exception (Spotter 0.3.4): fleet routers, Motorola Solutions and PRO-VISION alert on their own (70). Expect false
+  alerts from buses, work trucks and businesses; mark them NOT POLICE.
 
 Range is short compared with a radar detector: tens to a couple of hundred metres for body-cam Bluetooth, more for
 router Wi-Fi, depending on the antenna and where it is mounted. A roof antenna helps most.

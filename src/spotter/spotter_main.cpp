@@ -34,7 +34,7 @@
 #include <atomic>
 #include "spotter_match.h"
 
-#define SPOTTER_FW "0.3.3"
+#define SPOTTER_FW "0.3.4"
 
 static Preferences prefs;
 static char gLabel[16] = "Spotter", gPos[10] = "roof";
