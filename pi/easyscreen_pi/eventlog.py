@@ -8,8 +8,10 @@ events: everything worth putting on the map, with time and (with a GPS puck) pla
     unk    a strong device that matched no rule (for learning)
 learn: features of devices (maker, Bluetooth company + name pattern, Wi-Fi name pattern, a device's own address) with how
 often they were around when you marked police (pos) or not police (neg). The phone page's Learn tab shows suggestions:
-    police gear   pos >= 2, neg == 0  -> you approve: status "rule" (the Pi then reports it, score 65, and counts it as
-                                         police gear in combinations)
+    police gear   pos >= 2, neg == 0  -> you approve: status "rule"
+An approved pattern alerts (70). A name pattern also alerts without approval after two separate sightings (marks you
+didn't call a guess), at least one with the signal peaking near the tap. Any "not police" count drops either back to a
+hint (65). Learning marks cover 30 s each side of the tap.
     ignore        neg >= 2, pos == 0  -> a single device's own address is ignored by itself; patterns need your OK
 """
 import csv, io, json, logging, math, os, re, sqlite3, threading, time, tempfile
@@ -23,6 +25,13 @@ MARK_BEFORE_S = 120          # a mark covers what was around in the two minutes 
 ENCOUNTER_GAP_S = 60       # a new encounter after this long with no alert (docs/ALERT_OUTCOMES.md)
 SHOW_PERCENT_FROM = 30     # right-or-wrong encounters needed before a percentage is shown
 MARK_AFTER_S = 15            # ...and just after
+# The windows above pair marks with alerts in the Accuracy page. What a mark teaches uses a tighter one:
+LEARN_S = 30                 # this long before and after the tap
+PEAK_NEAR_S = 10             # strongest this close to the tap...
+PEAK_DB = 6                  # ...and this much stronger than its weakest: rose and fell with what you saw
+SIGHTING_GAP_S = 600         # marks closer together than this are one sighting
+RIDING_S = 600               # heard without a break this long: it travels with you, a police mark skips it
+AUTO_SIGHTINGS = 2
 COMMON_CIDS = {"004c", "0006", "00e0", "0075", "0087", "0157", "038f", "02e5"}   # Apple, Microsoft, Google, Samsung, ...
 
 
@@ -58,6 +67,16 @@ def features(proto, addr, pub, cid, u16, name):
     if u16 and u16 != "-":
         out.append(("u16:" + u16.lower(), "Bluetooth services %s" % u16.lower()))
     return out
+
+
+def auto_key(k):
+    """Whether a pattern may alert by itself: names only. A maker, a service or a radio band is far too broad."""
+    kind, _, rest = k.partition(":")
+    if kind == "cid":
+        rest = rest.partition(":")[2]
+    elif kind not in ("ssid", "bname"):
+        return False
+    return len(re.findall(r"[A-Za-z]", rest)) >= 3
 
 
 def km(lat1, lon1, lat2, lon2):
@@ -96,12 +115,17 @@ class EventLog:
                 status TEXT DEFAULT 'candidate', first REAL, last REAL);
         """)
         have = {c[1] for c in self.db.execute("PRAGMA table_info(learn)")}
-        for col in ("gpos", "gneg"):                      # guesses, counted apart from pos / neg
+        # guesses (counted apart from pos / neg); separate sightings, the last one's time, whether one peaked
+        for col in ("gpos", "gneg", "enc", "enct", "peak"):
             if col not in have:
                 self.db.execute("ALTER TABLE learn ADD COLUMN %s INTEGER DEFAULT 0" % col)
         self.db.commit()
         self._status = {r[0]: r[1] for r in self.db.execute("SELECT key, status FROM learn WHERE status != 'candidate'")}
-        self.recent = []                                      # (t, [feature keys]) of the last few minutes, for marks
+        self.recent = []                                      # (t, [feature keys], strength) of the last minutes, for marks
+        self.around = {}                                      # first key of a device -> (first, last) heard without a break
+        self.pending = []                                     # marks waiting for the seconds after the tap
+        self._alerting, self._hints = set(), set()
+        self._refresh()
         self.evidence = Evidence(self.db, self.lock)
         self.capture = Capture(self.evidence, auto_enabled, auto_threshold, auto_tolerance)
         self._auto_error_t = -1e9
@@ -152,14 +176,20 @@ class EventLog:
         except sqlite3.Error:
             pass
 
-    def seen(self, keys, t=None, source=None, value=None):
+    def seen(self, keys, t=None, source=None, value=None, observe=True):
         """Feature keys of a device that's around now (kept a few minutes, for marks)."""
         t = self.clock() if t is None else t
-        self.recent.append((t, list(keys)))
+        keys = list(keys)
+        self.recent.append((t, keys, value))
+        if keys:
+            first, last = self.around.get(keys[0], (t, t))
+            self.around[keys[0]] = (first if t - last <= SIGHTING_GAP_S / 10 else t, t)
+            if len(self.around) > 5000:
+                self.around = {k: v for k, v in self.around.items() if t - v[1] <= SIGHTING_GAP_S / 10}
         cut = t - MARK_BEFORE_S - 60
         while self.recent and self.recent[0][0] < cut:
             self.recent.pop(0)
-        if source:
+        if source and observe:
             self.auto_call(self.capture.observe, source, keys, value, t)
 
     def auto_call(self, fn, *args):
@@ -264,15 +294,85 @@ class EventLog:
         self.capture = Capture(self.evidence,self.capture.enabled,self.capture.threshold,self.capture.tolerance)
 
 
+    def _window(self, police, t):
+        """{device's first key: [(time, keys, strength)]} within LEARN_S of the tap; a police mark skips what rides along."""
+        out = {}
+        for ts, ks, v in self.recent:
+            if ks and t - LEARN_S <= ts <= t + LEARN_S:
+                first, last = self.around.get(ks[0], (ts, ts))
+                if police and ks[0].startswith("id:") and last - first >= RIDING_S:
+                    continue
+                out.setdefault(ks[0], []).append((ts, ks, v))
+        return out
+
     def mark(self, police, pos=None, t=None, descs=None, info=None):
-        """Your mark: everything seen around it counts for (police) or against (not police). Returns the keys counted."""
+        """Your mark: what was around it counts for (police) or against (not police). Counts what has been heard now;
+        mark_tick adds the seconds after the tap. Returns the keys counted so far."""
         t = self.clock() if t is None else t
-        keys = {}
-        for ts, ks in self.recent:
-            if t - MARK_BEFORE_S <= ts <= t + MARK_AFTER_S:
+        keys = {k: (descs or {}).get(k, k) for obs in self._window(police, t).values() for _, ks, _v in obs for k in ks}
+        counted = self._count(police, keys, pos, t, info=info)
+        with self.lock:
+            row = self.db.execute("SELECT MAX(id) FROM events WHERE src = 'mark'").fetchone()[0]
+        self.pending.append((t, police, pos, descs, dict(info or {}), set(keys), row))
+        return counted
+
+    def mark_tick(self, now):
+        while self.pending and now >= self.pending[0][0] + LEARN_S:
+            self._finish(*self.pending.pop(0))
+
+    def _finish(self, t, police, pos, descs, info, done, row):
+        devices = self._window(police, t)
+        late, signals, sighted = {}, [], {}
+        for first, obs in devices.items():
+            strength = [(ts, v) for ts, _k, v in obs if v is not None]
+            peaked = False
+            if strength:
+                top = max(v for _, v in strength)
+                low = min(v for _, v in strength)
+                peaked = top - low >= PEAK_DB and any(v == top and abs(ts - t) <= PEAK_NEAR_S for ts, v in strength)
+                signals.append([first, low, top, int(peaked)])
+            for _, ks, _v in obs:
                 for k in ks:
-                    keys[k] = (descs or {}).get(k, k)
-        return self._count(police, keys, pos, t, info=info)
+                    sighted[k] = sighted.get(k, False) or peaked
+                    if k not in done:
+                        late[k] = (descs or {}).get(k, k)
+        col = ("g" if info.get("basis") == "believed" else "") + ("pos" if police else "neg")
+        signals.sort(key=lambda s: (-s[3], -s[2]))
+        with self.lock:
+            if self.storage_error is not None:
+                return
+            try:
+                for k, d in late.items():
+                    self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (k, d, t, t))
+                    self.db.execute("UPDATE learn SET %s = %s + 1, last = ? WHERE key = ?" % (col, col), (t, k))
+                if col == "pos":
+                    for k, peaked in sighted.items():
+                        self.db.execute("UPDATE learn SET enc = enc + 1, enct = ? WHERE key = ? AND (enct IS NULL OR enct = 0 OR ? - enct >= ?)",
+                                        (t, k, t, SIGHTING_GAP_S))
+                        if peaked:
+                            self.db.execute("UPDATE learn SET peak = 1 WHERE key = ?", (k,))
+                got = self.db.execute("SELECT info FROM events WHERE id = ?", (row,)).fetchone()
+                if got:
+                    self.db.execute("UPDATE events SET info = ? WHERE id = ?",
+                                    (json.dumps(dict(json.loads(got[0]), keys=len(done) + len(late), signals=signals[:40])), row))
+                self.db.commit()
+            except sqlite3.Error as exc:
+                self._storage_failed(exc)
+                return
+        self._refresh()
+
+    def _refresh(self):
+        """Which learned patterns alert, and which are only hints because something counts against them."""
+        with self.lock:
+            rows = self.db.execute("SELECT key, status, enc, peak, neg, gneg FROM learn").fetchall()
+        alerting, hints = set(), set()
+        for k, st, enc, peak, neg, gneg in rows:
+            if st == "rule" or (st == "candidate" and (enc or 0) >= AUTO_SIGHTINGS and peak and auto_key(k)):
+                (hints if neg or gneg else alerting).add(k)
+        self._alerting, self._hints = alerting, hints
+
+    def alerts(self, key):
+        return key in self._alerting
 
     def mark_keys(self, police, keys, pos=None, t=None, descs=None):
         """A mark on one device (the display's LOCK OUT on a Pi alert): only its own feature keys count."""
@@ -304,6 +404,7 @@ class EventLog:
                 raise
             for k in ignored:                                         # the cache follows only what is saved
                 self._status[k] = "ignore"
+        self._refresh()
         return sorted(keys)
 
     def set_status(self, key, status):
@@ -316,20 +417,24 @@ class EventLog:
             t = self.clock()
             self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (key, key, t, t))
             self.db.execute("UPDATE learn SET status = ? WHERE key = ?", (status, key))
+            if status == "candidate":                       # Undo: it has to be seen again to come back
+                self.db.execute("UPDATE learn SET enc = 0, enct = 0, peak = 0 WHERE key = ?", (key,))
             self.db.commit()
             if status == "candidate":                       # the cache follows only what is saved
                 self._status.pop(key, None)
             else:
                 self._status[key] = status
+        self._refresh()
 
     def status_of(self, keys):
-        """'ignore' if any key is ignored, else the description key of a 'rule', else None."""
+        """'ignore' if any key is ignored, else a learned police key (an alerting one first), else None."""
         st = [self._status.get(k) for k in keys]
         if "ignore" in st:
             return "ignore"
-        for k in keys:
-            if self._status.get(k) == "rule":
-                return k
+        for learned in (self._alerting, self._hints):
+            for k in keys:
+                if k in learned:
+                    return k
         return None
 
     # ---- reading (phone page)
@@ -341,7 +446,9 @@ class EventLog:
         for k, d, p, n, st, last in rows:
             p, n = (int(x) if x == int(x) else x for x in (p, n))
             r = {"key": k, "desc": d, "pos": p, "neg": n, "last": last}
-            if st == "rule":
+            if st == "candidate" and (k in self._alerting or k in self._hints):
+                out["rules"].append(dict(r, desc=d + (" (automatic)" if k in self._alerting else " (automatic, hint only)")))
+            elif st == "rule":
                 out["rules"].append(r)
             elif st == "ignore":
                 out["ignored"].append(r)

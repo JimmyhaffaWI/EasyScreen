@@ -46,8 +46,6 @@ struct SpotSig {
 #define SPOT_W_FLOCK_FS 60
 #define SPOT_LIST_MIN 60
 #define SPOT_ALERT_MIN 70
-// Owner's choice (Dec 2026): fleet routers, Motorola Solutions and PRO-VISION alert on their own, false alarms included,
-// so they can be marked POLICE / NOT POLICE on the display and judged on local evidence.
 
 struct SpotResult {
   int score = 0, best = 0;   // sum of matches (capped at 100), strongest single match
@@ -61,10 +59,10 @@ struct SpotResult {
   }
 };
 
-// A rule's weight, raised to alert strength for the makers named above (here, so regenerating the table keeps it).
+// Fleet routers are listed on their own (60) so they reach the Pi box and count in combinations, but never alert alone.
+// Raised here, so regenerating the table keeps it.
 static inline int spotWeight(const SpotSig& s, int w) {
-  const bool raise = s.cat == SC_FLEET || !strncmp(s.name, "Motorola", 8) || !strncmp(s.name, "PRO-VISION", 10);
-  return raise && w < SPOT_ALERT_MIN ? SPOT_ALERT_MIN : w;
+  return s.cat == SC_FLEET && w < SPOT_LIST_MIN ? SPOT_LIST_MIN : w;
 }
 
 // A later sighting of the same device: the score only grows, and a stronger identifying signal takes over the label even
