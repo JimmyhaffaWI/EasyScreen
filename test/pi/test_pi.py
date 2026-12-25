@@ -1742,10 +1742,9 @@ class HubEvidence(unittest.TestCase):
         self.now[0] += 700; del self.out[:]
         self.h.spotter_line("H|w|02:aa:bb:cc:dd:ff|F|60|60|-70|Cradlepoint Router|SquadNet-5555")
         self.assertEqual([l for l in self.out if l.startswith("H|w")][-1].split("|")[5], "60")
-        for _ in range(3):                                              # 5 sightings against one "not": still a hint
-            self.now[0] += 700; self._sighting()
+        self.now[0] += 700; self._sighting()                            # 3 sightings against one "not": still a hint
         self.assertEqual(self._squad_again()[5], "60")
-        self.now[0] += 700; self._sighting()                            # the 6th outweighs it
+        self.now[0] += 700; self._sighting()                            # the 4th outweighs it
         self.assertEqual(self._squad_again()[5], "70")
 
     def test_marks_under_15s_apart_are_one_sighting(self):

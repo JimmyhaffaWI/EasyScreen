@@ -11,7 +11,7 @@ often they were around when you marked police (pos) or not police (neg). The pho
     police gear   pos >= 2, neg == 0  -> you approve: status "rule"
 An approved pattern alerts (70). A name pattern also alerts without approval after two separate sightings (marks you
 didn't call a guess), at least one with the signal peaking near the tap. "Not police" weighs more: it drops either
-back to a hint (65) until the police sightings reach 2 plus 4 for each "not police" (a guessed one counts half).
+back to a hint (65) until the police sightings reach 2 plus 1.5 for each "not police" (a guessed one counts half).
 Learning marks cover 30 s each side of the tap.
     ignore        a single device marked "not police" twice is hidden until its police sightings reach
                   2 plus 1.5 per "not police" (5 after two). Only an "Ignore" you choose on the Learn tab is permanent.
@@ -36,8 +36,7 @@ SAME_DEVICE_S = 60           # ...and the same car only counts again after this 
 AROUND_GAP_S = 60            # a device not heard for this long starts over as far as riding with you goes
 RIDING_S = 600               # heard without a break this long: it travels with you, a police mark skips it
 AUTO_SIGHTINGS = 2
-NOT_WEIGHT = 4               # one "not police" takes this many further police sightings to outweigh
-HIDDEN_WEIGHT = 1.5          # ...but a hidden device comes back sooner: 5 sightings after two "not police"
+NOT_WEIGHT = 1.5             # per "not police": 4 police sightings outweigh one, 5 outweigh two
 COMMON_CIDS = {"004c", "0006", "00e0", "0075", "0087", "0157", "038f", "02e5"}   # Apple, Microsoft, Google, Samsung, ...
 
 
@@ -382,7 +381,7 @@ class EventLog:
         for k, st, enc, peak, neg, gneg in rows:
             against = (neg or 0) + (gneg or 0) * GUESS_WEIGHT
             if (st == "candidate" and k.startswith("id:") and against >= 2
-                    and (enc or 0) < AUTO_SIGHTINGS + HIDDEN_WEIGHT * against):
+                    and (enc or 0) < AUTO_SIGHTINGS + NOT_WEIGHT * against):
                 quiet.add(k)
             if st == "rule" or (st == "candidate" and (enc or 0) >= AUTO_SIGHTINGS and peak and auto_key(k)):
                 outweighed = against and (enc or 0) < AUTO_SIGHTINGS + NOT_WEIGHT * against
