@@ -17,7 +17,7 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 - 1.5.20 OTA update confirmed on hardware by the owner (CrowPanel, 2026-12-24).
 - Merged 2026-12-24 (PR #54): web installer gets a 5 GHz (ESP32-C5) Spotter choice, flashed with esptool-js 0.7.1 (0.6.0 failed to identify the owner's C5). Simulated only; not tried on the board.
 
-- Branch fleet-alerts (not merged or released): Spotter 0.3.4 lists fleet routers at 60 and repeats unmatched devices every 5 s. Pi: marks teach from 30 s each side; learned name patterns alert at 70 (two sightings, one peaked, or approved); each NOT POLICE needs 4 more police sightings to outweigh. Host tests only.
+- Branch fleet-alerts (not merged or released): Spotter 0.3.4 lists fleet routers at 60 and repeats unmatched devices every 5 s. Pi: marks teach from 30 s each side; learned name patterns alert at 70 (two sightings, one peaked, or approved); each NOT POLICE needs 4 more police sightings to outweigh. A device hidden by NOT POLICE can be earned back. Host tests only.
 
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.

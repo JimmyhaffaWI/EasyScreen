@@ -13,7 +13,8 @@ An approved pattern alerts (70). A name pattern also alerts without approval aft
 didn't call a guess), at least one with the signal peaking near the tap. "Not police" weighs more: it drops either
 back to a hint (65) until the police sightings reach 2 plus 4 for each "not police" (a guessed one counts half).
 Learning marks cover 30 s each side of the tap.
-    ignore        neg >= 2, pos == 0  -> a single device's own address is ignored by itself; patterns need your OK
+    ignore        a single device marked "not police" twice is hidden until its police sightings reach the same
+                  2 plus 4 per "not police" (10). Only an "Ignore" you choose on the Learn tab is permanent.
 """
 import csv, io, json, logging, math, os, re, sqlite3, threading, time, tempfile
 
@@ -31,6 +32,7 @@ LEARN_S = 30                 # this long before and after the tap
 PEAK_NEAR_S = 10             # strongest this close to the tap...
 PEAK_DB = 6                  # ...and this much stronger than its weakest: rose and fell with what you saw
 SIGHTING_GAP_S = 15          # marks closer together than this are one sighting (accidental double taps)
+SAME_DEVICE_S = 60           # ...and the same car only counts again after this long
 AROUND_GAP_S = 60            # a device not heard for this long starts over as far as riding with you goes
 RIDING_S = 600               # heard without a break this long: it travels with you, a police mark skips it
 AUTO_SIGHTINGS = 2
@@ -127,7 +129,8 @@ class EventLog:
         self.recent = []                                      # (t, [feature keys], strength) of the last minutes, for marks
         self.around = {}                                      # first key of a device -> (first, last) heard without a break
         self.pending = []                                     # marks waiting for the seconds after the tap
-        self._alerting, self._hints = set(), set()
+        self.counted = {}                                     # (key, device) -> when it last made a sighting
+        self._alerting, self._hints, self._quiet = set(), set(), set()
         self._refresh()
         self.evidence = Evidence(self.db, self.lock)
         self.capture = Capture(self.evidence, auto_enabled, auto_threshold, auto_tolerance)
@@ -325,7 +328,7 @@ class EventLog:
 
     def _finish(self, t, police, pos, descs, info, done, row):
         devices = self._window(police, t)
-        late, signals, sighted = {}, [], {}
+        late, signals, sighted, cars = {}, [], {}, {}
         for first, obs in devices.items():
             strength = [(ts, v) for ts, _k, v in obs if v is not None]
             peaked = False
@@ -334,9 +337,12 @@ class EventLog:
                 low = min(v for _, v in strength)
                 peaked = top - low >= PEAK_DB and any(v == top and abs(ts - t) <= PEAK_NEAR_S for ts, v in strength)
                 signals.append([first, low, top, int(peaked)])
+            rank = (peaked, max((v for _, v in strength), default=-999))
             for _, ks, _v in obs:
                 for k in ks:
                     sighted[k] = sighted.get(k, False) or peaked
+                    if k not in cars or rank > cars[k][0]:     # the car you saw: rose and fell, else strongest
+                        cars[k] = (rank, first)
                     if k not in done:
                         late[k] = (descs or {}).get(k, k)
         col = ("g" if info.get("basis") == "believed" else "") + ("pos" if police else "neg")
@@ -349,9 +355,12 @@ class EventLog:
                     self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (k, d, t, t))
                     self.db.execute("UPDATE learn SET %s = %s + 1, last = ? WHERE key = ?" % (col, col), (t, k))
                 if col == "pos":
+                    self.counted = {c: at for c, at in self.counted.items() if t - at < SAME_DEVICE_S}
                     for k, peaked in sighted.items():
-                        self.db.execute("UPDATE learn SET enc = enc + 1, enct = ? WHERE key = ? AND (enct IS NULL OR enct = 0 OR ? - enct >= ?)",
-                                        (t, k, t, SIGHTING_GAP_S))
+                        car = (k, cars[k][1])
+                        if car not in self.counted and self.db.execute("UPDATE learn SET enc = enc + 1, enct = ? WHERE key = ? AND (enct IS NULL OR enct = 0 OR ? - enct >= ?)",
+                                        (t, k, t, SIGHTING_GAP_S)).rowcount:
+                            self.counted[car] = t
                         if peaked:
                             self.db.execute("UPDATE learn SET peak = 1 WHERE key = ?", (k,))
                 got = self.db.execute("SELECT info FROM events WHERE id = ?", (row,)).fetchone()
@@ -368,13 +377,16 @@ class EventLog:
         """Which learned patterns alert, and which are only hints because something counts against them."""
         with self.lock:
             rows = self.db.execute("SELECT key, status, enc, peak, neg, gneg FROM learn").fetchall()
-        alerting, hints = set(), set()
+        alerting, hints, quiet = set(), set(), set()
         for k, st, enc, peak, neg, gneg in rows:
+            against = (neg or 0) + (gneg or 0) * GUESS_WEIGHT
+            if (st == "candidate" and k.startswith("id:") and against >= 2
+                    and (enc or 0) < AUTO_SIGHTINGS + NOT_WEIGHT * against):
+                quiet.add(k)
             if st == "rule" or (st == "candidate" and (enc or 0) >= AUTO_SIGHTINGS and peak and auto_key(k)):
-                against = (neg or 0) + (gneg or 0) * GUESS_WEIGHT
                 outweighed = against and (enc or 0) < AUTO_SIGHTINGS + NOT_WEIGHT * against
                 (hints if outweighed else alerting).add(k)
-        self._alerting, self._hints = alerting, hints
+        self._alerting, self._hints, self._quiet = alerting, hints, quiet
 
     def alerts(self, key):
         return key in self._alerting
@@ -388,18 +400,11 @@ class EventLog:
         """The counts and the mark's own log entry go in ONE transaction: all of it is saved, or none of it."""
         col = ("g" if (info or {}).get("basis") == "believed" else "") + ("pos" if police else "neg")
         lat, lon = (pos or (None, None))[:2]
-        ignored = []
         with self.lock:
             try:
                 for k, d in keys.items():
                     self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (k, d, t, t))
                     self.db.execute("UPDATE learn SET %s = %s + 1, last = ? WHERE key = ?" % (col, col), (t, k))
-                    if not police and k.startswith("id:"):            # one device marked "not police" twice, never police
-                        row = self.db.execute("SELECT pos + gpos * %s, neg + gneg * %s, status FROM learn WHERE key = ?" % (GUESS_WEIGHT, GUESS_WEIGHT),
-                                              (k,)).fetchone()
-                        if row and row[0] == 0 and row[1] >= 2 and row[2] == "candidate":
-                            self.db.execute("UPDATE learn SET status = 'ignore' WHERE key = ?", (k,))
-                            ignored.append(k)
                 self.db.execute("INSERT INTO events (t, lat, lon, src, kind, key, label, score, rssi, info) VALUES (?,?,?,?,?,?,?,?,?,?)",
                                 (t, lat, lon, "mark", "police" if police else "not", "", "Police" if police else "Not police",
                                  0, 0, json.dumps(dict(info or {}, keys=len(keys)))))
@@ -407,8 +412,6 @@ class EventLog:
             except Exception:
                 self.db.rollback()
                 raise
-            for k in ignored:                                         # the cache follows only what is saved
-                self._status[k] = "ignore"
         self._refresh()
         return sorted(keys)
 
@@ -422,6 +425,8 @@ class EventLog:
             t = self.clock()
             self.db.execute("INSERT INTO learn (key, descr, first, last) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING", (key, key, t, t))
             self.db.execute("UPDATE learn SET status = ? WHERE key = ?", (status, key))
+            if status == "candidate" and key in self._quiet:     # Undo on a device hidden by "not police" marks
+                self.db.execute("UPDATE learn SET neg = 0, gneg = 0 WHERE key = ?", (key,))
             if status == "candidate":                       # Undo: it has to be seen again to come back
                 self.db.execute("UPDATE learn SET enc = 0, enct = 0, peak = 0 WHERE key = ?", (key,))
             self.db.commit()
@@ -434,7 +439,7 @@ class EventLog:
     def status_of(self, keys):
         """'ignore' if any key is ignored, else a learned police key (an alerting one first), else None."""
         st = [self._status.get(k) for k in keys]
-        if "ignore" in st:
+        if "ignore" in st or any(k in self._quiet for k in keys):
             return "ignore"
         for learned in (self._alerting, self._hints):
             for k in keys:
@@ -455,7 +460,7 @@ class EventLog:
                 out["rules"].append(dict(r, desc=d + (" (automatic)" if k in self._alerting else " (automatic, hint only)")))
             elif st == "rule":
                 out["rules"].append(r)
-            elif st == "ignore":
+            elif st == "ignore" or k in self._quiet:
                 out["ignored"].append(r)
             elif p >= 2 and n == 0 and not k.startswith("id:"):
                 out["suggest_police"].append(r)

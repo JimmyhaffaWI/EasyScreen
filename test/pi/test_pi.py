@@ -1756,6 +1756,31 @@ class HubEvidence(unittest.TestCase):
         self.now[0] += 35; self.h.tick()
         self.assertFalse(self.h.events.alerts("ssid:SquadNet-#"))
 
+    def _tap(self, mac, gap, police=True):
+        car = "U|w|" + mac + "|%d|1|-|-|SquadNet-1234"
+        self.now[0] += gap; self.h.spotter_line(car % -70)
+        self.now[0] += 5; self.h.spotter_line(car % -55); self.h.mark(police)
+        self.now[0] += 35; self.h.tick()
+
+    def test_same_car_counts_after_a_minute_and_another_car_sooner(self):
+        key = "ssid:SquadNet-#"
+        self._tap("02:11:22:33:44:01", 5); self._tap("02:11:22:33:44:01", 0)     # same car, 40 s later
+        self.assertFalse(self.h.events.alerts(key))
+        self._tap("02:11:22:33:44:02", 0)                                        # another car
+        self.assertTrue(self.h.events.alerts(key))
+
+    def test_not_police_device_can_be_earned_back(self):
+        mac = "02:11:22:33:44:03"
+        for _ in range(2):
+            self._tap(mac, 700, police=False)
+        keys = ["id:" + mac]
+        self.assertEqual(self.h.events.status_of(keys), "ignore")
+        for _ in range(9):
+            self._tap(mac, 700)
+        self.assertEqual(self.h.events.status_of(keys), "ignore")
+        self._tap(mac, 700)
+        self.assertNotEqual(self.h.events.status_of(keys), "ignore")
+
     def test_flat_signal_alone_never_promotes(self):
         for _ in range(3):
             self.now[0] += 700; self._sighting((-60, -60, -60))
