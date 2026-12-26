@@ -439,6 +439,26 @@ class EnrollmentStore:
                 raise SecureStorageError("Durable automatic unlock key could not be verified")
             return enrollment
 
+    def adopt(self, enrollment):
+        """Record a verified existing drive as active, keeping any earlier enrollment on the card."""
+        require_service_stopped()
+        with _LOCK:
+            previous = self.load()
+            if previous is not None and previous.state != "active":
+                raise SecureStorageError("Finish or cancel the pending setup first")
+            data = json.dumps(_record(enrollment), sort_keys=True).encode("ascii")
+            _validate(json.loads(data))
+            root_identity = self._durable_root()
+            with self.persist._rw():
+                with self._directory(create=True, root_identity=root_identity):
+                    pass
+            if previous is not None:
+                self._replace_private(_RETIRED + previous.luks_uuid + ".json",
+                                      json.dumps(_record(previous), sort_keys=True).encode("ascii"))
+            self._replace_private(RECORD, data)
+            if self.load() != enrollment:
+                raise SecureStorageError("Durable automatic unlock key could not be verified")
+
     def cancel_quick(self):
         """Drop an unfinished new-drive key and put the earlier enrollment back."""
         require_service_stopped()

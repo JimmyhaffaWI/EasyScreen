@@ -82,6 +82,7 @@ async def cmd_run(cfg, conf_path):
     recovering = False
     stopping = False
     storage_work = threading.Lock()
+    next_maps = 0.0
     stop_event = asyncio.Event()
     loop.add_signal_handler(signal.SIGTERM, stop_event.set)
 
@@ -142,6 +143,44 @@ async def cmd_run(cfg, conf_path):
     except asyncio.TimeoutError:
         logging.warning("the USB drive is slow to open; starting without it")
 
+    def keep_settings(root):
+        """Copy this card's settings to the drive, so a new card can get them back."""
+        from . import settings_copy
+        if app is None or app.backups.running or app.maintenance_pending or hub.events is None:
+            return
+        try:
+            encrypted = storage.secure is not None and storage.secure.status == "unlocked"
+            settings_copy.save(cfg, conf_path, root, encrypted=encrypted)
+        except Exception as e:
+            logging.warning("settings copy not saved: %s", e)
+
+    def fetch_wanted_maps(root):
+        """After a restore, download the offline maps again (retried until there is internet)."""
+        nonlocal next_maps
+        from .recovery import wanted_maps
+        if app is None or time.monotonic() < next_maps:
+            return
+        try:
+            states = wanted_maps(root)
+            if states:
+                next_maps = time.monotonic() + 900
+                loop.call_soon_threadsafe(start_maps, states)
+        except Exception as e:
+            logging.warning("maps not queued: %s", e)
+
+    def start_maps(states):
+        try:
+            app.prepare_data({"maps": states, "channels": sorted(set(app.setup.data.get("channels", [])) | set(states))})
+        except Exception as e:
+            logging.info("maps will be tried again: %s", e)
+
+    def after_storage():
+        """Settings copy and any maps still wanted, while the drive is in use."""
+        with storage_work:
+            if not stopping and storage.usb() and hub.events is not None:
+                keep_settings(storage.root)
+                fetch_wanted_maps(storage.root)
+
     async def ticker():
         n = 0
         while True:
@@ -152,6 +191,8 @@ async def cmd_run(cfg, conf_path):
                 logging.warning("tick: %s", e)
             sdrs.recover()
             n += 1
+            if n % 6 == 2:
+                await loop.run_in_executor(None, after_storage)
             if n % 3 == 1:                         # every 15 s: the Pi's network, for the display (its page address)
                 net = await loop.run_in_executor(None, netinfo.current)
                 hub.set_net(net["ip"], net["ssid"])

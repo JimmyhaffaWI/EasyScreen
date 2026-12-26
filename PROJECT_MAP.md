@@ -16,6 +16,7 @@ Navigation index, not a call graph; inspect the selected file before editing. Ad
 | Pi alerts, accuracy, replay | `pi/easyscreen_pi/hub.py`, `rules.py`, `learning.py`, `replay.py` |
 | Pi radio channels | `pi/easyscreen_pi/sdr.py`, `radio.py`, `freqs.py`, `pi/freqs/` |
 | Pi USB storage and backup | `pi/easyscreen_pi/usb_setup.py`, `secure_*.py`, `backup_*.py` |
+| Pi recovery (reconnect drive, backup file restore, settings copy) | `pi/easyscreen_pi/recovery.py`, `settings_copy.py`, `pi/tests/test_recovery.py` |
 | Spotter | `src/spotter/`, `pi/easyscreen_pi/spotter.py` |
 | Release and CI | `.github/workflows/`, `tools/select_ci.py` |
 

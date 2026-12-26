@@ -362,7 +362,7 @@ class App:
         return result
 
     def usb_setup_action(self, form):
-        from . import setup_worker, usb_setup
+        from . import recovery, setup_worker, usb_setup
         action = form.get("action")
         with self.op_lock:
             self._not_busy()
@@ -388,6 +388,10 @@ class App:
                 usb_setup.check_request(form)          # reject mistakes before anything stops
             elif action == "restore":
                 usb_setup.check_restore_request(form)
+            elif action == "reconnect":
+                recovery.check_reconnect_request(form)
+            elif action == "import":
+                recovery.check_import_request(form)
             self.maintenance_pending = self.setup_pending = True
             try:
                 setup_worker.launch(form, self.conf_path)

@@ -18,6 +18,8 @@ Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it
 
 - Released 2026-12-25 via spotter-release/0.3.4 (Spotter 0.3.4, Pi 0.3.40; release workflow passed): Spotter 0.3.4 lists fleet routers at 60 and repeats unmatched devices every 5 s. Pi: marks teach from 30 s each side; learned name patterns alert at 70 (two sightings, one peaked, or approved); one NOT POLICE needs 4 police sightings to outweigh, two need 5. A device hidden by NOT POLICE can be earned back. Host tests only, not tried on hardware. 1.5.21 (release triggered 2026-12-25, result not yet checked) publishes it for the 5 GHz (C5) Spotter; no display feature changes.
 
+- Branch `pi-recovery` (2026-12-26, not merged or released): reconnect an encrypted drive on a new SD card, settings copy on the USB drive, backup file download and upload-restore, maps re-download. Tests use simulated devices (real age and cryptsetup keyslot checked on files). Not tried on a Pi. Next: spare-drive trial, then decide on requiring encryption at first setup (not built). Pi version not bumped.
+
 ## Not yet verified on hardware (as last recorded; confirm before relying on it)
 - Spare-drive encrypted setup, backup and restore trial on a Pi; power-loss recovery; recording new data while driving.
 - "Check the drive" fix (Pi 0.3.35) on a real Pi.

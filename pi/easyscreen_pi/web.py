@@ -244,6 +244,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:
             return self._send(500, {"error": "Unable to start backup operation."})
 
+    def _transfer_post(self, path):
+        """Make a downloadable backup, or receive one to restore."""
+        from .backup_jobs import BackupJobError
+        if not self._backup_local(post=True) or not self._tls():
+            self.close_connection = True
+            return self._send(403, {"error": "Open the secure (https) page first."})
+        previous = self.connection.gettimeout()
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            kind = self.headers.get("Content-Type", "").split(";")[0]
+            if self.headers.get("Transfer-Encoding") or length <= 0:
+                raise ValueError("Invalid request")
+            if path.endswith("/export"):
+                if length > 8192 or kind != "application/json":
+                    raise ValueError("Invalid request")
+                form = json.loads(self.rfile.read(length))
+                if not isinstance(form, dict):
+                    raise ValueError("Invalid request")
+                return self._send(202, self.app.backups.export(form))
+            if kind != "application/octet-stream":
+                raise ValueError("Choose a backup file")
+            self.connection.settimeout(60)
+            self.app.backups.receive(self.rfile, length)
+            return self._send(200, {"received": True})
+        except (ValueError, BackupJobError) as exc:
+            self.close_connection = True
+            return self._send(400, {"error": str(exc)})
+        except Exception:
+            self.close_connection = True
+            return self._send(500, {"error": "That did not work. Check the drive and free space."})
+        finally:
+            self.connection.settimeout(previous)
+
     def _review_package(self):
         """Inspect only: the package is never saved, applied or trusted."""
         from .review_package import MAX_BYTES, PackageError, inspect_package
@@ -259,13 +292,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return self._send(400, {"error": "Not a review package"})
 
-    def _backup_download(self, name, *, computer=False):
+    def _backup_download(self, name, *, computer=False, export=False):
         if not self._backup_local():
             return self._send(403, {"error": "Open the secure (https) installer, or use an SSH tunnel."})
         started = False
         try:
             manager = self.app.computer_migration if computer else self.app.backups
-            with manager.download(name) as (stream, size):
+            with (manager.export_download if export else manager.download)(name) as (stream, size):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Disposition", 'attachment; filename="' + name + '"')
@@ -347,6 +380,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(403, {"error": "Open the secure (https) installer, or use an SSH tunnel."})
             with self.app.backups.lock:
                 return self._send(200, dict(self.app.backups.job))
+        if path == "/api/transfer/download":
+            return self._backup_download(qs.get("name", ""), export=True)
         if path == "/api/backups/download":
             return self._backup_download(qs.get("name", ""))
         if path == "/api/storage-diagnostics":
@@ -484,6 +519,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(400, {"error": "Computer migration request rejected. Check the saved archive, passphrase, original mount and active jobs."})
             finally:
                 self.connection.settimeout(previous_timeout)
+        if path in ("/api/transfer/export", "/api/transfer/upload"):
+            return self._transfer_post(path)
         if path in ("/api/backups/create", "/api/backups/verify"):
             return self._backup_post(path)
         if path == "/api/review-package":
@@ -623,6 +660,7 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 </nav>
 <main><div class="pagehead"><h2 id="pagetitle">Dashboard</h2><p id="pagesub">Live equipment, observations and system status.</p></div>
 <section id="t-setup" hidden>
+<div class="card wide"><h2>New SD card? Choose how to start</h2><p class="mu"><strong>Start fresh</strong> erases a drive and encrypts it. <strong>Reconnect</strong> brings back the drive you already use, without erasing it. <strong>Restore a backup</strong> loads a backup file from your computer onto a prepared encrypted drive.</p><div class="btns"><button data-start="setupcard">Start fresh</button><button data-start="reconnectcard">Reconnect my drive</button><button data-start="transfercard">Restore a backup</button></div></div>
 <div class="card"><h2>Set up your Pi</h2><div id="setupready" class="mu"></div><div class="btns"><button id="srefresh">Refresh equipment</button><button id="snetwork">Test internet</button><button id="supdates">Check software updates</button></div><div id="setupnet"></div></div>
 <div class="card"><h2>Equipment and home state</h2><div id="setuphw"></div><p class="mu">Select the equipment you intend to use in Settings. An intentionally omitted Spotter, SDR or storage drive will not count as a fault.</p><button id="ssettings">Open equipment settings</button></div>
 <div class="card wide"><h2>Prepare state data</h2><div class="mu">Build maps locally on USB storage. A single state can take a long time; several states may take hours. Keep the Pi powered, connected to home Wi-Fi, and leave the USB drive attached. You can close this browser; completed stages are kept if a later stage fails.</div>
@@ -700,7 +738,21 @@ button.big{flex:1 1 120px;padding:15px;font-size:16px}.lr{display:flex;align-ite
 <div class="card wide"><h2>Saved backups</h2><p class="mu">Download a verified encrypted backup to your computer and retain a separate copy. Verification status is session-local to the Pi service; after restart, verify again with your recovery passphrase.</p><div id="backuplist" class="mu">No backups listed.</div>
 <div id="backupverifyform" hidden><label for="backupverifysecret">Recovery passphrase for selected backup</label><input id="backupverifysecret" type="password" autocomplete="off"><div class="btns"><button id="backupverify" class="pri">Verify selected backup</button><button id="backupcancel">Cancel</button></div></div></div>
 <div class="card wide" id="hardwaretestcard" hidden><h2>Spare USB hardware test</h2><p class="mu">Optional testing only. Disconnect your original USB. This test creates an isolated 320 MiB encrypted disk image on the spare USB using synthetic data. It does not format the physical USB or change your production key. Keep the Pi powered during testing. Open this installer via the SSH tunnel described above.</p><div id="hardwaretestconnection" hidden><p class="mu">Keep the SSH session open. Open <a href="http://127.0.0.1:8080">http://127.0.0.1:8080</a> and log in there, not at the Pi's LAN address. See Connection and storage requirements above.</p></div><div id="hardwaretestdeps" hidden><p class="mu">If tools are missing, temporarily disable SD overlay protection and reboot, then use SSH with stable power and Internet access:</p><pre>sudo apt-get update &amp;&amp; sudo apt-get install -y age cryptsetup e2fsprogs util-linux</pre><p class="mu">Re-enable SD protection after installing and rebooting. Refresh this panel.</p></div><div id="hardwareteststatus" role="status" class="mu">Not inspected.</div><div id="hardwaretestdetails"></div><label for="hardwaretestconfirm">Type the displayed test confirmation</label><input id="hardwaretestconfirm" autocomplete="off" disabled><div class="btns"><button id="hardwaretestrefresh">Inspect spare USB</button><button id="hardwareteststart" class="pri" disabled>Run isolated hardware test</button></div><div id="hardwaretestrecovery" hidden><p class="mu">Only the synthetic image recorded by this test can be removed here. Legacy or unverified artifacts are retained for manual review.</p><label for="hardwaretestrecoverconfirm">Type the displayed recovery confirmation</label><input id="hardwaretestrecoverconfirm" autocomplete="off"><button id="hardwaretestrecover" disabled>Remove verified test image</button></div><div id="hardwareteststeps"></div><p class="mu">Physical partition conversion, persistent SD enrollment and true power-cut recovery are not tested by this mode.</p></div>
-<div class="card wide"><h2>Prepare encrypted storage</h2>
+<div class="card wide" id="reconnectcard"><h2>Reconnect my existing drive</h2><p class="mu">For a new or re-written SD card. Plug in your encrypted EasyScreen drive and enter its drive recovery passphrase. Nothing on it is erased. Pair the display again afterwards.</p>
+<label>Drive recovery passphrase<input id="reconnectpass" type="password" autocomplete="off"></label>
+<label><input id="reconnectsettings" type="checkbox" checked> Restore the settings, ride-along list and Wi-Fi networks saved on the drive</label>
+<label><input id="reconnectswitch" type="checkbox"> Switch this Pi away from the encrypted drive it uses now (only if it has one)</label>
+<button id="reconnectstart" class="pri">Reconnect drive</button><div id="reconnectmsg" class="mu" role="status"></div></div>
+<div class="card wide" id="transfercard"><h2>Backup file for your computer</h2><p class="mu">One encrypted file with your drive log, marks and learning. No second drive needed. Offline maps are left out and downloaded again after a restore. Use the secure (https) page and keep the Pi powered.</p>
+<label>Backup passphrase (16 characters or more; write it down)<input id="exportpass" type="password" autocomplete="new-password"></label>
+<label>Repeat passphrase<input id="exportrepeat" type="password" autocomplete="new-password"></label>
+<div class="btns"><button id="exportstart" class="pri">Make backup</button><a id="exportlink" class="btnl" hidden>Download backup</a></div><div id="exportmsg" class="mu" role="status"></div>
+<h3>Restore from a backup file</h3><p class="mu">Prepare or reconnect an encrypted drive first. The data on it now is set aside on the drive until the next restore.</p>
+<label>Backup file<input id="importfile" type="file" accept=".age"></label>
+<label>Passphrase of that backup<input id="importpass" type="password" autocomplete="off"></label>
+<label><input id="importsettings" type="checkbox" checked> Also restore saved settings and Wi-Fi networks</label>
+<button id="importstart" class="pri">Upload and restore</button><div id="importmsg" class="mu" role="status"></div></div>
+<div class="card wide" id="setupcard"><h2>Prepare encrypted storage</h2>
 <p class="mu">Turns a new or unneeded USB drive into encrypted EasyScreen storage. <strong>Everything on that drive is erased.</strong> Plug in only that drive. It must have one exFAT, FAT32 or EXT4 partition, as most new drives do.</p>
 <div id="setupsecure" hidden><p class="mu">Passphrases are only accepted over an encrypted connection. Open the secure page. Your browser warns once because the Pi makes its own certificate; check that its SHA-256 fingerprint matches.</p><p><a id="setuplink" class="btnl">Open secure page</a></p><p class="mu" id="setupprint"></p></div>
 <div class="btns"><button id="setupinspect">Check the drive</button></div><div id="setupstatus" class="mu" role="status"></div><div id="setuprows"></div>
@@ -981,6 +1033,35 @@ async function usbAction(body,secrets,button){
  finally{for(const id of secrets)$(id).value="";button.disabled=false}
 }
 $("setupinspect").onclick=loadUsbSetup;
+for(const b of document.querySelectorAll("[data-start]"))b.onclick=()=>{nav("backups");setTimeout(()=>$(b.dataset.start).scrollIntoView(),200)};
+const secureOnly="Open the secure page first: use the link under Prepare encrypted storage.";
+$("reconnectstart").onclick=async e=>{
+ if(location.protocol!=="https:"){$("reconnectmsg").textContent=secureOnly;return}
+ await usbAction({action:"reconnect",recovery:$("reconnectpass").value,restore_settings:$("reconnectsettings").checked,replace_enrolled:$("reconnectswitch").checked},["reconnectpass"],e.target);
+ $("reconnectmsg").textContent=$("setupstatus").textContent};
+async function exportPoll(){
+ const q=await api("/api/backups");$("exportmsg").textContent=q.job.message||"";
+ if(q.job.running){setTimeout(exportPoll,3000);return}
+ $("exportstart").disabled=false;$("exportlink").hidden=!q.export;
+ if(q.export)$("exportlink").href="/api/transfer/download?name="+encodeURIComponent(q.export)}
+$("exportstart").onclick=async e=>{
+ if(location.protocol!=="https:"){$("exportmsg").textContent=secureOnly;return}
+ e.target.disabled=true;$("exportlink").hidden=true;
+ try{await api("/api/transfer/export",{passphrase:$("exportpass").value,confirmation:$("exportrepeat").value});await exportPoll()}
+ catch(x){$("exportmsg").textContent=x.message;e.target.disabled=false}
+ finally{$("exportpass").value=$("exportrepeat").value=""}};
+$("importstart").onclick=async e=>{
+ if(location.protocol!=="https:"){$("importmsg").textContent=secureOnly;return}
+ const file=$("importfile").files[0],secret=$("importpass").value;
+ if(!file||secret.length<16){$("importmsg").textContent="Choose the backup file and enter its passphrase.";return}
+ if(!confirm("Replace the data on the drive with this backup?"))return;
+ e.target.disabled=true;$("importmsg").textContent="Uploading. Keep this page open…";
+ try{const r=await fetch("/api/transfer/upload",{method:"POST",headers:{"X-ES":"1","Content-Type":"application/octet-stream"},body:file});
+  const q=await r.json();if(!r.ok)throw new Error(q.error||"Upload failed");
+  await api("/api/usb-setup",{action:"import",backup:secret,restore_settings:$("importsettings").checked});
+  $("importmsg").textContent="Restoring. Progress shows under Prepare encrypted storage.";await loadUsbSetup()}
+ catch(x){$("importmsg").textContent=x.message}
+ finally{$("importpass").value="";e.target.disabled=false}};
 $("setupstart").onclick=e=>{if(!confirm("Erase this drive? This cannot be undone."))return;
  const name=$("setuprestore").value;
  usbAction({action:name?"restore":"new",name,backup:$("setupbackup").value,typed:$("setuptyped").value,recovery:$("setuppass").value,repeat:$("setuprepeat").value,no_data_needed:$("setupnodata").checked,thorough:$("setupthorough").checked,replace_enrolled:$("setupreplace").checked},["setuppass","setuprepeat","setupbackup"],e.target)};

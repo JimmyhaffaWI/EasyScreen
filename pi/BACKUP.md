@@ -6,6 +6,26 @@ it. Only the Pi box needs this; the display on its own does not.
 **Not yet proven on hardware:** treat a backup as an extra copy. Keep your original drive until you have restored a
 backup and checked the result.
 
+## New SD card, same drive
+
+Set up the new card with the installer, plug in your encrypted drive, then on the secure page choose **Setup >
+Reconnect my drive** and enter the drive recovery passphrase. Nothing is erased. Saved settings, the ride-along list
+and Wi-Fi networks come back. Pair the display again.
+
+The Pi keeps a copy of those settings on the drive (`settings-backup.json`). Wi-Fi passwords are stored there only when
+the drive is encrypted.
+
+## Backup file on your computer
+
+**USB backups > Backup file for your computer**: choose a passphrase, tap **Make backup**, then **Download backup**.
+No second drive is needed. It needs an encrypted (ext4) data drive. Offline maps are left out.
+
+To restore, prepare or reconnect an encrypted drive, choose the file, enter its passphrase and tap **Upload and
+restore**. The data that was on the drive is set aside (`easyscreen-before-restore`) until the next restore. Maps are
+downloaded again once the Pi has internet. The drive needs free space for about three times the file's size.
+
+The sections below use a second backup drive instead, and still work.
+
 ## What you need
 
 - The Pi parked, on steady power, with its normal USB drive plugged in.

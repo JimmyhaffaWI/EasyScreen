@@ -204,6 +204,7 @@ class BackupManager:
         self.lock = threading.RLock()
         self.job = {"running": False, "phase": "idle", "message": ""}
         self.verified = {}
+        self.exported = None
 
     @property
     def running(self):
@@ -212,7 +213,7 @@ class BackupManager:
 
     def status(self, *, secure=False):
         with self.lock:
-            result = {"job": dict(self.job), "backups": [], "ready": False,
+            result = {"job": dict(self.job), "backups": [], "ready": False, "export": self.exported,
                       "secure_connection": secure, "format_authorized": False}
             verified = dict(self.verified)
         if not secure:
@@ -351,6 +352,114 @@ class BackupManager:
             self._finish(False, "Backup operation failed. Check storage, free space and recovery passphrase; no formatting occurred.")
         finally:
             del secret
+
+    # ---- download straight from the data drive: no second drive, maps left out
+    def export(self, form):
+        secret = confirm_passphrase(form.get("passphrase"), form.get("confirmation"))
+        with self.app.op_lock:
+            self.app._not_busy()
+            if getattr(self.app, "maintenance_pending", False):
+                raise BackupJobError("Wait until the scheduled maintenance restart completes")
+            with self.lock:
+                if self.job["running"]:
+                    raise BackupJobError("A backup job is already running")
+                self.job = {"running": True, "phase": "export", "message": "Checking storage"}
+            worker = threading.Thread(target=self._export, args=(secret,), name="usb-export", daemon=True)
+            try:
+                worker.start()
+            except BaseException:
+                self._finish(False, "Unable to start backup job")
+                raise
+        return {"started": "export"}
+
+    def _export(self, secret):
+        from .recovery import transfer_path
+        try:
+            check_age()
+            root, identity = _source(self.app, None)
+            if identity[0][-1] != "ext4":
+                raise BackupJobError("Downloading needs an EXT4 data drive, such as an encrypted EasyScreen drive")
+            encrypted = self.app.storage.secure is not None and self.app.storage.secure.status == "unlocked"
+            directory = transfer_path(root)
+            for old in directory.glob("easyscreen-*.tar.age"):
+                old.unlink()
+            inventory = backup_inventory(root, skip_maps=True)
+            db_bytes = sum(e.get("size_bytes", 0) for e in inventory["entries"]
+                           if e["kind"] in ("sqlite_snapshot", "sqlite_sidecar"))
+            if _space(directory) < inventory["file_bytes"] + db_bytes * 2 + _MARGIN:
+                raise BackupJobError("Not enough free space on the drive to build the backup")
+            name = ("easyscreen-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                    + "-" + secrets.token_hex(8) + ".tar.age")
+            with _scratch(directory, encrypted) as scratch:
+                self._phase("snapshot", "Copying the intelligence database")
+                snapshot = snapshot_database(root / _DATABASE, scratch / "snapshot.db")
+                self._phase("encrypt", "Encrypting your backup")
+                created = create_encrypted_backup(root, inventory, snapshot, directory / name,
+                                                  secret, secret, same_device=True)
+            self._phase("verify", "Checking the backup")
+            with _scratch(directory, encrypted) as scratch:
+                verify_encrypted_backup(directory / name, secret, staging_directory=scratch,
+                                        expected_manifest=created["manifest"])
+            if _source(self.app, None)[1] != identity:
+                (directory / name).unlink()
+                raise BackupJobError("The data drive changed while the backup was made")
+            with self.lock:
+                self.exported = name
+            self._finish(True, "Backup ready to download.")
+        except BackupJobError as exc:
+            self._finish(False, str(exc))
+        except Exception:
+            self._finish(False, "The backup could not be made. Check the drive and free space.")
+
+    @contextlib.contextmanager
+    def export_download(self, name):
+        from .recovery import TRANSFER
+        with _open_archive(Path(MOUNT) / TRANSFER, name) as stream:
+            yield stream, os.fstat(stream.fileno()).st_size
+
+    def receive(self, stream, length):
+        """Save an uploaded backup onto the encrypted data drive. It is checked when restored."""
+        from .recovery import UPLOAD, transfer_path
+        with self.app.op_lock:
+            self.app._not_busy()
+            if getattr(self.app, "maintenance_pending", False):
+                raise BackupJobError("Wait until the scheduled maintenance restart completes")
+            with self.lock:
+                if self.job["running"]:
+                    raise BackupJobError("A backup job is already running")
+                self.job = {"running": True, "phase": "upload", "message": "Receiving your backup file"}
+        ok = False
+        try:
+            root, _ = _source(self.app, None)
+            if self.app.storage.secure is None or self.app.storage.secure.status != "unlocked":
+                raise BackupJobError("Set up or reconnect an encrypted drive first")
+            directory = transfer_path(root)
+            target = directory / UPLOAD
+            target.unlink(missing_ok=True)
+            if _space(directory) < length * 2 + _MARGIN:
+                raise BackupJobError("Not enough free space on the drive for this backup")
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as output:
+                    left = length
+                    while left:
+                        data = stream.read(min(left, 1 << 20))
+                        if not data:
+                            raise BackupJobError("The upload stopped early; try again")
+                        output.write(data)
+                        left -= len(data)
+                    output.flush()
+                    os.fsync(output.fileno())
+                with open(target, "rb") as check:
+                    if check.read(len(_HEADER)) != _HEADER:
+                        raise BackupJobError("That file is not an EasyScreen backup")
+                ok = True
+            finally:
+                if not ok:
+                    target.unlink(missing_ok=True)
+        finally:
+            self._finish(ok, "Backup file received. Enter its passphrase to restore it." if ok
+                         else "The upload did not finish.")
 
     @contextlib.contextmanager
     def download(self, name):

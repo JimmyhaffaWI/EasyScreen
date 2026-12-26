@@ -162,7 +162,7 @@ def snapshot_frozen_database(source, destination, *, timeout=120):
         raise BackupPreparationError("Frozen database staging failed") from exc
 
 
-def backup_inventory(volume_root, *, database_relative="easyscreen/drives.db"):
+def backup_inventory(volume_root, *, database_relative="easyscreen/drives.db", skip_maps=False):
     """Inventory the entire mounted data volume, not just known report files.
 
     The caller must verify the volume identity and quiesce non-SQLite writers
@@ -189,6 +189,11 @@ def backup_inventory(volume_root, *, database_relative="easyscreen/drives.db"):
             for child in children:
                 p = Path(child.path)
                 rel = p.relative_to(root).as_posix()
+                if rel in (".easyscreen-transfer", "easyscreen-before-restore"):
+                    continue                              # downloads/uploads and replaced data
+                if skip_maps and p.parent == root / "easyscreen" and (
+                        child.name.endswith(".pmtiles") or child.name.startswith("places-")):
+                    continue                              # downloaded again after a restore
                 info = child.stat(follow_symlinks=False)
                 if info.st_dev != root_info.st_dev or os.path.ismount(p):
                     raise BackupPreparationError("Nested mount in backup source")
