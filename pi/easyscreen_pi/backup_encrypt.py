@@ -164,7 +164,7 @@ def _encrypt_to_fd(volume_root, inventory, snapshot, fd, secret,
 
 def create_encrypted_backup(volume_root, inventory, snapshot, destination,
                             passphrase, confirmation, *, unlock_passphrase=None,
-                            timeout=21600, prompt_timeout=30):
+                            timeout=21600, prompt_timeout=30, same_device=False):
     """Create a new .tar.age in a private, caller-verified destination directory.
 
     The snapshot must already exist on approved private staging storage.
@@ -193,7 +193,7 @@ def create_encrypted_backup(volume_root, inventory, snapshot, destination,
         directory = os.fstat(directory_fd)
         if directory.st_uid != os.geteuid() or directory.st_mode & 0o077:
             raise BackupEncryptionError("Private destination directory required")
-        if directory.st_dev == inventory["source_device"]:
+        if not same_device and directory.st_dev == inventory["source_device"]:
             raise BackupEncryptionError("Backup destination must be independent of source")
         try:
             os.stat(output.name, dir_fd=directory_fd, follow_symlinks=False)

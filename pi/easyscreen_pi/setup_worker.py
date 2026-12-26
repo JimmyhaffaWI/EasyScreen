@@ -23,7 +23,7 @@ from .migration_identity import MigrationError
 UNIT = "easyscreen-pi-setup"
 SERVICE = "easyscreen-pi.service"
 STATUS = "/run/easyscreen-usb-setup.json"     # stage names only; cleared on reboot
-ACTIONS = ("new", "restore", "migrate", "resume", "cancel")
+ACTIONS = ("new", "restore", "migrate", "resume", "cancel", "reconnect", "import")
 STAGES = {
     "starting": "Stopping the EasyScreen service",
     "checking": "Checking the drive, power and tools",
@@ -34,6 +34,9 @@ STAGES = {
     "restoring": "Restoring your data and checking every file",
     "verifying": "Testing both unlock keys",
     "migrating": "Erasing the spare, restoring your data and testing both keys (can take hours)",
+    "unlocking": "Unlocking your drive",
+    "keying": "Adding this card's unlock key",
+    "settings": "Restoring your settings",
     "done": "Finished. Restarting the service",
     "failed": "Stopped",
 }
@@ -100,13 +103,17 @@ def launch(request, config, *, run=subprocess.run, popen=subprocess.Popen):
         raise MigrationError("The setup job could not be started") from None
 
 
-def execute(request, stage):
+def execute(request, stage, config="/etc/easyscreen-pi.conf"):
     action = request["action"]
     from . import usb_setup
     if action == "new":
         usb_setup.quick_initialize(request, stage)
     elif action == "restore":
         usb_setup.restore(request, stage)
+    elif action in ("reconnect", "import"):
+        from . import recovery
+        run = recovery.reconnect if action == "reconnect" else recovery.restore_upload
+        run(request, stage, config)
     elif action == "cancel":
         stage("checking")
         from .secure_enrollment import EnrollmentStore
@@ -203,7 +210,10 @@ def job(request, config, *, run=subprocess.run, status=write_status, pages=statu
         run(["systemctl", "stop", SERVICE], check=True, timeout=180)
         with pages(config):
             try:
-                work(request, status)
+                if request.get("action") in ("reconnect", "import"):
+                    work(request, status, config)
+                else:
+                    work(request, status)
                 status("done")
             except Exception as exc:
                 # MigrationError texts are written for users and hold no secrets.
