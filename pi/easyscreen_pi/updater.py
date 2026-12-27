@@ -239,7 +239,9 @@ class Updater:
 def flash_spotter(port, image, log_line=lambda s: None, chip="esp32"):
     """Erase the chip and write the image at 0x0 (esptool, installed in the Pi's venv). esptool refuses, before erasing,
     a board whose chip isn't `chip`."""
-    cmd = [sys.executable, "-m", "esptool", "--chip", chip, "--port", port, "--baud", "460800",
+    # The C5 stays at the ROM's 115200: after switching to 460800 esptool can lose its packets ("Invalid head of packet").
+    baud = "115200" if chip == "esp32c5" else "460800"
+    cmd = [sys.executable, "-m", "esptool", "--chip", chip, "--port", port, "--baud", baud,
            "write_flash", "--erase-all", "0x0", image]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail = []
