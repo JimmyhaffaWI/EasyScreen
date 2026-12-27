@@ -1385,9 +1385,14 @@ class WebTest(unittest.TestCase):
 
     def test_bundled_logo(self):
         import base64
+        import xml.etree.ElementTree as ET
         from easyscreen_pi import web, branding
-        self.assertEqual(base64.b64decode(branding.LOGO_URI.split(",", 1)[1]),
-                         open(os.path.join(ROOT, "docs/images/easyscreen-logo-dark.svg"), "rb").read())
+        # the detector drawing from the documented logo, without its wordmark (the pages set the name as text)
+        art = base64.b64decode(branding.LOGO_URI.split(",", 1)[1]).decode()
+        full = open(os.path.join(ROOT, "docs/images/easyscreen-logo-dark.svg"), encoding="utf-8").read()
+        ET.fromstring(art)
+        self.assertNotIn("<text", art)
+        self.assertIn(art[art.index("<defs"):art.index("</defs>")], full)
         self.assertIn(branding.LOGO_URI, web.PAGE)
         self.assertIn(branding.LOGO_URI, web.LOGIN)
 

@@ -6,6 +6,7 @@ Updated 2026-12-27 (release 1.5.22 triggered). Keep this file under about 60 lin
 Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it all). Open docs/ARCHITECTURE.md only if dependencies matter. Update this checkpoint in the same batch as meaningful work.
 
 ## Current state
+- Pi 0.3.44 (pushed 2026-12-27): page and login header now read "EasyScreen Pi Control Center" beside the detector drawing, like the Windows app. Checked in a desktop browser render; not on a phone or the Pi.
 - Pi 0.3.43 (pushed 2026-12-27): Software updates has one button per item plus Install all; a failed Spotter flash no longer stops the Pi program update. Host tests only.
 - Pi 0.3.42 (pushed 2026-12-27): a failed Spotter flash now shows esptool's last 8 lines. Open: C5 update from the Pi fails with "Invalid head of packet"; which Pi version the failing run used is not confirmed.
 - Pi 0.3.41 (pushed 2026-12-27): flashes the ESP32-C5 Spotter at 115200 (owner hit esptool "Invalid head of packet"; cause not confirmed), and ships the PR #56 recovery work. Host tests only, neither tried on hardware.
