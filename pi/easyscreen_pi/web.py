@@ -1178,11 +1178,12 @@ let polling=null;function showJob(j){$("job").hidden=!j.lines.length;$("job").te
   const spRow=(n,s)=>row(n,s.have+(s.update?" → "+s.new:" (current)"),s.update?"":"ok");
   h+=spRow("Spotter firmware",u.spotter)+(u.spotter5?spRow("5 GHz Spotter firmware",u.spotter5):"");
   const parts=["pi","channels","spotter","spotter5"].filter(k=>u[k]&&u[k].update);
-  h+=parts.length?`<div class="btns"><button class="pri" id="inst">Install ${parts.length} update${parts.length>1?"s":""}</button></div>`:`<div class="mu">Everything is current (branch ${esc(u.branch)}).</div>`;
-  $("upd").innerHTML=h;if(parts.length)$("inst").onclick=()=>run("/api/update/install",{parts})}}
+  const names={pi:"Pi program",channels:"radio channels",spotter:"Spotter",spotter5:"5 GHz Spotter"};
+  h+=parts.length?`<div class="btns">${parts.length>1?`<button class="pri" id="inst">Install all ${parts.length}</button>`:""}${parts.map(k=>`<button id="inst_${k}">Update ${names[k]}</button>`).join("")}</div>`:`<div class="mu">Everything is current (branch ${esc(u.branch)}).</div>`;
+  $("upd").innerHTML=h;if(parts.length>1)$("inst").onclick=()=>run("/api/update/install",{parts});parts.forEach(k=>$("inst_"+k).onclick=()=>run("/api/update/install",{parts:[k]}))}}
 async function run(p,b){$("check").disabled=true;try{await api(p,b||{})}catch(e){$("upd").textContent=e.message;$("check").disabled=false;return}
  clearInterval(polling);polling=setInterval(async()=>{let j;try{j=await api("/api/job")}catch(e){return}showJob(j);if(!j.running){clearInterval(polling);$("check").disabled=false;
-  if(j.error)$("upd").innerHTML+=`<div class="bad">${esc(j.error)}</div>`;if(j.kind==="install"&&!j.error)$("upd").innerHTML=`<div class="ok">Done. ${esc(j.note||"")}</div>`}},1000)}
+  if(j.error)$("upd").innerHTML+=`<div class="bad">${esc(j.error)}</div>`;if(j.kind==="install"&&!j.error)$("upd").innerHTML=`<div class="ok">Done. ${esc(j.note||"Check for updates again to see what is left.")}</div>`}},1000)}
 $("check").onclick=()=>run("/api/update/check");
 document.querySelectorAll("[data-m]").forEach(b=>b.onclick=async()=>{try{const r=await api("/api/mark",{police:b.dataset.m==="1",basis:b.dataset.b});$("mmsg").textContent=r.message}catch(e){$("mmsg").textContent=e.message}});
 async function loadMapSt(){try{const m=await api("/api/map");$("mapst").innerHTML=row("State",m.state||"(set it in Settings)")+row("Offline map",m.map?m.map_mb+" MB, "+m.map_date:"not built yet",m.map?"ok":"")

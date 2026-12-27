@@ -1590,6 +1590,17 @@ class ControlTest(unittest.TestCase):
                 await asyncio.sleep(0.02)
                 if not app.job["running"]: break
             self.assertEqual(flashed, [("/dev/ttyUSB0", "esp32"), ("/dev/ttyUSB1", "esp32c5")]); self.assertEqual(app.job["error"], "")
+            # a Spotter that won't flash doesn't stop the Pi's own update
+            def dead(port, img, say, chip="esp32"): raise IOError("esptool failed: dead board")
+            control.flash_spotter = dead
+            restarts = len(later)
+            app.start_job("install", ["spotter5", "pi"])
+            for _ in range(50):
+                await asyncio.sleep(0.02)
+                if not app.job["running"]: break
+            self.assertIn("5 GHz Spotter: esptool failed", app.job["error"])
+            self.assertTrue(any("Pi program" in l for l in app.job["lines"]))
+            self.assertEqual(later[restarts:], [["systemctl", "restart", "easyscreen-pi"]])
             self.assertRaises(ValueError, app.action, "nonsense")
             self.assertIn("Pair phone", app.action("repair")["message"])
         asyncio.run(go())

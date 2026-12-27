@@ -186,7 +186,7 @@ The Pi joins your **phone's hotspot** (and your home Wi-Fi), so you can reach it
 | Accuracy | How often it was right, and **Replay a rule change** ([docs/REPLAY.md](../docs/REPLAY.md)) |
 | USB backups | Encrypted backup and restore ([BACKUP.md](BACKUP.md)) |
 | Settings | Box name, state and counties, GPS, dongles, SDR gain and threshold, and test or stable updates. Saved through the read-only card, then the service restarts |
-| Software updates | **Check for updates** compares with GitHub; **Install** updates only when you tap it |
+| Software updates | **Check for updates** compares with GitHub; each item has its own **Update** button, plus **Install all**; one that fails doesn't stop the rest |
 | Wi-Fi | Saved networks; add another (kept through the read-only card) |
 | Tools & logs | Restart, forget devices riding in your car, pair with the display again, protect or unprotect the SD card, restart the Pi, the log (copy it to send) |
 

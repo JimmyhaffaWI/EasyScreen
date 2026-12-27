@@ -619,8 +619,8 @@ class App:
                 self.setup.save()
                 self._say("Done.")
             else:
-                restart = False
-                if "channels" in parts:
+                restart, failed = False, []
+                def channels():
                     self._say("Radio channels...")
                     n = self.updater.install_channels()
                     self._say("  %d file(s) saved." % n)
@@ -628,15 +628,8 @@ class App:
                     if c:
                         self._say("  Community list: %d police gear patterns." % c)
                     self.call(lambda: self.sdrs.apply(self.area.manual()))
-                if "spotter" in parts:
-                    self._flash_spotter_job("Spotter", "esp32")
-                if "spotter5" in parts:
-                    self._flash_spotter_job("5 GHz Spotter", "esp32c5")
-                if "map" in parts:       # legacy Update button uses the same independent tasks
-                    self._prepare([self.cfg.area_state], [], [])
-                if "places" in parts:
-                    self._prepare([self.cfg.area_state], [], ["places:" + self.cfg.area_state])
-                if "pi" in parts:
+                def program():
+                    nonlocal restart
                     self._say("Pi program...")
                     n = self.updater.install_pi()
                     self._say("  %d file(s) installed; the previous version is kept in case this one fails." % n)
@@ -644,6 +637,27 @@ class App:
                     if notice:
                         self._say(notice)
                     restart = True
+                # Each item on its own: one that fails (a dead Spotter) doesn't stop the others. The Pi program goes last,
+                # because installing it ends with a restart.
+                steps = [("channels", "Radio channels", channels),
+                         ("spotter", "Spotter", lambda: self._flash_spotter_job("Spotter", "esp32")),
+                         ("spotter5", "5 GHz Spotter", lambda: self._flash_spotter_job("5 GHz Spotter", "esp32c5")),
+                         # legacy Update button: the same independent tasks
+                         ("map", "Map", lambda: self._prepare([self.cfg.area_state], [], [])),
+                         ("places", "Location data",
+                          lambda: self._prepare([self.cfg.area_state], [], ["places:" + self.cfg.area_state])),
+                         ("pi", "Pi program", program)]
+                for key, label, step in steps:
+                    if key not in parts:
+                        continue
+                    try:
+                        step()
+                    except Exception as e:
+                        log.warning("update: %s failed: %s", label, e)
+                        self._say("Failed: %s: %s" % (label, e))
+                        failed.append("%s: %s" % (label, e))
+                if failed:
+                    self.job["error"] = "Not installed: " + "; ".join(failed)
                 if restart:
                     if self.persist.active:
                         self.job["note"] = "The Pi reboots to activate the update with SD protection still enabled. Reopen this page in about a minute."
