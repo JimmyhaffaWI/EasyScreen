@@ -251,4 +251,4 @@ def flash_spotter(port, image, log_line=lambda s: None, chip="esp32"):
             tail = (tail + [line])[-8:]
             log_line(line)
     if p.wait():
-        raise IOError("esptool failed: " + (tail[-1] if tail else "?"))
+        raise IOError("esptool failed: " + (" | ".join(tail) or "?"))   # the last lines show which step failed
