@@ -126,6 +126,9 @@ static void cydRefreshTests(){
   assert(g.headerRects==5&&g.headerTexts==3&&g.headerDots==3);
 }
 int main(){
+  // PI mark = POLICE tag: covers the drawn text (121..242 x 213..233), leaves panel cycling and the menu alone.
+  assert(strata::piTagHit(121,213)&&strata::piTagHit(241,232)&&strata::piTagHit(204,223));
+  assert(!strata::piTagHit(204,205)&&!strata::piTagHit(60,223)&&!strata::piTagHit(290,10));
   speed_adapter_test::run();
   cydRefreshTests();
   dirtyTests();

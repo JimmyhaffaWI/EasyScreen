@@ -1526,6 +1526,7 @@ static void loop(const View& v){
    }
    else if(menuOpen)menuTap(ux,uy);
    else if(ux>=272&&uy<32){menuOpen=true;menuPage=0;menuDirty=true;}
+   else if(strata::piTagHit(ux,uy))piManualMark(piView());
    else if(uy>=32&&uy<206){
     gStrataPanel=(gStrataPanel+1)%strata::PANEL_COUNT;
     prefs.putUChar("stpanel",gStrataPanel);

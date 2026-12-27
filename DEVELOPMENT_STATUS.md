@@ -1,11 +1,12 @@
 # Development checkpoint — EasyScreen
 
-Updated 2026-12-25 (release 1.5.21 triggered). Keep this file under about 60 lines: replace old state, and move detail worth keeping to docs/DEVELOPMENT_HISTORY.md (do not read that by default).
+Updated 2026-12-27 (release 1.5.22 triggered). Keep this file under about 60 lines: replace old state, and move detail worth keeping to docs/DEVELOPMENT_HISTORY.md (do not read that by default).
 
 ## Resume protocol
 Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it all). Open docs/ARCHITECTURE.md only if dependencies matter. Update this checkpoint in the same batch as meaningful work.
 
 ## Current state
+- 1.5.22 (triggered 2026-12-27, result not checked): CrowPanel Strata main-screen +PI mark now tags POLICE on tap (it had no touch action). Strata tests and crowpanel_strata build passed; not tried on hardware.
 - Display release 1.5.19: screen layout (flip and HUD mirror) on CrowPanel Strata and Horizon.
 - 1.5.18: the Pi can update the 5 GHz (ESP32-C5) Spotter.
 - Pi (2026-12-23): radio channels come from the FCC license database (pi/freqs/, one file per state, plus index.json); sweeps narrowed to the area; second dongle stays on VHF unless there is none or second_band = uhf.

@@ -7,6 +7,9 @@
 #include <cstdint>
 #include "strata_clock.h"
 namespace strata {
+// The idle screen's "+PI" mark (and the Pi hint in the same spot) is the manual POLICE tag. 320x240 coordinates;
+// wider than the text so it can be hit in a moving car, and below the panel-cycling area (y < 206).
+inline bool piTagHit(int x,int y){return x>=112&&x<264&&y>=206&&y<240;}
 enum Panel { SPEED, COMPASS, CLOCK, BRAND_COMPASS, BRAND_HEADING, BRAND_LINKS, BRAND_ONLY, PANEL_COUNT };
 static const char* const panels[]={"Arc speedometer","Compass","Clock","Brand + compass","Brand + heading","Brand + connections","Brand only"};
 // Same make index as the original Strata release; persisted values remain compatible.
