@@ -66,6 +66,12 @@ static volatile bool gEscCobra = false;     // the linked Escort-protocol detect
 // band byte (bit 5 clear) shows LOCKED. Never sent to a Redline or MaxCam.
 static volatile int gEscLockReq = -1;       // -1 none, 1 lock out, 0 unlock (UI -> BLE task, Cobra only)
 // Escort family: this alert shows LOCKED only when its own band byte has bit 5 clear (esc::bandLockedOut).
+// How long a finished alert stays on screen. 3 s, so a short laser hit can be read. An Escort or Cobra keeps sending a radar
+// alert while it fades, so there 1 s is enough and the screen clears about when the detector does.
+static inline uint32_t alertHoldMs(const r8::AlertSnapshot& s) {
+  if (gEscActive) { for (const auto& a : s.alerts) if (a.band == "LASER") return 3000; return 1000; }
+  return 3000;
+}
 static inline bool escAlertLocked(const r8::Alert& a) { return gEscActive && a.lockedOut; }
 // Cobra: LOCK OUT on its X and K alerts, UNLOCK on any alert it reports locked out.
 // No GPS on the detector (RAD 490i, 97 -> 81 00): no LOCK OUT or UNLOCK, the Cobra keeps a lock-out by GPS position.

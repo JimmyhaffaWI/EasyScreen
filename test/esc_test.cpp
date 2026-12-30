@@ -157,11 +157,15 @@ int main() {
       CHECK(r.size() == 1 && settingsValid(r[0]));
       Parser p3; r = notes(p3, {"f5158a010a020307000a000e00100113001400150016"}); CHECK(r.size() == 0);   // still open (21 bytes of 21+2)
       r = notes(p3, {"07"}); CHECK(r.size() == 1 && settingsValid(r[0]));                                  // Cobra 01=10 .. 16=7
-      Parser p4; r = notes(p4, {"f5038a0105"}); CHECK(r.size() == 1 && settingsValid(r[0])); }
-    { // the garbage pairs: out of order and repeated, and values past what the display knows
+      Parser p4; r = notes(p4, {"f5038a0105"}); CHECK(r.size() == 1 && settingsValid(r[0]));
+      // a Redline 360c's dump (bench 2026-12-30): 1b (arrow mode) comes between 06 and 07, so the order is free
+      Parser p5; r = notes(p5, {"f52b8a01000204040006071b020703080309030a", "000d000e000f011001132814001500160117011a", "011c002301"});
+      CHECK(r.size() == 1 && r[0].data.size() == 42 && settingsValid(r[0]) && r[0].data[8] == ST_ARROW_MODE && r[0].data[9] == 2);
+      Packet w = r[0]; w.data[10] = ST_ARROW_MODE; CHECK(!settingsValid(w)); }                                // the same number twice
+    { // the garbage pairs: numbers sent twice, and values past what the display knows
       Packet g; g.cmd = RS_SETTINGS; g.data = hb("02a6012d0d6b029901821bf303f5"); CHECK(!settingsValid(g));
       g.data = hb("02a6012d0d6b02990182"); CHECK(!settingsValid(g));
-      g.data = hb("1bf303f5"); CHECK(!settingsValid(g));                                                  // 1b before 03
+      g.data = hb("1bf303f5"); CHECK(!settingsValid(g));                                                  // arrow mode 243 (no number twice here)
       g.data = hb("01800205"); CHECK(!settingsValid(g));                                                  // sensitivity 128
       g.data = hb("1b05"); CHECK(!settingsValid(g)); g.data = hb("160803"); CHECK(!settingsValid(g));     // arrow mode 5, odd length
       g.data = hb("01020101"); CHECK(!settingsValid(g)); g.data = hb("4001"); CHECK(!settingsValid(g)); g.data.clear(); CHECK(!settingsValid(g));
@@ -332,16 +336,6 @@ int main() {
     CHECK(buildBandsSet(cobraBandsWith(c, CB_MULTI, true)) == (std::vector<uint8_t>{0xF5, 0x06, 0x85, 0x26, 0x00, 0x00, 0x00, 0x06}));
     c.b[4] = 0x02; CHECK(cobraBandOn(c, CB_MULTI) == 2); c.b[4] = 0x04; CHECK(cobraBandOn(c, CB_MULTI) == 2); }
   { Parser ps; auto r = feedAll(ps, {0xF5, 0x05, 0x8C, 0x26, 0x00, 0x00, 0x00}); CobraBands c; CHECK(r.size() == 1 && !cobraBandsFrom(r[0], c)); }   // short: ignored
-  // !esccred: dummy = "test@example.com", 00 to ...df1 then "dummypassword123", 00 to ...df2; empty = 00, 00; none = nothing
-  { CHECK(credWrites(CRED_NONE).empty() && credWrites(7).empty());
-    auto w = credWrites(CRED_DUMMY);
-    CHECK(w.size() == 4 && w[0].key == 0 && w[1].key == 0 && w[2].key == 1 && w[3].key == 1);
-    CHECK(std::string(w[0].v.begin(), w[0].v.end()) == "test@example.com" && w[1].v == std::vector<uint8_t>{0});
-    CHECK(std::string(w[2].v.begin(), w[2].v.end()) == "dummypassword123" && w[3].v == std::vector<uint8_t>{0});
-    auto e = credWrites(CRED_EMPTY);
-    CHECK(e.size() == 2 && e[0].key == 0 && e[1].key == 1 && e[0].v == std::vector<uint8_t>{0} && e[1].v == std::vector<uint8_t>{0});
-    CHECK(credModeFrom("dummy") == CRED_DUMMY && credModeFrom("empty") == CRED_EMPTY && credModeFrom("none") == CRED_NONE && credModeFrom("x") == -1);
-    CHECK(std::string(credModeName(CRED_EMPTY)) == "empty" && std::string(credModeName(9)) == "none"); }
   // review M4: a packet left open by junk that started with F5 is dropped once STALE_MS have passed, so it can't take in
   // the next real notification; a real packet split over notifications 40 ms apart still comes through
   { auto hb = [](const char* h) { std::vector<uint8_t> v; for (; h[0] && h[1]; h += 2) { unsigned x; sscanf(h, "%2x", &x); v.push_back((uint8_t)x); } return v; };

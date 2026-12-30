@@ -59,7 +59,7 @@ static volatile bool gPickGo = false;             // UI: switch to gPickAddr
 static volatile bool gPickScan = false;
 static char gPickAddr[18] = ""; static char gPickName[20] = ""; static uint8_t gPickType = 0;
 static volatile int gPickState = 0;               // 0 idle, 1 connecting, 2 connected, 3 refused pairing (not in BT pairing mode),
-                                                  // 4 bond store full, 5 needs the Escort app's account login (lk::NeedApp)
+                                                  // 4 bond store full
 static uint32_t gPairBackoffMs = 0;             // after a refused pairing (10 s doubling to 60 s; 5 s while picking)
 // Link timings and counters (link_policy.h). A run goes from boot, a pick or a dropped link to the detector's first
 // answer and ends with "[link] boot->connected 2.1s ->ready 3.0s", or "[link] boot: no link in 20s, ..." when it takes
@@ -68,7 +68,7 @@ static lk::Run gRun;                              // BLE task
 static lk::AdvWin gAdvWin;                        // what the scans saw while the link is down (Guard; scan callback and BLE task)
 static lk::Silence gSilence;                      // the saved detector sending no advert while others are seen (Guard; same)
 RTC_NOINIT_ATTR static lk::Stats gLkStats;
-static volatile char gStage = 0;               // last BLE step started (watchdog log): P picker scan, S settings read, C/W write, a/A alert read, t tel read, D settings dump, L loop, k connect, p pairing, b back-off wait, y Escort layout look before pairing
+static volatile char gStage = 0;               // last BLE step started (watchdog log): P picker scan, S settings read, C/W write, a/A alert read, t tel read, D settings dump, L loop, k connect, p pairing, b back-off wait
 static volatile uint32_t gScanT0 = 0;             // when the scan under way started (0 = none): how soon it heard the detector
 static volatile int gSavedRssi = 0;               // the saved detector's last advert: signal and when (0 = not seen)
 static volatile uint32_t gSavedSeenMs = 0;
@@ -231,9 +231,9 @@ static const uint32_t PARAM_HOLD_MS = 2000;
 static volatile uint32_t gParamHoldUntil = 0;
 static bool paramHold() { const uint32_t u = gParamHoldUntil; return u && (int32_t)(u - millis()) > 0; }
 #include "NimBLEBoundedWait.h"   // g_nimbleDiscReason
-// The detector's Security Request on this connection handle is ignored (vendored ble_sm.c, local change): set from a
-// connect that may lead to the Escort look before pairing (0xFFFE: any, the handle not known yet) until our own pairing
-// starts or the link is gone, 0xFFFF none (lk::secHoldAtConnect). g_nimbleSecReqHeld counts the ones ignored.
+// The detector's Security Request on this connection handle is ignored (vendored ble_sm.c, local change): set from the
+// connect to a detector with no name we know (0xFFFE: any, the handle not known yet) until our own pairing starts or the
+// link is gone, 0xFFFF none (lk::secHoldAtConnect). g_nimbleSecReqHeld counts the ones ignored.
 extern "C" volatile uint16_t g_nimbleSecReqHold;
 extern "C" volatile uint32_t g_nimbleSecReqHeld;
 // Every close of the detector link the display makes says why (detClose), so a "reason 534 closed by display" is

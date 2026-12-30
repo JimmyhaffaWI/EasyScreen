@@ -1596,10 +1596,9 @@ static void begin() {
   lv_timer_handler();
 }
 
-// Alerts stay on screen for ALERT_HOLD_MS after the detector drops them, then clear all at once, so a short laser
+// Alerts stay on screen for alertHoldMs() after the detector drops them, then clear all at once, so a short laser
 // hit can be read and an alert that drops out and comes straight back doesn't blank the screen. Not after a link
 // drop: that clears at once.
-static const uint32_t ALERT_HOLD_MS = 3000;
 static View heldView;
 static r8::AlertSnapshot heldAlerts;
 static uint32_t lastWarnMs = 0;
@@ -1616,7 +1615,7 @@ static void loop(const View& vIn) {
   View v = vIn;
   if (v.mode == M_ALERT || v.mode == M_CAM) {
     lastWarnMs = millis(); heldView = v; heldAlerts = s.alerts;
-  } else if (v.connected && lastWarnMs && millis() - lastWarnMs < ALERT_HOLD_MS) {
+  } else if (v.connected && lastWarnMs && millis() - lastWarnMs < alertHoldMs(heldAlerts)) {
     v = heldView; s.alerts = heldAlerts;             // hold the last alert picture
   } else {
     lastWarnMs = 0;

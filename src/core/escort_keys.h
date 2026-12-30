@@ -3,6 +3,10 @@
 // the detectors' own protocol, so any client has to use these exact values to be accepted. They were published by the
 // reverse-engineering project https://github.com/qoq/esclib.github.io (AGPL-3.0, by "qoq"), which this project credits.
 // KEYS_BT / KEYS_BLE answer the detector's challenge; KEYS_BLE_DETECTOR checks the detector's answer to ours. One set is for classic Bluetooth detectors, the other for Bluetooth LE detectors.
+//
+// License of the esclib parts: GNU Affero General Public License v3.0, see LICENSES/AGPL-3.0.txt. esclib v1.0 is by "qoq",
+// https://github.com/qoq/esclib.github.io. The key values below are from its Crypto.java, rewritten as a C++ header in December 2026.
+// EasyScreen's own code is GPL-3.0. Section 13 of both licenses allows combining the two.
 #pragma once
 #include <cstdint>
 
