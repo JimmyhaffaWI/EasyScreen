@@ -13,6 +13,8 @@
 #define BOARD_NAME "crowpanel_uniden"
 #elif defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
 #define BOARD_NAME "crowpanel_horizon"
+#elif defined(CROWPANEL_ALL) && CROWPANEL_ALL           // every Classic-based look in one build, picked in the menu
+#define BOARD_NAME "crowpanel_all"
 #elif defined(CROWPANEL_REDLINE) && CROWPANEL_REDLINE   // built on the Classic flag, so it is tested first
 #define BOARD_NAME "crowpanel_redline"
 #elif defined(CROWPANEL_SCOPE) && CROWPANEL_SCOPE

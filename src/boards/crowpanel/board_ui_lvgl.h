@@ -42,8 +42,14 @@
 #ifndef CROWPANEL_NEXUS
 #define CROWPANEL_NEXUS 0
 #endif
-#define CROWPANEL_OWNLOOK (CROWPANEL_REDLINE || CROWPANEL_SCOPE || CROWPANEL_VALENTINE || CROWPANEL_NEXUS)   // a look with its own drawing and settings
-#if CROWPANEL_REDLINE
+#ifndef CROWPANEL_ALL
+#define CROWPANEL_ALL 0
+#endif
+#define CROWPANEL_OWNLOOK (CROWPANEL_REDLINE || CROWPANEL_SCOPE || CROWPANEL_VALENTINE || CROWPANEL_NEXUS || CROWPANEL_ALL)   // a look with its own drawing and settings
+#if CROWPANEL_ALL
+#include "look_switch.h"
+namespace crowlook = crowswitch;
+#elif CROWPANEL_REDLINE
 #include "redline_native.h"
 namespace crowlook = crowredline;
 #elif CROWPANEL_SCOPE
@@ -79,6 +85,13 @@ static int lookChoices(int i){const char* const* names=nullptr;return classicLiv
 static crowclassic::Live classicLive;
 #endif
 static void classicLoad();
+#endif
+#if CROWPANEL_ALL
+#define LOOK_NO_INFO (!classicLive.hasInfoBox())
+#define LOOK_IS_CLASSIC classicLive.isClassic()
+#else
+#define LOOK_NO_INFO (CROWPANEL_SCOPE||CROWPANEL_VALENTINE)
+#define LOOK_IS_CLASSIC false
 #endif
 static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
 static int gStAccent=0,gStPiMode=0;
@@ -237,6 +250,7 @@ static void lookSettingsTap(int x,int y){
  menuDirty=true;
 }
 #endif
+static unsigned menuAccent();
 static int classicChoice(int i){
 #if CROWPANEL_UNIDEN
  // Common numeric choices first, then the same logo/brand IDs as Classic.
@@ -264,8 +278,8 @@ static const char* classicChoiceName(int i){
 static constexpr int classicChoiceCount=CROWPANEL_UNIDEN?7+IB_N-IB_LOGO1+NBRANDS:2+IB_N+NBRANDS;
 static void drawClassicPicker(){
 #if CROWPANEL_OWNLOOK
- if(menuPage==CLASSIC_COLORS){drawLookSettings();return;}
- auto& g=*renderer;const unsigned a=classicLive.accent();
+ if(menuPage==CLASSIC_COLORS&&!LOOK_IS_CLASSIC){drawLookSettings();return;}
+ auto& g=*renderer;const unsigned a=menuAccent();
 #else
  auto& g=*renderer;const unsigned a=classicAccent(snap().det);
 #endif
@@ -305,7 +319,7 @@ static void drawClassicPicker(){
 }
 static void classicPickerTap(int x,int y){
 #if CROWPANEL_OWNLOOK
- if(menuPage==CLASSIC_COLORS){lookSettingsTap(x,y);return;}
+ if(menuPage==CLASSIC_COLORS&&!LOOK_IS_CLASSIC){lookSettingsTap(x,y);return;}
 #endif
  if(y<32&&x>=260){menuPage=crowmenu::Display;menuDirty=true;return;}
  const bool info=menuPage==CLASSIC_INFO;
@@ -333,6 +347,9 @@ static unsigned menuAccent(){
 #if CROWPANEL_HORIZON
  return HZ_ENV[horizonScene][3];
 #elif CROWPANEL_OWNLOOK
+#if CROWPANEL_ALL
+ if(classicLive.isClassic())classicLive.classicTint=classicAccent(snap().det);
+#endif
  return classicLive.accent();
 #elif CROWPANEL_NATIVE_RADAR
  return classicAccent(snap().det);
@@ -912,7 +929,7 @@ static void drawMenu(){
  g.rect(0,0,320,240,strata::bg);
  g.text(8,0,240,32,crowmenu::title(menuPage),strata::white,1);
  g.textBg(260,0,60,32,menuPage==crowmenu::Root?"CLOSE":"BACK",strata::contrast(accent),0,accent);
- const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,CROWPANEL_SCOPE||CROWPANEL_VALENTINE);
+ const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,LOOK_NO_INFO,CROWPANEL_ALL);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
  const bool wifiConfigured=menuPage==crowmenu::Connections&&prefs.getString("ssid","").length()>0;
@@ -941,13 +958,18 @@ static void drawMenu(){
  break;
    case I::Accent:
 #if CROWPANEL_OWNLOOK
- value=classicLive.summary();
+ value=!LOOK_IS_CLASSIC?classicLive.summary():classicOwnColors?"Display only":"Match detector";
 #elif CROWPANEL_NATIVE_RADAR
  value=classicOwnColors?"Display only":"Match detector";
 #else
  value=strata::colorNames[gStAccent];
 #endif
  break;
+#if CROWPANEL_ALL
+   case I::Theme:value=crowswitch::lookNames[classicLive.look()];break;
+   case I::LookClassic:case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:
+    value=(int)item-(int)I::LookClassic==classicLive.look()?"Selected":"";break;
+#endif
    case I::PiIndicator:value=strata::piModes[gStPiMode];break;
    case I::VehicleMake:value=strata::brands[gStrataBrand];break;
    case I::VehicleModel:value=gStrataModel[0]?gStrataModel:"Set model";break;
@@ -1014,7 +1036,7 @@ static void menuTap(int x,int y){
   menuPage=crowmenu::parent(menuPage);menuDirty=true;return;
  }
  using I=crowmenu::Item;
- const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,CROWPANEL_SCOPE||CROWPANEL_VALENTINE).hit(x,y);
+ const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,LOOK_NO_INFO,CROWPANEL_ALL).hit(x,y);
  switch(item){
   case I::OpenDisplay:menuPage=crowmenu::Display;break;
   case I::OpenClock:menuPage=crowmenu::Clock;break;
@@ -1051,6 +1073,11 @@ static void menuTap(int x,int y){
  menuPage=12;
 #endif
  break;
+#if CROWPANEL_ALL
+  case I::Theme:menuPage=crowmenu::Themes;break;
+  case I::LookClassic:case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:
+   classicLive.pick(prefs,(int)item-(int)I::LookClassic);lookColors();classicColorsPage=0;menuPage=crowmenu::Display;requestRebuild();break;
+#endif
   case I::PiIndicator:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);live.invalidate();break;
   case I::VehicleMake:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
   case I::VehicleModel:startEdit(2);break;
@@ -1290,53 +1317,90 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
 #endif
 
 #if CROWPANEL_OWNLOOK
+template<class L> static void lookButton(L& l,bool pi,const char* label){
+ l.piAvailable=pi;snprintf(l.piLabel,sizeof l.piLabel,"%s",label);
+}
 // What an own look needs beyond the Classic data: the Pi button, and the look's extras.
 static void lookFeed(const View& v,const LiveSnapshot& s,const PiView& pv,int primary,const crowclassic::Data& d){
- classicLive.piAvailable=pv.link==1&&!pv.down;
+ const bool pi=pv.link==1&&!pv.down;
  char status[12]="";unsigned color=0;piManualStatus(status,sizeof status,color);
  for(char* q=status;*q;q++)*q=toupper(*q);
- snprintf(classicLive.piLabel,sizeof classicLive.piLabel,"%s",status[0]?status:"PI LOG");
-#if CROWPANEL_REDLINE
+ const char* label=status[0]?status:"PI LOG";
+#if CROWPANEL_ALL
+ lookButton(classicLive.redline,pi,label);lookButton(classicLive.scope,pi,label);
+ lookButton(classicLive.valentine,pi,label);lookButton(classicLive.nexus,pi,label);
+#else
+ lookButton(classicLive,pi,label);
+#endif
+#if CROWPANEL_REDLINE || CROWPANEL_ALL
+ {
+#if CROWPANEL_ALL
+ auto& red=classicLive.redline;
+#else
+ auto& red=classicLive;
+#endif
  // No arrows for a detector that has none (R4 / R4W, most Escort and Cobra models).
- classicLive.showArrows=!(gModelTxt[0]=='R'&&gModelTxt[1]=='4')&&!(gEscActive&&esc::arrowsForModel(gModelTxt)==esc::HAS_ARROWS_NO);
-#elif CROWPANEL_VALENTINE
- // Every reported alert lights its band; the count is what the detector shows.
- classicLive.alerts=0;classicLive.bands=0;
- if(v.mode==M_ALERT)for(const auto& a:s.alerts.alerts){
-  classicLive.alerts++;
-  if(a.band=="LASER")classicLive.bands|=crowvalentine::LASER;
-  else if(a.band=="KA"||a.band=="KA POP")classicLive.bands|=crowvalentine::KA;
-  else if(a.band=="K"||a.band=="K POP")classicLive.bands|=crowvalentine::K;
-  else if(a.band=="X")classicLive.bands|=crowvalentine::X;
+ red.showArrows=!(gModelTxt[0]=='R'&&gModelTxt[1]=='4')&&!(gEscActive&&esc::arrowsForModel(gModelTxt)==esc::HAS_ARROWS_NO);
  }
- classicLive.connected=v.connected;classicLive.phone=gPhone>0||::gShot;classicLive.piLink=pv.link;
-#elif CROWPANEL_NEXUS
- classicLive.connected=v.connected;classicLive.linkOn=v.linkOn;
- classicLive.fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
+#endif
+#if CROWPANEL_VALENTINE || CROWPANEL_ALL
+ {
+#if CROWPANEL_ALL
+ auto& vo=classicLive.valentine;
+#else
+ auto& vo=classicLive;
+#endif
+ // Every reported alert lights its band; the count is what the detector shows.
+ vo.alerts=0;vo.bands=0;
+ if(v.mode==M_ALERT)for(const auto& a:s.alerts.alerts){
+  vo.alerts++;
+  vo.bands|=crowvalentine::bandBit(a.band.c_str());
+ }
+ vo.connected=v.connected;vo.phone=gPhone>0||::gShot;vo.piLink=pv.link;
+ }
+#endif
+#if CROWPANEL_NEXUS || CROWPANEL_ALL
+ {
+#if CROWPANEL_ALL
+ auto& nx=classicLive.nexus;
+#else
+ auto& nx=classicLive;
+#endif
+ nx.connected=v.connected;nx.linkOn=v.linkOn;
+ nx.fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  const auto& t=s.tel;
- snprintf(classicLive.volts,sizeof classicLive.volts,"--");
- if(classicLive.fresh&&t.hasVoltage)snprintf(classicLive.volts,sizeof classicLive.volts,"%.1f",t.voltage);
- snprintf(classicLive.heading,sizeof classicLive.heading,"%s",classicLive.fresh&&t.hasHeading?t.heading.c_str():"");
+ snprintf(nx.volts,sizeof nx.volts,"--");
+ if(nx.fresh&&t.hasVoltage)snprintf(nx.volts,sizeof nx.volts,"%.1f",t.voltage);
+ snprintf(nx.heading,sizeof nx.heading,"%s",nx.fresh&&t.hasHeading?t.heading.c_str():"");
  char mark[12]="";piMarkText(pv,mark,sizeof mark);
  const bool pairing=pairingActive()&&!::gShot;
- snprintf(classicLive.phone,sizeof classicLive.phone,"%s",!pairing&&mark[0]?mark:nexus::phone(pairing,gPhone>0||::gShot));
+ snprintf(nx.phone,sizeof nx.phone,"%s",!pairing&&mark[0]?mark:nexus::phone(pairing,gPhone>0||::gShot));
+ }
+#endif
+#if CROWPANEL_SCOPE || CROWPANEL_ALL
+ {
+#if CROWPANEL_ALL
+ auto& sc=classicLive.scope;
 #else
+ auto& sc=classicLive;
+#endif
  const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  const auto& t=s.tel;
- snprintf(classicLive.speed,sizeof classicLive.speed,"--");
- if(fresh&&r8::speedAvailable(t.hasSpeed,s.det))snprintf(classicLive.speed,sizeof classicLive.speed,"%d",r8::displaySpeed(t.speed,s.det));
- snprintf(classicLive.unit,sizeof classicLive.unit,"%s",s.det.kmh?"KM/H":"MPH");
- snprintf(classicLive.heading,sizeof classicLive.heading,"%s",fresh&&t.hasHeading?t.heading.c_str():"--");
+ snprintf(sc.speed,sizeof sc.speed,"--");
+ if(fresh&&r8::speedAvailable(t.hasSpeed,s.det))snprintf(sc.speed,sizeof sc.speed,"%d",r8::displaySpeed(t.speed,s.det));
+ snprintf(sc.unit,sizeof sc.unit,"%s",s.det.kmh?"KM/H":"MPH");
+ snprintf(sc.heading,sizeof sc.heading,"%s",fresh&&t.hasHeading?t.heading.c_str():"--");
  char mark[12]="";piMarkText(pv,mark,sizeof mark,v.mode==M_ALERT||v.mode==M_CAM);
- snprintf(classicLive.phone,sizeof classicLive.phone,"%s %s",gPhone>0||::gShot?"PH":"",mark);
+ snprintf(sc.phone,sizeof sc.phone,"%s %s",gPhone>0||::gShot?"PH":"",mark);
  // Other alerts as small blips; the main one is drawn from the Classic data.
- classicLive.others=0;
- if(v.mode==M_ALERT)for(size_t i=0;i<s.alerts.alerts.size()&&classicLive.others<6;i++){
+ sc.others=0;
+ if(v.mode==M_ALERT)for(size_t i=0;i<s.alerts.alerts.size()&&sc.others<6;i++){
   if((int)i==primary)continue;
   const auto& a=s.alerts.alerts[i];
-  classicLive.other[classicLive.others++]={a.dir,a.strength,r8::bandGroup(a.band)==r8::BG_KA||r8::bandGroup(a.band)==r8::BG_LASER};
+  sc.other[sc.others++]={a.dir,a.strength,r8::bandGroup(a.band)==r8::BG_KA||r8::bandGroup(a.band)==r8::BG_LASER};
  }
- classicLive.cameraStrength=v.camDist<0?4:v.camDist<=250?8:8-v.camDist/250;
+ sc.cameraStrength=v.camDist<0?4:v.camDist<=250?8:8-v.camDist/250;
+ }
 #endif
 }
 #endif
@@ -1811,11 +1875,15 @@ static void optList(){
  }
  static const char* const src[]={"Match detector","Display only"};
  opts::pick("info","Information panel",cur,info,classicChoiceCount);
+#if CROWPANEL_ALL
+ opts::pick("theme","Theme",classicLive.look(),crowswitch::lookNames,crowswitch::COUNT);
+#endif
 #if CROWPANEL_OWNLOOK
- // The phone app gets this look's own settings in place of the Classic ones.
+ // The phone app gets an own look's settings in place of the Classic ones (which return for the Classic theme).
  for(int i=0;i<classicLive.count();i++){char k[4]={'c',(char)('0'+i),0};const char* const* names=nullptr;const int n=classicLive.choices(i,names);opts::pick(k,classicLive.name(i),classicLive.get(i),names,n);}
  opts::onOff("btns","Alert buttons",gAlertBtns);
-#else
+ if(!LOOK_IS_CLASSIC)return;
+#endif
  opts::pick("colsrc","Colors from",classicOwnColors?1:0,src,2);
  opts::pick("frame","Frame color (Display only)",classicFrameColor&7,r8::BG_NAMES,8);
  const char* bandColors[AC_N+1];for(int i=0;i<AC_N;i++)bandColors[i]=AC_NAME[i];bandColors[AC_N]="Off (hidden)";
@@ -1825,9 +1893,8 @@ static void optList(){
  }
 #if CROWPANEL_UNIDEN
  opts::onOff("scanbar","Scanning bar",unidenScanBar);
-#else
+#elif !CROWPANEL_OWNLOOK
  opts::onOff("btns","Alert buttons",gAlertBtns);
-#endif
 #endif
 #elif CROWPANEL_HORIZON
  static const char* const scenes[]={"Twilight","Desert","Forest","Midnight"};
@@ -1859,6 +1926,10 @@ static bool optSet(const char* k,const char* v){
   prefs.putBool("clclock",classicClockPanel);prefs.putBool("ibmatch",classicInfoMatch);
  }
 #if CROWPANEL_OWNLOOK
+ else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
+#if CROWPANEL_ALL
+ else if(!strcmp(k,"theme")&&opts::num(v,crowswitch::COUNT,n)){classicLive.pick(prefs,n);lookColors();}
+#endif
  else if(k[0]=='c'&&k[1]>='0'&&k[1]<'0'+classicLive.count()&&!k[2]&&opts::num(v,lookChoices(k[1]-'0'),n))lookSet(k[1]-'0',n);
 #endif
  else if(!strcmp(k,"colsrc")&&opts::num(v,2,n)){classicOwnColors=n;prefs.putUChar("colsrc",n);}

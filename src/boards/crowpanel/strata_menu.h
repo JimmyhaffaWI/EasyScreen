@@ -2,23 +2,25 @@
 // Strata uses its existing 320x240 design grid mapped to the native
 // 480x320 panel. Use the same visible row table for drawing and tapping.
 namespace crowmenu {
-enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=17, Layouts=23 };
+enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=17, Layouts=23, Themes=24 };
 enum class Item {
  None, OpenDisplay, OpenClock, OpenConnections, OpenSystem, AlertButtons,
  Brightness, Layout, InfoPanel, Accent, OpenVehicle, PiIndicator,
  VehicleMake, VehicleModel, LogoStyle, ClockFormat, TimeZone, SetClock, RtcStatus,
  RadarLink, SelectDetector, PairPhone, PairedPhones, WifiSetup,
  SoftwareUpdate, Diagnostics, ScanBar, HorizonScene, PiStatus,
- LayoutNormal, LayoutFlip, LayoutHud, LayoutHudFlip // keep together, in LY_ order
+ LayoutNormal, LayoutFlip, LayoutHud, LayoutHudFlip, // keep together, in LY_ order
+ Theme, LookClassic, LookRedline, LookScope, LookValentine, LookNexus // the Look_ order of look_switch.h
 };
 constexpr int rowLeft=8,rowWidth=304,rowTop=36,rowStep=40,rowHeight=36,capacity=5;
 constexpr int rowY(int i){return rowTop+i*rowStep;}
-inline int parent(int page){return page==Vehicle||page==Layouts?Display:Root;}
+inline int parent(int page){return page==Vehicle||page==Layouts||page==Themes?Display:Root;}
 inline const char* title(int page){
  switch(page){
   case Display:return "DISPLAY";
   case Vehicle:return "VEHICLE BRANDING";
   case Layouts:return "SCREEN LAYOUT";
+  case Themes:return "THEME";
   case Clock:return "CLOCK";
   case Connections:return "CONNECTIONS";
   case System:return "SYSTEM";
@@ -35,7 +37,7 @@ struct Rows {
   return i<count&&(y-rowTop)%rowStep<rowHeight?items[i]:Item::None;
  }
 };
-inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uniden=false,bool horizon=false,bool scope=false){
+inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uniden=false,bool horizon=false,bool scope=false,bool themes=false){
  Rows r{};
  using I=Item;
  switch(page){
@@ -49,9 +51,12 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
    r.add(I::Layout);
    if(uniden)r.add(I::ScanBar);
    else if(!classic)r.add(I::OpenVehicle);
+   if(themes)r.add(I::Theme);
    break;
   case Layouts:
    r.add(I::LayoutNormal);r.add(I::LayoutFlip);r.add(I::LayoutHud);r.add(I::LayoutHudFlip);break;
+  case Themes:
+   r.add(I::LookClassic);r.add(I::LookRedline);r.add(I::LookScope);r.add(I::LookValentine);r.add(I::LookNexus);break;
   case Vehicle:
    r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;
   case Clock:
@@ -85,6 +90,12 @@ inline const char* label(Item i){
   case I::LayoutFlip:return "Flip";
   case I::LayoutHud:return "HUD";
   case I::LayoutHudFlip:return "HUD flip";
+  case I::Theme:return "Theme";
+  case I::LookClassic:return "Classic";
+  case I::LookRedline:return "Redline";
+  case I::LookScope:return "Scope";
+  case I::LookValentine:return "Valentine One";
+  case I::LookNexus:return "Nexus";
   case I::InfoPanel:return "Information panel";
   case I::Accent:return "Accent color";
   case I::OpenVehicle:return "Vehicle branding";

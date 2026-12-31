@@ -22,6 +22,15 @@ static const unsigned char defaults[PARTS]={0,0,0,0,5,7};
 static const unsigned pal[8]={0xFF1E14,0xFF8C00,0xFFDC00,0x2FD35A,0x00D2E6,0x1E78FF,0xA35BFF,0xFFFFFF};
 static const char* const palNames[8]={"Red","Orange","Yellow","Green","Cyan","Blue","Violet","White"};
 enum Band : unsigned { LASER=1, KA=2, K=4, X=8 };
+// The lamp a detector's band name lights; 0 for bands with no lamp.
+inline unsigned bandBit(const char* band){
+ if(!band)return 0;
+ if(!strcmp(band,"LASER"))return LASER;
+ if(!strcmp(band,"KA")||!strcmp(band,"KA POP"))return KA;
+ if(!strcmp(band,"K")||!strcmp(band,"K POP"))return K;
+ if(!strcmp(band,"X"))return X;
+ return 0;
+}
 
 constexpr Rect digit(){return {22,20,91,164};}
 constexpr Rect letter(int i){return {121,18+i*46,58,36};}

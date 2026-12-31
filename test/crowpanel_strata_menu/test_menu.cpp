@@ -9,6 +9,16 @@ static bool has(Rows m,Item item){
 }
 int main(){
  using I=Item;
+ // All-in-one build: Theme is the fifth Display row and opens one row per look.
+ for(bool noInfo:{false,true}){
+  auto d=rows(Display,false,false,true,false,false,noInfo,true);
+  assert(has(d,I::Theme)&&d.count==(noInfo?4:5));
+  assert(d.hit(160,rowY(d.count-1)+4)==I::Theme);
+ }
+ auto t=rows(Themes,false,false,true,false,false,false,true);
+ assert(t.count==5&&t.items[0]==I::LookClassic&&t.items[4]==I::LookNexus&&parent(Themes)==Display);
+ for(int i=0;i<t.count;i++)assert(t.hit(160,rowY(i)+4)==t.items[i]&&std::strlen(label(t.items[i]))>0);
+ assert(!has(rows(Display,false,false,true),I::Theme));
  for(bool demo:{false,true})for(bool pi:{false,true}){
   for(int page:{Root,Display,Vehicle,Clock,Connections,System,Layouts}){
    auto m=rows(page,pi,demo);
