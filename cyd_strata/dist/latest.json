@@ -1,14 +1,14 @@
 {
- "build_real": "Dec 31 2026 02:50:10",
+ "build_real": "Dec 31 2026 17:28:06",
  "board_real": "cyd_strata",
  "file_real": "cyd_strata-update.bin",
  "size_real": 1776224,
- "md5_real": "6fe0ba1fefd7c54ef48b1d4df7f36e6e",
- "sha256_real": "576ae19063e56125c4e053a35b77e3f2b97e2c618d2a4dd33b17bb4b0a1c3e4b",
- "build_demo": "Dec 31 2026 02:50:34",
+ "md5_real": "f96ad58f459a58e55ca6c0d8fa6f701a",
+ "sha256_real": "c1b6b6432d3580769e75321702c37c0d3be5888aa348d4b76bd07f34ef3d500f",
+ "build_demo": "Dec 31 2026 17:27:53",
  "board_demo": "cyd_strata",
  "file_demo": "cyd_strata_demo-update.bin",
  "size_demo": 1424512,
- "md5_demo": "88e603a64720f6187b1a108a2ac9e6ad",
- "sha256_demo": "88b85cf6e44376094cf9c39f139ace13ae0282fb8cfea409015b7b41b0db768e"
+ "md5_demo": "d44829c3ebffb6b2efd014cdc3e80d65",
+ "sha256_demo": "025e58f5b534a64834680483417742ac8920c1ea0f79929ca7405324911dad82"
 }
