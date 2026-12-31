@@ -36,13 +36,25 @@
 #ifndef CROWPANEL_SCOPE
 #define CROWPANEL_SCOPE 0
 #endif
-#define CROWPANEL_OWNLOOK (CROWPANEL_REDLINE || CROWPANEL_SCOPE)   // a look with its own drawing and settings
+#ifndef CROWPANEL_VALENTINE
+#define CROWPANEL_VALENTINE 0
+#endif
+#ifndef CROWPANEL_NEXUS
+#define CROWPANEL_NEXUS 0
+#endif
+#define CROWPANEL_OWNLOOK (CROWPANEL_REDLINE || CROWPANEL_SCOPE || CROWPANEL_VALENTINE || CROWPANEL_NEXUS)   // a look with its own drawing and settings
 #if CROWPANEL_REDLINE
 #include "redline_native.h"
 namespace crowlook = crowredline;
 #elif CROWPANEL_SCOPE
 #include "scope_native.h"
 namespace crowlook = crowscope;
+#elif CROWPANEL_VALENTINE
+#include "valentine_native.h"
+namespace crowlook = crowvalentine;
+#elif CROWPANEL_NEXUS
+#include "nexus_native.h"
+namespace crowlook = crownexus;
 #endif
 
 namespace ui {
@@ -900,7 +912,7 @@ static void drawMenu(){
  g.rect(0,0,320,240,strata::bg);
  g.text(8,0,240,32,crowmenu::title(menuPage),strata::white,1);
  g.textBg(260,0,60,32,menuPage==crowmenu::Root?"CLOSE":"BACK",strata::contrast(accent),0,accent);
- const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,CROWPANEL_SCOPE);
+ const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,CROWPANEL_SCOPE||CROWPANEL_VALENTINE);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
  const bool wifiConfigured=menuPage==crowmenu::Connections&&prefs.getString("ssid","").length()>0;
@@ -1002,7 +1014,7 @@ static void menuTap(int x,int y){
   menuPage=crowmenu::parent(menuPage);menuDirty=true;return;
  }
  using I=crowmenu::Item;
- const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,CROWPANEL_SCOPE).hit(x,y);
+ const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,CROWPANEL_SCOPE||CROWPANEL_VALENTINE).hit(x,y);
  switch(item){
   case I::OpenDisplay:menuPage=crowmenu::Display;break;
   case I::OpenClock:menuPage=crowmenu::Clock;break;
@@ -1287,6 +1299,27 @@ static void lookFeed(const View& v,const LiveSnapshot& s,const PiView& pv,int pr
 #if CROWPANEL_REDLINE
  // No arrows for a detector that has none (R4 / R4W, most Escort and Cobra models).
  classicLive.showArrows=!(gModelTxt[0]=='R'&&gModelTxt[1]=='4')&&!(gEscActive&&esc::arrowsForModel(gModelTxt)==esc::HAS_ARROWS_NO);
+#elif CROWPANEL_VALENTINE
+ // Every reported alert lights its band; the count is what the detector shows.
+ classicLive.alerts=0;classicLive.bands=0;
+ if(v.mode==M_ALERT)for(const auto& a:s.alerts.alerts){
+  classicLive.alerts++;
+  if(a.band=="LASER")classicLive.bands|=crowvalentine::LASER;
+  else if(a.band=="KA"||a.band=="KA POP")classicLive.bands|=crowvalentine::KA;
+  else if(a.band=="K"||a.band=="K POP")classicLive.bands|=crowvalentine::K;
+  else if(a.band=="X")classicLive.bands|=crowvalentine::X;
+ }
+ classicLive.connected=v.connected;classicLive.phone=gPhone>0||::gShot;classicLive.piLink=pv.link;
+#elif CROWPANEL_NEXUS
+ classicLive.connected=v.connected;classicLive.linkOn=v.linkOn;
+ classicLive.fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
+ const auto& t=s.tel;
+ snprintf(classicLive.volts,sizeof classicLive.volts,"--");
+ if(classicLive.fresh&&t.hasVoltage)snprintf(classicLive.volts,sizeof classicLive.volts,"%.1f",t.voltage);
+ snprintf(classicLive.heading,sizeof classicLive.heading,"%s",classicLive.fresh&&t.hasHeading?t.heading.c_str():"");
+ char mark[12]="";piMarkText(pv,mark,sizeof mark);
+ const bool pairing=pairingActive()&&!::gShot;
+ snprintf(classicLive.phone,sizeof classicLive.phone,"%s",!pairing&&mark[0]?mark:nexus::phone(pairing,gPhone>0||::gShot));
 #else
  const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  const auto& t=s.tel;

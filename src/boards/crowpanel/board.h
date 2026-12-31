@@ -17,6 +17,10 @@
 #define BOARD_NAME "crowpanel_redline"
 #elif defined(CROWPANEL_SCOPE) && CROWPANEL_SCOPE
 #define BOARD_NAME "crowpanel_scope"
+#elif defined(CROWPANEL_VALENTINE) && CROWPANEL_VALENTINE
+#define BOARD_NAME "crowpanel_valentine"
+#elif defined(CROWPANEL_NEXUS) && CROWPANEL_NEXUS
+#define BOARD_NAME "crowpanel_nexus"
 #elif defined(CROWPANEL_CLASSIC) && CROWPANEL_CLASSIC
 #define BOARD_NAME "crowpanel_classic"
 #elif defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL && !defined(CROWPANEL_LVGL_PRODUCTION)

@@ -72,6 +72,8 @@ Navigation index, not a call graph; inspect the selected file before editing. Ad
 - `src/boards/crowpanel/uniden_font_OFL.txt`
 - `src/boards/crowpanel/redline_native.h`
 - `src/boards/crowpanel/scope_native.h`
+- `src/boards/crowpanel/valentine_native.h`
+- `src/boards/crowpanel/nexus_native.h`
 - `src/boards/crowpanel/scope_font20.c` (also 26, 34, 44)
 - `src/boards/crowpanel/uniden_native.h`
 - `src/boards/crowpanel/uniden_numbers.c`
@@ -249,6 +251,8 @@ Navigation index, not a call graph; inspect the selected file before editing. Ad
 - `test/crowpanel_strata_menu/test_menu.cpp`
 - `test/crowpanel_redline/test_redline.cpp`
 - `test/crowpanel_scope/test_scope.cpp`
+- `test/crowpanel_valentine/test_valentine.cpp`
+- `test/crowpanel_nexus/test_nexus.cpp`
 - `test/crowpanel_uniden/test_uniden.cpp`
 - `test/crowpanel_wifi_editor/test_wifi_editor.cpp`
 - `test/crowpanel_wifi_scan/test_scan.cpp`
