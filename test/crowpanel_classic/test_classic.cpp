@@ -71,6 +71,20 @@ int main(){
   t.point(x,y);assert(x==13&&y==27);
   x=414;y=282;t.point(x,y);t.point(x,y);assert(hit(d,x,y)==Action::Menu);
  }
+ // PI LOG button: only with a Pi, never on top of the other buttons or the status text.
+ Live pl;Data a;a.mode=Mode::Detector;a.actions=true;std::strcpy(a.mute,"MUTE");std::strcpy(a.lock,"LOCK OUT");
+ Data one=a;one.lock[0]=0;Data none=a;none.actions=false;Data idle;
+ for(const Data* s:{&a,&one,&none,&idle}){
+  const auto b=piButton(*s);const int x=b.x+b.w/2,y=b.y+b.h/2;
+  assert(crownative::fits(b)&&!crownative::overlaps(b,statusBox(*s,true)));
+  pl.piAvailable=false;assert(pl.tap(*s,x,y)!=Action::ManualPi);
+  pl.piAvailable=true;assert(pl.tap(*s,x,y)==Action::ManualPi);
+  pl.render(p,*s,0);pl.render(p,*s,0);assert(p.count==0);
+  pl.piAvailable=false;pl.render(p,*s,0);assert(p.count>0);
+ }
+ pl.piAvailable=true;
+ assert(pl.tap(a,290,282)==Action::Mute&&pl.tap(a,414,282)==Action::Lock);
+ assert(pl.tap(one,414,282)==Action::Mute&&pl.tap(idle,414,282)==Action::Menu);
  auto m=crowmenu::rows(crowmenu::Display,true,false,true);assert(m.count==4&&m.items[3]==crowmenu::Item::Layout);
  assert(crowmenu::rows(crowmenu::Display,true,false).count==5);
 }

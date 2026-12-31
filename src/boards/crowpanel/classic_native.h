@@ -52,10 +52,16 @@ inline Rect idleScan(const Data& d){return panelRow(d,{0,128,0,42});}
 inline Rect idleCaption(const Data& d){return panelRow(d,{0,188,0,48});}
 inline bool twoButtons(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0]&&d.lock[0];}
 inline bool oneButton(const Data& d){return d.mode==Mode::Idle||(d.actions&&d.mute[0]);}
-inline Rect statusBox(const Data& d){
+// The PI LOG button takes a free button slot; with both alert buttons up it shares the status strip.
+inline Rect piButton(const Data& d){
+ return twoButtons(d)?Rect{148,260,84,48}:oneButton(d)?geo::mute():geo::lockout();
+}
+inline Rect statusBox(const Data& d,bool pi=false){
+ if(pi)return twoButtons(d)?Rect{12,260,132,48}:oneButton(d)?geo::status():Rect{12,260,336,48};
  return twoButtons(d)?geo::status():oneButton(d)?Rect{12,260,336,48}:Rect{12,260,456,48};
 }
-inline Action hit(const Data& d,int x,int y){
+inline Action hit(const Data& d,int x,int y,bool pi=false){
+ if(pi&&piButton(d).contains(x,y))return Action::ManualPi;
  if(d.mode==Mode::Idle)return geo::lockout().contains(x,y)?Action::Menu:Action::None;
  if(!d.actions)return Action::None;
  if(twoButtons(d)&&geo::lockout().contains(x,y))return Action::Lock;
@@ -119,7 +125,9 @@ template<class R> static void bar(R& g,Rect r,int i,unsigned color){
 class Live {
  bool valid_=false;Mode last_=Mode::Idle;
 public:
+ bool piAvailable=false;char piLabel[12]="PI LOG";   // set by the screen code while a Pi is connected
  void invalidate(){valid_=false;}
+ Action tap(const Data& d,int x,int y)const{return hit(d,x,y,piAvailable);}
  template<class R> void render(R& g,const Data& d,uint32_t now){
   g.beginFrame();
   if(!valid_||last_!=d.mode){
@@ -190,13 +198,14 @@ public:
   }
   }
   const bool two=twoButtons(d),one=oneButton(d);
-  snprintf(key,sizeof key,"%d%d%d|%s|%s|%s|%s|%u|%u",one,two,d.jamming,d.status,d.detail,d.mute,d.lock,d.accent,d.detailColor);
+  snprintf(key,sizeof key,"%d%d%d|%s|%s|%s|%s|%u|%u|%s",one,two,d.jamming,d.status,d.detail,d.mute,d.lock,d.accent,d.detailColor,piAvailable?piLabel:"");
   if(g.changed(7,key)){
    g.nativeRect(0,254,480,2,unlit);
    g.nativeRect(0,258,480,62,black);
-   const auto status=statusBox(d);
+   const auto status=statusBox(d,piAvailable);
    text(g,{status.x,status.y,status.w,24},d.status,white,0);
    text(g,{status.x,status.y+24,status.w,24},d.detail,d.detailColor,0);
+   if(piAvailable)text(g,piButton(d),piLabel,white,0,0x303030);
    if(d.mode==Mode::Idle)text(g,geo::lockout(),"MENU",white,0,dim(d.accent,45));
    else if(one){
     text(g,two?geo::mute():geo::lockout(),d.mute,d.jamming?white:black,0,d.jamming?0xD02020:amber);

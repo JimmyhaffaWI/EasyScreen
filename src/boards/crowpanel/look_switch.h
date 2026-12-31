@@ -58,7 +58,7 @@ public:
   invalidate();
  }
  Action tap(const Data& d,int x,int y)const{
-  if(isClassic())return crowclassic::hit(d,x,y);
+  if(isClassic())return classic.tap(d,x,y);
   CROW_OWN(l.tap(d,x,y),Action::None)
  }
  const char* title()const{CROW_OWN(l.title(),"CLASSIC COLORS")}

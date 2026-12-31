@@ -1351,10 +1351,18 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
 }
 #endif
 
-#if CROWPANEL_OWNLOOK
+#if !CROWPANEL_UNIDEN
 template<class L> static void lookButton(L& l,bool pi,const char* label){
  l.piAvailable=pi;snprintf(l.piLabel,sizeof l.piLabel,"%s",label);
 }
+// Shows or hides a look's Pi button and says what it reads.
+template<class L> static void piFeed(L& l,const PiView& pv){
+ char status[12]="";unsigned color=0;piManualStatus(status,sizeof status,color);
+ for(char* q=status;*q;q++)*q=toupper(*q);
+ lookButton(l,pv.link==1&&!pv.down,status[0]?status:"PI LOG");
+}
+#endif
+#if CROWPANEL_OWNLOOK
 // What an own look needs beyond the Classic data: the Pi button, and the look's extras.
 static void lookFeed(const View& v,const LiveSnapshot& s,const PiView& pv,int primary,const crowclassic::Data& d){
  const bool pi=pv.link==1&&!pv.down;
@@ -1362,6 +1370,7 @@ static void lookFeed(const View& v,const LiveSnapshot& s,const PiView& pv,int pr
  for(char* q=status;*q;q++)*q=toupper(*q);
  const char* label=status[0]?status:"PI LOG";
 #if CROWPANEL_ALL
+ piFeed(classicLive.classic,pv);
  lookButton(classicLive.redline,pi,label);lookButton(classicLive.scope,pi,label);
  lookButton(classicLive.valentine,pi,label);lookButton(classicLive.nexus,pi,label);
 #else
@@ -1752,12 +1761,11 @@ static void loop(const View& v){
 #if CROWPANEL_OWNLOOK
     action=classicLive.tap(classicData,tap.x,tap.y);
 #elif !CROWPANEL_UNIDEN
-    action=crowclassic::hit(classicData,tap.x,tap.y);
+    action=classicLive.tap(classicData,tap.x,tap.y);
 #else
     {}
 #endif
     if(action==crowclassic::Action::Menu){menuOpen=true;menuPage=crowmenu::Root;menuDirty=true;}
-#if HAS_UNIDEN || CROWPANEL_OWNLOOK
     else if(action==crowclassic::Action::ManualPi){
      const auto currentPi=piView();
      if(currentPi.link==1&&!currentPi.down&&
@@ -1765,7 +1773,6 @@ static void loop(const View& v){
           currentPi.kind==pv.kind&&strcmp(currentPi.id,pv.id)==0)))
       piManualMark(currentPi);
     }
-#endif
     else if(presentation==Presentation::Detector&&!multi){
      if(action==crowclassic::Action::Mute)alertTap(v,80,220);
      else if(action==crowclassic::Action::Lock)alertTap(v,200,220);
@@ -1834,6 +1841,8 @@ static void loop(const View& v){
 #if !CROWPANEL_UNIDEN
 #if CROWPANEL_OWNLOOK
   lookFeed(v,snapshot,pv,primary,classicData);
+#else
+  piFeed(classicLive,pv);
 #endif
   classicLive.render(*renderer,classicData,millis());runtime.service();
 #endif
