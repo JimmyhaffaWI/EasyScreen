@@ -1,13 +1,14 @@
-// g++ -std=c++11 -I src/boards/crowpanel test/crowpanel_bane/test_bane.cpp -o /tmp/bane && /tmp/bane
+// g++ -std=c++11 test/crowpanel_bane/test_bane.cpp -o /tmp/bane && /tmp/bane
 #include <cstdint>
-#include "bane_native.h"
+#include "../../src/boards/crowpanel/bane_native.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 struct Screen {
- int draws=0;bool fresh=true;char texts[1024]="";
- void beginFrame(){draws=0;texts[0]=0;} void endFrame(){} void reset(){}
+ int draws=0;bool fresh=true;std::string texts;
+ void beginFrame(){draws=0;texts.clear();} void endFrame(){} void reset(){}
  bool changed(int,const char*){return fresh;}
  static void inside(int x,int y,int w,int h){assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=480&&y+h<=320);}
  void nativeRect(int x,int y,int w,int h,unsigned){inside(x,y,w,h);draws++;}
@@ -17,7 +18,7 @@ struct Screen {
  void nativeTriangle(int,int,int,int,int,int,unsigned){draws++;}
  bool nativeLogo(int,int,int,int,int,int){return false;}
  void nativeText(int x,int y,int w,int h,const char* s,unsigned,int,unsigned){
-  inside(x,y,w,h);strncat(texts,s,sizeof texts-strlen(texts)-2);strcat(texts,"|");
+  inside(x,y,w,h);texts+=s;texts+="|";
  }
 };
 
@@ -38,12 +39,12 @@ int main(){
  assert(tapAt(pi,100,230)==Action::Mute&&tapAt(pi,100,290)==Action::Lock&&tapAt(pi,300,150)==Action::None);
 
  Live live;Screen g;
- live.render(g,idle,0);assert(g.draws>0&&strstr(g.texts,"SEARCHING FOR DETECTOR")&&strstr(g.texts,"MENU")&&!strstr(g.texts,"PI LOG"));
+ live.render(g,idle,0);assert(g.draws>0&&strstr(g.texts.c_str(),"SEARCHING FOR DETECTOR")&&strstr(g.texts.c_str(),"MENU")&&!strstr(g.texts.c_str(),"PI LOG"));
  live.connected=live.fresh=true;live.piAvailable=true;live.invalidate();live.render(g,idle,0);
- assert(strstr(g.texts,"WATCHING")&&strstr(g.texts,"PI LOG")&&!strstr(g.texts,"BANE"));   // the name is not on screen
+ assert(strstr(g.texts.c_str(),"WATCHING")&&strstr(g.texts.c_str(),"PI LOG")&&!strstr(g.texts.c_str(),"BANE"));   // the name is not on screen
  live.others=2;snprintf(live.other[0].band,8,"K");snprintf(live.other[0].freq,12,"24.125");
- live.render(g,a,0);assert(strstr(g.texts,"Ka")&&strstr(g.texts,"34.712")&&strstr(g.texts,"MUTE")&&strstr(g.texts,"24.125")&&!strstr(g.texts,"PI LOG"));
- live.render(g,pi,0);assert(strstr(g.texts,"POLICE")&&strstr(g.texts,"NOT POLICE"));
+ live.render(g,a,0);assert(strstr(g.texts.c_str(),"Ka")&&strstr(g.texts.c_str(),"34.712")&&strstr(g.texts.c_str(),"MUTE")&&strstr(g.texts.c_str(),"24.125")&&!strstr(g.texts.c_str(),"PI LOG"));
+ live.render(g,pi,0);assert(strstr(g.texts.c_str(),"POLICE")&&strstr(g.texts.c_str(),"NOT POLICE"));
  // Eyes and ring follow the band.
  assert(live.bandColor(a)==live.part(2));
  Data k=a;snprintf(k.band,sizeof k.band,"K");assert(live.bandColor(k)==live.part(3));
