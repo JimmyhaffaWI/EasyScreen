@@ -751,6 +751,37 @@ async function loadLib(urls = CDNS) {
   for (const u of urls) { try { const m = await import(u); if (m.ESPLoader && m.Transport) return m; } catch (e) { err = e; } }
   throw new Error("could not download the flashing library (are you online?) " + (err ? err.message : ""));
 }
+// Which display is on this port? Asks the firmware already on it. "" when nothing answers (blank, or other software).
+async function probeBoard(p, ms = 2500) {
+  let r = null, w = null, timer = null, ask = null, id = "";
+  try {
+    await p.open({baudRate: 115200});
+    try { await p.setSignals({dataTerminalReady: false, requestToSend: false}); } catch (e) {}
+    r = p.readable.getReader(); w = p.writable.getWriter();
+    timer = setTimeout(() => { r.cancel().catch(() => {}); }, ms);
+    const send = () => w.write(new TextEncoder().encode("!ver\n")).catch(() => {});
+    send(); ask = setInterval(send, 500);
+    const dec = new TextDecoder(); let buf = "";
+    while (!id) {
+      const {value, done} = await r.read();
+      if (done) break;
+      buf = (buf + dec.decode(value, {stream: true})).slice(-4000);
+      id = (buf.match(/@VER [^\n]*\bboard=(\w+)\s/) || [])[1] || "";
+    }
+  } catch (e) {}                          // can't ask: the chip check and the confirm box still apply
+  clearTimeout(timer); clearInterval(ask);
+  try { await r.cancel(); } catch (e) {}
+  try { r.releaseLock(); } catch (e) {}
+  try { w.releaseLock(); } catch (e) {}
+  try { await p.close(); } catch (e) {}
+  return id;
+}
+// True when the display says it is a different board from the one picked.
+function wrongDisplay(id, picked) {
+  const family = id.split("_")[0];
+  return ["t4s3", "cyd", "crowpanel"].includes(family) && family !== picked;
+}
+
 $("bFlash").onclick = async () => {
   const which = document.querySelector("input[name=fw]:checked").value;
   let data;
@@ -760,6 +791,21 @@ $("bFlash").onclick = async () => {
     if (board === "crowpanel" && which !== "file" && !confirm("Confirm this is the Elecrow CrowPanel Advance 3.5-inch (480×320, 16 MB flash). The USB chip ID cannot distinguish it from a LilyGO T4-S3. Continue?")) return;
     if (!port) port = await navigator.serial.requestPort();
   } catch (e) { $("flashMsg").textContent = "Cancelled: " + e.message; return; }
+  if (which !== "file") {
+    let id = connectedDisplay?.id || "";
+    if (!writer) {                                   // not connected yet: ask before writing anything
+      $("bFlash").disabled = true; $("flashMsg").textContent = "Checking which display this is…";
+      id = await probeBoard(port);
+      $("bFlash").disabled = false;
+    }
+    if (wrongDisplay(id, board)) {
+      const names = {t4s3: "LilyGO T4-S3", cyd: "2.8\" ESP32 Touch Display (CYD)", crowpanel: "CrowPanel Advance 3.5"};
+      $("flashMsg").textContent = "Stopped: this display is a " + names[id.split("_")[0]] + ", but " + names[board] + " is picked. Nothing was changed.";
+      if (!writer) port = null;
+      return;
+    }
+    $("flashMsg").textContent = "";
+  }
   await doFlash(board, which, data, {btn: $("bFlash"), msg: $("flashMsg"), bar: $("pbar"), txt: $("pTxt")});
 };
 // Flash data to the board on `port`. bd: "t4s3" / "cyd" (a display, reconnected afterwards) or "spotter" (wiped first).

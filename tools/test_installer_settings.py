@@ -146,6 +146,16 @@ TEST = r"""
     check(writes.pop()==="!opt model Ram  1500\n","text option keeps plain characters only");
     writes.length=0; connectFake("cyd_classic","real","btns=1");
     check($("gOpts").hidden && !writes.includes("!opts\n") && !$("opt_model"),"older or plain firmware: no options, none asked for");
+    check(wrongDisplay("t4s3_scope","crowpanel")&&wrongDisplay("crowpanel_all","t4s3"),"wrong board refused");
+    check(!wrongDisplay("crowpanel_classic","crowpanel")&&!wrongDisplay("cyd_nexus","cyd")&&!wrongDisplay("","t4s3")&&!wrongDisplay("spotter","cyd"),"right or unknown board allowed");
+    const fakePort = text => { let closed = false; return {
+      async open(){}, async setSignals(){}, async close(){ closed = true; }, isClosed: () => closed,
+      readable: new ReadableStream({start(c){ if (text) c.enqueue(new TextEncoder().encode(text)); }}),
+      writable: new WritableStream() }; };
+    const talking = fakePort("boot noise\n@VER version=1.5.24 build=x mode=real board=crowpanel_all menu=0\n");
+    check(await probeBoard(talking) === "crowpanel_all" && talking.isClosed(), "board asked and port released");
+    const silent = fakePort("");
+    check(await probeBoard(silent, 100) === "" && silent.isClosed(), "blank display gives no answer");
     result.textContent = "PASS: "+count+" board/look combinations and serial regressions";
   } catch(e) { result.textContent = "FAIL: "+e.stack; }
 })();
