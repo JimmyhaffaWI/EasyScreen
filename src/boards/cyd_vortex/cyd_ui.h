@@ -12,6 +12,7 @@
 // Taps act on release and only if the finger stayed put (no swipes). Tap anywhere on an alert = MUTE, never UNMUTE
 // and never LOCK OUT.
 #pragma once
+#include "../auto_dim.h"
 #include <lvgl.h>
 #include "cyd_lvgl.h"
 #include "../cyd/cyd_panel_colors.h"
@@ -922,9 +923,12 @@ static void savePrefs() {
 static void toggleLink(intptr_t) { setLinkEnabled(!gLinkEnabled); }
 // "Pair phone": pairing mode for 2 minutes, then back to the main screen, where the status bar counts down.
 static void startPairing(intptr_t) { pairingOpen(PAIR_MENU_MS, "menu"); page = PG_MAIN; }
-static void cycleBright(intptr_t) {
-  gBright = (gBright + 1) % BR_N;
+static void cycleBright(intptr_t) {                  // 5% .. 100%, then Auto
+  if (gBrightAuto) { gBrightAuto = false; gBright = 0; }
+  else if (gBright == BR_N - 1) gBrightAuto = true;
+  else gBright++;
   gBrightPct = BR_PCT[gBright];
+  prefs.putBool("bauto", gBrightAuto);
   prefs.putUChar("bright", (uint8_t)gBright);
   prefs.putUChar("bpct", (uint8_t)gBrightPct);
   applyBrightness();
@@ -1609,7 +1613,19 @@ static void pump() {
   lv_timer_handler();
 }
 
+// Reads the light sensor twice a second. The reading is kept even when Auto is off, so switching it on acts at once.
+static void autoDimTick() {
+  static uint32_t last = 0;
+  if (last && millis() - last < 500) return;
+  if (!last) analogSetPinAttenuation(34, ADC_0db);      // the CYD sensor's signal is small
+  last = millis() | 1;
+  static autodim::Light light;
+  gLightRaw = analogRead(34);
+  const int pct = light.update(gLightRaw);
+  if (pct != gAutoPct) { gAutoPct = pct; if (gBrightAuto) applyBrightness(); }
+}
 static void loop(const View& vIn) {
+  autoDimTick();
   if (gCalibReq) { gCalibReq = false; runCalibration(); return; }
   Snap s = snap();
   View v = vIn;

@@ -31,6 +31,7 @@
 #define BOARD_BOOT_PIN 0                        // BOOT button (active low)
 #define BOARD_USB_CDC 0                         // 1 = native USB serial (ESP32-S3), needs the larger TX buffer and no TX timeout
 #define BOARD_BRIGHT_SLIDER 0                   // 0 = six brightness steps (BR_PCT), 1 = a percent slider ("bpct")
+#define BOARD_AUTO_DIM 1                        // the light sensor on GPIO34
 #define BOARD_TOUCH_CAL 1                       // the UI has a touch calibration (!calib, Menu > Calibrate touch)
 #define BOARD_WEB_UPDATE 1                      // Wi-Fi log page also serves /update (upload the -update.bin)
 #define BOARD_WIFI_AP_SSID "R8CYD-LOG"          // access point of the Wi-Fi log page

@@ -101,6 +101,10 @@ Strata previews render the current shared firmware drawing code at each board's 
 
 Demo mode shows simulated alerts without a detector. For compatible phone apps such as R/Tach, pair the phone with EasyScreen after pairing the detector; see the [setup guide](docs/SETUP.md).
 
+## Auto brightness
+
+Pick **Auto** as the brightness setting. The CYD follows its light sensor. The CrowPanel has no sensor we know of, so it dims to 30% between sunset and sunrise, using rough monthly times once its clock is set.
+
 ## Updates
 
 After the initial USB installation, use **Menu > Software Update** (or **Update**) to connect to Wi-Fi, check for updates and install the latest version. Your installed look is retained.

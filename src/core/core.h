@@ -317,6 +317,13 @@ static const char* const AB_NAME[AB_N] = {"X band", "K band", "Ka band", "MRCD /
 static uint8_t gArrowCol[AB_N] = {AC_RED, AC_YELLOW, AC_BLUE, AC_RED, AC_RED, AC_RED, AC_GREEN};   // defaults
 static int gBright = BR_N - 1;           // index into BR_PCT; default 100%
 static int gBrightPct = 100;             // T4-S3: menu slider, 5..100 % (Preferences "bpct")
+// "Auto" brightness (auto_dim.h). BOARD_AUTO_DIM: 0 none, 1 light sensor (CYD), 2 clock (CrowPanel).
+#ifndef BOARD_AUTO_DIM
+#define BOARD_AUTO_DIM 0
+#endif
+static bool gBrightAuto = false;         // Preferences "bauto"
+static int gAutoPct = 100;               // what Auto asks for right now
+static int gLightRaw = -1;               // CYD light sensor reading, shown in the menu
 
 static void setLinkEnabled(bool on) {
   gLinkEnabled = on;

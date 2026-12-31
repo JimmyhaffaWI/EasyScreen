@@ -49,6 +49,7 @@
 #define BOARD_BOOT_PIN 0                        // BOOT button (active low)
 #define BOARD_USB_CDC 1                         // native USB serial on the S3 (needs the larger TX buffer, no TX timeout)
 #define BOARD_BRIGHT_SLIDER 0                   // six brightness steps (BR_PCT), like the CYD
+#define BOARD_AUTO_DIM 2                        // no light sensor: dim by time of day
 #define BOARD_TOUCH_CAL 0                       // capacitive GT911: no calibration needed
 #define BOARD_WEB_UPDATE 1                      // Wi-Fi log page also serves /update (upload the -update.bin)
 #define BOARD_WIFI_AP_SSID "CROWPANEL-LOG"      // access point of the Wi-Fi log page

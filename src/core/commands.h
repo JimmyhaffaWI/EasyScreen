@@ -4,7 +4,7 @@
 // ------------------------------------------------------------------ USB serial settings commands (used by the PC tool)
 // Every command starts with "!" and every reply line starts with "@". Examples: !get  !set bright 3  !set acol 2 4
 static void cfgReply() {
-  Serial.printf("@CFG bright=%d info=%d layout=%d link=%d acol=", gBright, gInfo, gLayout, gLinkEnabled ? 1 : 0);
+  Serial.printf("@CFG bright=%d info=%d layout=%d link=%d acol=", gBrightAuto ? BR_N : gBright, gInfo, gLayout, gLinkEnabled ? 1 : 0);
   for (int i = 0; i < AB_N; i++) Serial.printf("%s%d", i ? "," : "", gArrowCol[i]);
   ui::cfgExtra();                                                 // the board's own settings
   Serial.println();
@@ -38,6 +38,7 @@ static bool serialCommand(const char* c) {
   }
   if (!strcmp(c, "list")) {                                       // names for the pickers
     for (int i = 0; i < BR_N; i++) Serial.printf("@B %d %d%%\n", i, BR_PCT[i]);
+    if (BOARD_AUTO_DIM) Serial.printf("@B %d Auto\n", BR_N);
     for (int i = 0; i < LY_N; i++) Serial.printf("@L %d %s\n", i, LY_NAME[i]);
     for (int i = 0; i < AC_N; i++) Serial.printf("@C %d %s\n", i, AC_NAME[i]);
     for (int i = 0; i < AB_N; i++) Serial.printf("@A %d %s\n", i, AB_NAME[i]);
@@ -228,7 +229,11 @@ static bool serialCommand(const char* c) {
   if (!strcmp(c, "clearlog")) { dg::rCount = 0; memset(dg::rLog, 0, sizeof dg::rLog); dg::log("[diag] log cleared from PC"); Serial.println("@OK"); return true; }
   if (sscanf(c, "set %15s %d %d", k, &x, &y) >= 2) {
     bool ok = true;
-    if (!strcmp(k, "bright") && x >= 0 && x < BR_N) {
+    if (!strcmp(k, "bright") && BOARD_AUTO_DIM && x == BR_N) {
+      gBrightAuto = true; prefs.putBool("bauto", true); applyBrightness();
+    }
+    else if (!strcmp(k, "bright") && x >= 0 && x < BR_N) {
+      gBrightAuto = false; prefs.putBool("bauto", false);
       gBright = x; gBrightPct = BR_PCT[x]; prefs.putUChar("bright", (uint8_t)gBright);
 #if BOARD_BRIGHT_SLIDER
       prefs.putUChar("bpct", (uint8_t)gBrightPct);
@@ -259,6 +264,7 @@ static bool serialCommand(const char* c) {
 static void applyBrightness() {
 #if !BOARD_BRIGHT_SLIDER
   gBrightPct = BR_PCT[gBright];                       // stepped brightness: the percentage follows the step
+  if (gBrightAuto) gBrightPct = gAutoPct;
 #endif
   ui::setBrightness((uint8_t)((uint32_t)gBrightPct * 255 / 100));
 }

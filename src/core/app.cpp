@@ -51,6 +51,7 @@ void setup() {
 
   int b = prefs.getUChar("bright", (uint8_t)(BR_N - 1));
   gBright = (b >= 0 && b < BR_N) ? b : BR_N - 1;
+  gBrightAuto = BOARD_AUTO_DIM && prefs.getBool("bauto", false);
 #if BOARD_BRIGHT_SLIDER
   { int bp = prefs.getUChar("bpct", BR_PCT[gBright]); gBrightPct = (bp >= 5 && bp <= 100) ? bp : 100; }
 #else

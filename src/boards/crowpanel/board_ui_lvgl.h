@@ -1,4 +1,5 @@
 #pragma once
+#include "../auto_dim.h"
 #include "lvgl_runtime.h"
 #include "strata_lvgl.h"
 #include "live_strata.h"
@@ -925,8 +926,8 @@ static void zonePickerTap(int x,int y){
 static void drawStylePicker(){
  auto& g=*renderer;
  const bool brightness=menuPage==15;
- const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
- const int selected=brightness?gBright:gStrataLogo;
+ const int count=brightness?BR_N+1:strata::LOGO_STYLE_COUNT;   // the last brightness choice is Auto
+ const int selected=brightness?(gBrightAuto?BR_N:gBright):gStrataLogo;
  const unsigned a=menuAccent();
  g.beginFrame();g.rect(0,0,320,240,strata::bg);
  g.text(8,0,244,32,brightness?"SELECT BRIGHTNESS":"SELECT LOGO STYLE",strata::white,1);
@@ -935,7 +936,8 @@ static void drawStylePicker(){
  const int step=192/rows;
  for(int i=0;i<count;i++){
   char label[24];
-  if(brightness)snprintf(label,sizeof label,"%u%%",(unsigned)BR_PCT[i]);
+  if(brightness&&i==BR_N)snprintf(label,sizeof label,"Auto");
+  else if(brightness)snprintf(label,sizeof label,"%u%%",(unsigned)BR_PCT[i]);
   else snprintf(label,sizeof label,"%s",strata::logoStyles[i]);
   g.textBg(4+(i%2)*160,36+(i/2)*step,152,step-4,label,
    i==selected?strata::contrast(a):strata::white,0,i==selected?a:kMenuButton);
@@ -947,13 +949,18 @@ static void stylePickerTap(int x,int y){
  const int parent=brightness?crowmenu::Display:crowmenu::Vehicle;
  if(x<0||x>=320||y<0||y>=240)return;
  if(y<32&&x>=260){menuPage=parent;menuDirty=true;return;}
- const int count=brightness?BR_N:strata::LOGO_STYLE_COUNT;
+ const int count=brightness?BR_N+1:strata::LOGO_STYLE_COUNT;
  const int step=192/((count+1)/2);
  if(y<36||y>=36+step*((count+1)/2)||x%160<4||x%160>=156||(y-36)%step>=step-4)return;
  const int i=((y-36)/step)*2+x/160;
  if(i>=count)return;
  if(brightness){
-  if(i!=gBright){gBright=i;prefs.putUChar("bright",gBright);applyBrightness();}
+  const bool isAuto=i==BR_N;
+  if(isAuto!=gBrightAuto||(!isAuto&&i!=gBright)){
+   gBrightAuto=isAuto;prefs.putBool("bauto",isAuto);
+   if(!isAuto){gBright=i;prefs.putUChar("bright",gBright);}
+   applyBrightness();
+  }
  }else if(i!=gStrataLogo){gStrataLogo=i;prefs.putUChar("stlogo",gStrataLogo);}
  menuPage=parent;menuDirty=true;live.invalidate();
 }
@@ -989,7 +996,9 @@ static void drawMenu(){
  g.text(8,0,240,32,crowmenu::title(menuPage),strata::white,1);
  g.textBg(260,0,60,32,menuPage==crowmenu::Root?"CLOSE":"BACK",strata::contrast(accent),0,accent);
  const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,!IS_STRATA,IS_UNIDEN,IS_HORIZON,LOOK_NO_INFO,CROWPANEL_ALL);
- char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
+ char brightness[16];
+ if(gBrightAuto)snprintf(brightness,sizeof brightness,"Auto %d%%",gAutoPct);
+ else snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
  const bool wifiConfigured=menuPage==crowmenu::Connections&&prefs.getString("ssid","").length()>0;
  using I=crowmenu::Item;
@@ -1682,7 +1691,17 @@ static void multiWarning(StrataLvgl& g,const strata::Data& data,
  }
  g.endFrame();
 }
+// No light sensor: Auto follows the clock. Full brightness until the clock is set.
+static void autoDimTick(){
+ static uint32_t last=0;
+ if(last&&millis()-last<5000)return;
+ last=millis()|1;
+ struct tm t={};
+ const int pct=strata::localDate(time(nullptr),gStrataZone,t)?autodim::pctForTime(t.tm_mon,t.tm_hour*60+t.tm_min):autodim::dayPct;
+ if(pct!=gAutoPct){gAutoPct=pct;if(gBrightAuto)applyBrightness();}
+}
 static void loop(const View& vIn){
+ autoDimTick();
  if(!renderer)return;
  runtime.tick(millis());
  // A finished alert stays up for alertHoldMs(), so a short laser hit can be read. A link drop clears at once.

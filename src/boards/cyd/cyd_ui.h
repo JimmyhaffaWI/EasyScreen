@@ -10,6 +10,7 @@
 #include "net_update.h"
 #include "FreeSansBold32pt7b.h"     // big band label (tools/make_gfxfont.py)
 #include "../theme_opts.h"
+#include "../auto_dim.h"
 
 #ifndef CROWPANEL_STRATA
 #define CROWPANEL_STRATA 0
@@ -1184,7 +1185,11 @@ static void menuItemTap(int i) {
   if(i==25){gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);resetKeys();return;}
 #endif
   switch (i) {
-    case I_BRIGHT: gBright = (gBright + 1) % BR_N; prefs.putUChar("bright", (uint8_t)gBright); applyBrightness(); break;
+    case I_BRIGHT:                                    // 5% .. 100%, then Auto
+      if (gBrightAuto) { gBrightAuto = false; gBright = 0; }
+      else if (gBright == BR_N - 1) gBrightAuto = true;
+      else gBright++;
+      prefs.putBool("bauto", gBrightAuto); prefs.putUChar("bright", (uint8_t)gBright); applyBrightness(); break;
     case I_LAYOUT: openPage(PG_LAYOUT); break;
     case I_COLORS: openPage(PG_COLORS); break;
     case I_INFO: openPage(PG_INFO); break;
@@ -1216,7 +1221,8 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   if (!ck[14][0]) accM = u565(accentRGB(d));
   const uint16_t acc = accM;
   char val[I_N][28];
-  snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
+  if (gBrightAuto) snprintf(val[I_BRIGHT], 28, "Auto %d%% (%d)", gAutoPct, gLightRaw);
+  else snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
   snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : CYD_SCOPE ? SC_PH_NAMES[gScPh & 3] : CYD_HORIZON ? HZ_SCENE_NAMES[gHzScene & 3] : gColSrc ? "Display only" : "Match detector");
   snprintf(val[I_INFO], 28, "%s", gInfoMatch ? "Match detector" : (CYD_REDLINE && gInfo >= IB_LOGO1) ? IB_NAME[IB_SPEED] : infoName(gInfo));
@@ -2401,7 +2407,19 @@ static bool command(const char* c) {
   return false;
 }
 
+// Reads the light sensor twice a second. The reading is kept even when Auto is off, so switching it on acts at once.
+static void autoDimTick() {
+  static uint32_t last = 0;
+  if (last && millis() - last < 500) return;
+  if (!last) analogSetPinAttenuation(34, ADC_0db);      // the CYD sensor's signal is small
+  last = millis() | 1;
+  static autodim::Light light;
+  gLightRaw = analogRead(34);
+  const int pct = light.update(gLightRaw);
+  if (pct != gAutoPct) { gAutoPct = pct; if (gBrightAuto) applyBrightness(); }
+}
 static void loop(const View& v) {
+  autoDimTick();
   static uint32_t lastTouch = 0, lastPi = 0;
   if (millis() - lastPi >= 250) { lastPi = millis(); gPv = piView(); }   // the Pi box's alert and link (spotter_link.h)
   const bool detAlert = v.mode == M_ALERT || v.mode == M_CAM;
