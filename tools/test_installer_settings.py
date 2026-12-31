@@ -114,6 +114,12 @@ TEST = r"""
     check(selectedLook()==="Horizon"&&canSet("bright")&&shown("link")&&shown("layout")&&canSet("layout")&&!shown("btns"),"CrowPanel Horizon controls");
     connectFake("crowpanel_strata","real","colsrc=0 frame=1 ibmatch=0 btns=1");
     check($("setBody").disabled,"older CrowPanel UI not assumed compatible");
+    BOARDS.crowpanel.allInOne=true;
+    connectFake("crowpanel_all","real","ui=lvgl-experimental");
+    check(selectedLook()==="All-in-one"&&!$("setBody").disabled&&shown("layout")&&canSet("layout"),"CrowPanel all-in-one controls");
+    connectFake("crowpanel_classic","real","ui=lvgl-experimental");
+    check(selectedLook()==="Classic"&&!$("setBody").disabled,"older single-look CrowPanel still adjustable");
+    delete BOARDS.crowpanel.allInOne;
     connectFake("cyd","demo","colsrc=0 frame=1 ibmatch=1 btns=1");
     check($("bFind").hidden,"demo find detector hidden");
     resetSettingsConnection(); check($("setBody").disabled,"disconnect locks settings");

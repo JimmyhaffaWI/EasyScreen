@@ -26,9 +26,21 @@ def rel(p):                               # the page loads firmware from the dis
 fw, boards, buttons, infos, themes = {}, {}, [], [], []
 for b in BOARD_ORDER:
     cfg = json.load(open(os.path.join(ROOT, b, "tools", "board.json")))
-    real, demo = os.path.join(ROOT, cfg["real"]), os.path.join(ROOT, cfg["demo"])
+    # All-in-one: one image holding every look, picked on the display. Used once both its images are published; until
+    # then the board's separate looks below are offered as before.
+    aio = cfg.get("allInOne")
+    if aio:
+        exists = [os.path.isfile(os.path.join(ROOT, aio[k])) for k in ("real", "demo")]
+        if any(exists) and not all(exists):
+            raise FileNotFoundError("Incomplete firmware pair: " + b + " all-in-one")
+        if all(exists):
+            cfg = dict(cfg, real=aio["real"], demo=aio["demo"], themes=[])
+        else:
+            aio = None
     fw[b] = {"real": rel(cfg["real"]), "demo": rel(cfg["demo"])}
     boards[b] = {"ds1": bool(cfg.get("ds1"))}
+    if aio:
+        boards[b]["allInOne"] = True
     # More than one look (CYD): each theme's own images are embedded too and the page offers a choice. Theme 0 is the
     # board's default (its real/demo above, embedded once).
     # New looks are selectable only once both corresponding release images exist.
@@ -53,8 +65,14 @@ for b in BOARD_ORDER:
     if cfg.get("tab"):                     # its own tab in the page (tool_template.html), no Board button or info line
         continue
     buttons.append('<button type="button" class="bdb" data-bd="%s">%s</button>' % (b, cfg["button"].replace("&", "&amp;")))
-    info = open(os.path.join(ROOT, b, "tools", "board_info.html"), encoding="utf-8").read().strip()
+    info = aio["info"] if aio else open(os.path.join(ROOT, b, "tools", "board_info.html"), encoding="utf-8").read().strip()
     infos.append('<div class="mu bdinfo" data-bd="%s" hidden>%s</div>' % (b, info))
+    if aio:
+        imgs = "".join('<figure><img alt="%s" src="data:image/png;base64,%s"><figcaption>%s</figcaption></figure>'
+                       % (cap, base64.b64encode(open(os.path.join(ROOT, p), "rb").read()).decode(), cap) for p, cap in aio["shots"])
+        themes.append('<div class="thmset" data-bd="%s" data-th="0" hidden><div class="aio"><b>All eight looks, one install</b>'
+                      '<div>Flash once, then change looks any time on the display: <b>Menu &gt; Display &gt; Theme</b>. No reflashing.</div></div>'
+                      '<div class="thm"><div class="shots">%s</div></div></div>' % (b, imgs))
     # Preview of what each look of this board is like (the page shows the one that is selected).
     for i, t_ in enumerate(ths_):
         if not t_.get("shots"): continue

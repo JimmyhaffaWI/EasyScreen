@@ -60,7 +60,7 @@ button.pri{color:#1a1100}
 :root[data-theme=dark] .card{box-shadow:none}
 :root[data-theme=dark] textarea{border-color:var(--line)}
 :root[data-theme=dark] .sw{border-color:#fff4}
-.thmset{margin:10px 0}.thm{margin:8px 0}.shots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
+.thmset{margin:10px 0}.aio{border:2px solid currentColor;border-radius:10px;padding:10px 12px;margin-bottom:8px}.aio>b{font-size:1.15em}.thm{margin:8px 0}.shots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
 .shots figure{margin:0}.shots img{width:100%;border-radius:8px;border:1px solid var(--line,#ddd);background:#000}
 .shots figcaption{font-size:12px;text-align:center;opacity:.75;margin-top:2px}
 @media (max-width:640px){.shots{grid-template-columns:repeat(2,1fr)}}
@@ -450,9 +450,10 @@ const SETTINGS_CAPS = {
     Redline: [], "Valentine One": [], Scope: [], Horizon: [], Strata: []
   },
   // Every CrowPanel look supports the core layout command; colors and other options stay on the device.
-  crowpanel: {Strata: ["layout"], Classic: ["layout"], Uniden: ["layout"], Horizon: ["layout"]}
+  crowpanel: {Strata: ["layout"], Classic: ["layout"], Uniden: ["layout"], Horizon: ["layout"], "All-in-one": ["layout"]}
 };
 const DEVICE_TIPS = {
+  "All-in-one": "Change looks on the display with Menu > Display > Theme, or pick Theme below once connected. Each look keeps its own color settings.",
   Strata: "On the display, choose your home panel, vehicle make/model, logo style, accent color, clock format and time zone. Manual Pi reporting is available when the Pi is linked.",
   Horizon: "Use Horizon Settings on the display to change the scene.",
   Classic: "Use the display menu for any information-box and color options not available over USB.",
@@ -462,11 +463,13 @@ const DEVICE_TIPS = {
   Redline: "Use Colors on the display to adjust the Redline palette.",
   "Valentine One": "Use Colors on the display to adjust the Valentine palette."
 };
-const CROW_IDS = {crowpanel_strata:"Strata",crowpanel_classic:"Classic",crowpanel_uniden:"Uniden",crowpanel_horizon:"Horizon"};
+const CROW_IDS = {crowpanel_all:"All-in-one",crowpanel_strata:"Strata",crowpanel_classic:"Classic",crowpanel_uniden:"Uniden",crowpanel_horizon:"Horizon"};
 const CYD_IDS = {cyd:"Uniden", cyd_classic:"Classic", cyd_redline:"Redline", cyd_scope:"Scope",
   cyd_valentine:"Valentine One", cyd_horizon:"Horizon", cyd_nexus:"Nexus", cyd_strata:"Strata"};
 let connectedDisplay = null, confirmedLook = null, listReady = false;
 function selectedLook() {
+  // All-in-one board: no look to pick on the page. A connected older single-look build keeps its own settings.
+  if (BOARDS[board]?.allInOne) return (connectedDisplay?.board === board && connectedDisplay.look) || "All-in-one";
   return BOARDS[board]?.themes?.[themeIdx]?.name || (board === "crowpanel" ? "Strata" : null);
 }
 function profileFor(b, look) {

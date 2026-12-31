@@ -4,6 +4,77 @@
   "ds1": true,
   "real": "crowpanel_strata/dist/crowpanel_strata-full-0x0.bin",
   "demo": "crowpanel_strata/dist/crowpanel_strata_demo-full-0x0.bin",
+  "allInOne": {
+    "real": "crowpanel_all/dist/crowpanel_all-full-0x0.bin",
+    "demo": "crowpanel_all/dist/crowpanel_all_demo-full-0x0.bin",
+    "info": "<b>All-in-one</b> · Elecrow CrowPanel Advance 3.5-inch ESP32-S3 (480×320, ILI9488, GT911 capacitive touch, 16 MB flash). One Real or Demo install holds every look. Use the exact Advance 3.5 model, not LilyGO T4-S3 or another CrowPanel.",
+    "shots": [
+      [
+        "docs/images/crowpanel-strata-theme/idle.png",
+        "Strata home"
+      ],
+      [
+        "docs/images/crowpanel-strata-theme/alert.png",
+        "Strata alert"
+      ],
+      [
+        "docs/images/crowpanel-classic-theme/idle.png",
+        "Classic home"
+      ],
+      [
+        "docs/images/crowpanel-classic-theme/alert.png",
+        "Classic alert"
+      ],
+      [
+        "docs/images/crowpanel-uniden-theme/idle.png",
+        "Uniden home"
+      ],
+      [
+        "docs/images/crowpanel-uniden-theme/alert.png",
+        "Uniden alert"
+      ],
+      [
+        "docs/images/crowpanel-horizon-theme/idle.png",
+        "Horizon home"
+      ],
+      [
+        "docs/images/crowpanel-horizon-theme/alert.png",
+        "Horizon alert"
+      ],
+      [
+        "docs/images/crowpanel-redline-theme/idle.png",
+        "Redline home"
+      ],
+      [
+        "docs/images/crowpanel-redline-theme/alert.png",
+        "Redline alert"
+      ],
+      [
+        "docs/images/crowpanel-scope-theme/idle.png",
+        "Scope home"
+      ],
+      [
+        "docs/images/crowpanel-scope-theme/alert.png",
+        "Scope alert"
+      ],
+      [
+        "docs/images/crowpanel-valentine-theme/idle.png",
+        "Valentine One home"
+      ],
+      [
+        "docs/images/crowpanel-valentine-theme/alert.png",
+        "Valentine One alert"
+      ],
+      [
+        "docs/images/crowpanel-nexus-theme/idle.png",
+        "Nexus home"
+      ],
+      [
+        "docs/images/crowpanel-nexus-theme/alert.png",
+        "Nexus alert"
+      ]
+    ]
+  },
   "themes": [
     {
       "name": "Strata",

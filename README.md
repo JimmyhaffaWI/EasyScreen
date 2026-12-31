@@ -19,7 +19,7 @@ A standalone Bluetooth touchscreen display for your radar detector. See radar an
 | --- | --- |
 | Cheap Yellow Display (CYD), ESP32-2432S028R, 2.8-inch (320 × 240) | Supported; eight looks |
 | LilyGO T4-S3, 2.41-inch AMOLED (600 × 450) | Supported; eight looks |
-| Elecrow CrowPanel Advance 3.5-inch ESP32-S3 IPS (480 × 320) | Supported; Strata, Classic, Uniden and Horizon |
+| Elecrow CrowPanel Advance 3.5-inch ESP32-S3 IPS (480 × 320) | Supported; all eight looks in one install |
 
 ### Radar detectors
 
@@ -46,7 +46,7 @@ That is all most people need. The [Pi box and Spotter](#optional-pi--spotter-sys
 
 ## Choose your look
 
-Eight looks are available on CYD and LilyGO T4-S3; the CrowPanel Advance supports Strata, Classic, Uniden and Horizon. Choose your exact board in the installer to see its available looks. Here are examples of the home and radar alert screens.
+Every display offers eight looks. On CYD and LilyGO T4-S3 you pick one in the installer. The CrowPanel Advance installs [all eight at once](#crowpanel-all-in-one). Here are examples of the home and radar alert screens.
 
 | Look | Home | Radar alert |
 | --- | --- | --- |
@@ -58,6 +58,18 @@ Eight looks are available on CYD and LilyGO T4-S3; the CrowPanel Advance support
 | **Horizon** | <img src="docs/images/cyd-horizon-theme/idle.png" alt="Horizon home" width="150"> | <img src="docs/images/cyd-horizon-theme/ka-multi-alert.png" alt="Horizon alert" width="150"> |
 | **Nexus** | <img src="docs/images/cyd-nexus-theme/idle.png" alt="Nexus home" width="150"> | <img src="docs/images/cyd-nexus-theme/alert.png" alt="Nexus alert" width="150"> |
 | **Strata** | <img src="docs/images/cyd-strata-theme/idle.png" alt="Strata home" width="150"> | <img src="docs/images/cyd-strata-theme/alert.png" alt="Strata alert" width="150"> |
+
+### CrowPanel all-in-one
+
+One install holds all eight looks. Change look any time with **Menu > Display > Theme**, with no reflashing. Each look has its own screens and color settings.
+
+| Strata | Classic | Uniden | Horizon |
+| --- | --- | --- | --- |
+| <img src="docs/images/crowpanel-strata-theme/idle.png" width="160" alt="CrowPanel Strata"> | <img src="docs/images/crowpanel-classic-theme/idle.png" width="160" alt="CrowPanel Classic"> | <img src="docs/images/crowpanel-uniden-theme/idle.png" width="160" alt="CrowPanel Uniden"> | <img src="docs/images/crowpanel-horizon-theme/idle.png" width="160" alt="CrowPanel Horizon"> |
+
+| Redline | Scope | Valentine One | Nexus |
+| --- | --- | --- | --- |
+| <img src="docs/images/crowpanel-redline-theme/idle.png" width="160" alt="CrowPanel Redline"> | <img src="docs/images/crowpanel-scope-theme/idle.png" width="160" alt="CrowPanel Scope"> | <img src="docs/images/crowpanel-valentine-theme/idle.png" width="160" alt="CrowPanel Valentine One"> | <img src="docs/images/crowpanel-nexus-theme/idle.png" width="160" alt="CrowPanel Nexus"> |
 
 ### Strata on each display
 
@@ -85,7 +97,11 @@ Demo mode shows simulated alerts without a detector. For compatible phone apps s
 
 ## Updates
 
-After the initial USB installation, use **Menu > Software Update** (or **Update**) to connect to Wi-Fi, check for updates and install the latest version. Your installed look is retained. The [setup guide](docs/SETUP.md) explains pairing and recovery; the CYD also supports a local Wi-Fi update upload. On CrowPanel, use Settings > Connections > Wi-Fi setup and Settings > System > Software update.
+After the initial USB installation, use **Menu > Software Update** (or **Update**) to connect to Wi-Fi, check for updates and install the latest version. Your installed look is retained.
+
+**CrowPanel owners with a single-look install:** flash once over USB to move to the all-in-one. Wi-Fi updates alone keep your current single look. Saved settings may reset.
+
+ The [setup guide](docs/SETUP.md) explains pairing and recovery; the CYD also supports a local Wi-Fi update upload. On CrowPanel, use Settings > Connections > Wi-Fi setup and Settings > System > Software update.
 
 ## Optional Pi + Spotter system
 
@@ -113,7 +129,9 @@ A Raspberry Pi has four USB ports. With more than four USB devices (for example 
 
 ### Smart learning
 
-EasyScreen shares radar detector alerts with the Pi. Strong Ka, laser and selected K-band alerts (24.125 and 24.150 GHz, within ±5 MHz) trigger automatic recording of nearby sensor observations before, during and after the encounter.
+EasyScreen shares radar detector alerts with the Pi. On the CrowPanel, a PI button appears on the home screen while a Pi is connected, for marking an encounter by hand; strong alerts are recorded automatically.
+
+Strong Ka, laser and selected K-band alerts (24.125 and 24.150 GHz, within ±5 MHz) trigger automatic recording of nearby sensor observations before, during and after the encounter.
 
 The Pi builds a local database of recurring signatures and compares them with normal driving observations to help identify useful patterns. Radar alerts alone do not prove police presence. Users can review candidates and export privacy-filtered learning reports without sharing routes, GPS locations or personal device identifiers.
 
