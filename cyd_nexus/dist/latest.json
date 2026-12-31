@@ -1,14 +1,14 @@
 {
- "build_real": "Dec 31 2026 19:40:38",
+ "build_real": "Dec 31 2026 19:52:25",
  "board_real": "cyd_nexus",
  "file_real": "cyd_nexus-update.bin",
  "size_real": 1769104,
- "md5_real": "a9c39d8190b49807e7a23a0b76804c65",
- "sha256_real": "292367cde97b804504fb8cfecb7723ae755f247eaa7fbda78c05579b9bbedbbd",
- "build_demo": "Dec 31 2026 19:41:15",
+ "md5_real": "c477ced27c3cd6869b401e5e34e99605",
+ "sha256_real": "fee15c9fc1a18fa2136aa7f1791097beda1e4d18956868f4cb804f97357bf74a",
+ "build_demo": "Dec 31 2026 19:52:48",
  "board_demo": "cyd_nexus",
  "file_demo": "cyd_nexus_demo-update.bin",
  "size_demo": 1416768,
- "md5_demo": "b49319d215e637cbe1d4908fe735df94",
- "sha256_demo": "b2d1b6d3a909a15ff42ffed0808db07f426152a1c25f6456ffc6ecf5de2116de"
+ "md5_demo": "4ef9b7e0305f3a8ccecaf17ec7ece4c7",
+ "sha256_demo": "4725bb8fe9e41d8c0b628a8aa28bbddec80bb449cd7571c403ae33c2d7cfb1e8"
 }
