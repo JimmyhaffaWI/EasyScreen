@@ -16,6 +16,11 @@ for board in ("cyd", "t4s3", "crowpanel", "spotter"):
     if conf.get("themes"):
         BOARDS[board]["themes"] = [{"name": theme["name"], "realTime": "", "demoTime": ""}
                                    for theme in conf["themes"]]
+    # The CrowPanel publishes one all-in-one image now. The page still handles separate looks, and a
+    # connected single-look build, so the test keeps a stand-in list of them.
+    if board == "crowpanel":
+        BOARDS[board]["themes"] = [{"name": n, "realTime": "", "demoTime": ""}
+                                   for n in ("Strata", "Classic", "Uniden", "Horizon")]
 
 TEST = r"""
 (async () => {
