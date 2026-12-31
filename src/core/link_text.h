@@ -15,9 +15,7 @@ namespace lt {
 // NOTADV: not found, and the scans saw other devices but no advert from the saved detector for NOT_ADV_S seconds.
 // Soak 2026-12-13: after a display power cut a Cobra RAD 700i sometimes (1 in 12 to 25) stops advertising for 10+ min
 // and only a power cycle of the detector brings it back. Nothing the display sends can fix that, so it says so.
-// NEEDAPP: an Escort with the account layout (Redline 360c, Max 360c MKII) that pairs and then never answers our login:
-// it only talks after Drive Smarter's account login, which the display doesn't do yet (bench 2026-12-13, 10 power cuts).
-enum Phase { SEARCH = 0, CONNECT = 1, REFUSED = 2, FULL = 3, NOTFOUND = 4, NOTADV = 5, NEEDAPP = 6 };   // FULL: the display's pairing memory is full
+enum Phase { SEARCH = 0, CONNECT = 1, REFUSED = 2, FULL = 3, NOTFOUND = 4, NOTADV = 5 };   // FULL: the display's pairing memory is full
 static const int NOT_FOUND_S = 20;     // searching / connecting this long with no link: NOT FOUND
 static const int NOT_ADV_S = 45;       // no advert from the saved detector this long while others are seen: NOT ADVERTISING
 static const int NO_ANSWER_S = 10;     // linked this long and nothing ever received: NOT ANSWERING
@@ -42,7 +40,6 @@ inline void bar(char* out, size_t n, bool linkOn, int phase, const char* m) {
   if (!linkOn) { snprintf(out, n, "Link off"); return; }
   if (phase == REFUSED) { snprintf(out, n, "Pairing refused"); return; }
   if (phase == FULL) { snprintf(out, n, "Memory full"); return; }
-  if (phase == NEEDAPP) { snprintf(out, n, "Needs Escort app login"); return; }
   const bool has = m && m[0];
   if (phase == NOTFOUND) { if (has) snprintf(out, n, "%s not found", m); else snprintf(out, n, "Not found"); return; }
   if (phase == NOTADV) { if (has) snprintf(out, n, "%s not advertising", m); else snprintf(out, n, "Not advertising"); return; }
@@ -53,7 +50,7 @@ inline void bar(char* out, size_t n, bool linkOn, int phase, const char* m) {
 // The idle screen's big word and the line under it while there is no data to show. big = "" when the link is up and
 // sending data. dataAgeS: seconds since the detector last sent anything, -1 = nothing yet since the link came up.
 // upAgeS: seconds since the link came up (-1 = unknown). Linked and paired but nothing ever received for NO_ANSWER_S
-// (seen: a Redline that links and then sends nothing until it is power cycled) is NOT ANSWERING. A link that had data
+// is NOT ANSWERING. A link that had data
 // and went quiet keeps "No data for N s".
 inline void idle(char* big, size_t bn, char* sub, size_t sn, bool linkOn, bool connected, bool noData, int phase,
                  const char* m, int dataAgeS, int upAgeS = -1) {
@@ -66,7 +63,6 @@ inline void idle(char* big, size_t bn, char* sub, size_t sn, bool linkOn, bool c
     else if (phase == FULL) { snprintf(big, bn, "MEMORY FULL"); snprintf(sub, sn, "Forget a detector"); }
     else if (phase == NOTFOUND) { snprintf(big, bn, "NOT FOUND"); snprintf(sub, sn, "Is it on? Linked to a phone?"); }
     else if (phase == NOTADV) { snprintf(big, bn, "NOT ADVERTISING"); snprintf(sub, sn, "Turn the detector off and on"); }
-    else if (phase == NEEDAPP) { snprintf(big, bn, "NOT SUPPORTED"); snprintf(sub, sn, "Needs Escort app login"); }
     else if (phase == CONNECT) { snprintf(big, bn, "CONNECTING"); if (has) snprintf(sub, sn, "Linking to %s", m); else snprintf(sub, sn, "Please wait"); }
     else { snprintf(big, bn, "SEARCHING"); if (has) snprintf(sub, sn, "Looking for %s", m); else snprintf(sub, sn, "Is it on?"); }
     return;

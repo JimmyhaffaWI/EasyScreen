@@ -126,4 +126,4 @@ Radar detector alerts retain priority, and learning runs on the Pi rather than t
 
 ## License and safety
 
-GNU General Public License v3.0 ([LICENSE](LICENSE)). Unofficial project, not affiliated with detector manufacturers. Vehicle logos belong to their respective owners. Follow local laws and avoid interacting with the screen while driving.
+GNU General Public License v3.0 ([LICENSE](LICENSE)). The Escort and Cobra login uses keys and a method published by [esclib](https://github.com/qoq/esclib.github.io) (qoq), under the GNU Affero General Public License v3.0 ([LICENSES/AGPL-3.0.txt](LICENSES/AGPL-3.0.txt)). Unofficial project, not affiliated with detector manufacturers. Vehicle logos belong to their respective owners. Follow local laws and avoid interacting with the screen while driving.

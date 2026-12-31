@@ -1,6 +1,7 @@
 // Host test for the Escort alert decoding in src/core/escort_protocol.h (records -> r8::Alert).
 //   c++ -std=c++17 -Isrc/core test/esc_alert_test.cpp -o $TMPDIR/esc_alert_test && $TMPDIR/esc_alert_test
-// The vectors are the public examples (a MAX 360 serial-link log on the Arduino forum, the qoq/esclib status examples).
+// The vectors are the public examples (a MAX 360 serial-link log on the Arduino forum, the qoq/esclib status examples,
+// AGPL-3.0, LICENSES/AGPL-3.0.txt).
 // None of them is from our own detectors yet: replace / extend with real captures once the REDLINE or MAXcam has paired.
 #include <cmath>
 #include <cstdio>
@@ -181,6 +182,23 @@ int main() {
   // for 20 to 30 s, then 99 0B; the next alert is not muted
   { MuteTrack m; auto o = mutes(m, cat({ST0B, K, ST0B, ECHO, ST0B, ST0F, K, CLEAR, ST0F, ST0B, K}));
     CHECK(o == (std::vector<int>{0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0})); }
+  // a mute refused by a lapsed login is sent again once the login is renewed, and never later than that
+  { const std::vector<uint8_t> A1 = {0xF5, 0x0B, 0xA1, 1, 2, 3, 4, 5, 6, 7, 0, 1, 1}, S1 = {0xF5, 0x02, 0xA3, 0x01}, S0 = {0xF5, 0x02, 0xA3, 0x00};
+    const std::vector<uint8_t> UNECHO = {0xF5, 0x02, 0x9E, 0x00}, RENEW = cat({A1, S1, S0});
+    auto run = [&](Resend& r, const std::vector<uint8_t>& b, uint32_t t0, uint32_t step = 100) { int n = 0;
+      for (const Packet& p : feed(b)) { r8::AlertSnapshot s; const bool tb = alertsFrom(p, s); n += r.feed(p, tb ? (int)s.alerts.size() : -1, t0); t0 += step; } return n; };
+    { Resend r; CHECK(run(r, RENEW, 0) == 0); }                                                        // nothing pending
+    { Resend r; r.sent(buildMute(), true, 1000); CHECK(run(r, cat({K, RENEW}), 1100) == 1 && r.frame == ECHO); CHECK(run(r, cat({ECHO, RENEW}), 1600) == 0); }
+    { Resend r; r.sent(buildMute(), true, 1000); CHECK(run(r, cat({A1, CLEAR, K, S0}), 1100) == 0); }   // the alert ended: never on the next one
+    { Resend r; r.sent(buildMute(), false, 1000); CHECK(run(r, cat({A1, K, S0}), 1100) == 0); }         // tapped after the alert, a new one starts
+    { Resend r; r.sent(buildMute(), true, 1000); CHECK(run(r, A1, 1100) == 0 && run(r, S0, 60000) == 0 && run(r, RENEW, 60100) == 0); }   // A3 00 a minute later
+    { Resend r; CHECK(run(r, A1, 900) == 0); r.sent(buildMute(), true, 1000); CHECK(run(r, S0, 1100) == 1); }   // tapped while the login was open
+    { Resend r; r.sent(buildMute(), true, 1000); CHECK(run(r, cat({A1, BTN, S0}), 1100) == 0); }        // the detector's own button wins
+    { Resend r; r.sent(buildUnmute(), true, 1000); CHECK(run(r, cat({ECHO, RENEW}), 1100) == 1); CHECK(run(r, cat({UNECHO, RENEW}), 1600) == 0); }   // only its own echo counts
+    { Resend r; r.sent(buildMute(), true, 1000); CHECK(run(r, cat({RENEW, RENEW, RENEW, RENEW}), 1100, 10) == 3); }   // 3 tries
+    { Resend r; r.sent(buildSettingSet(1, 4), false, 1000); CHECK(run(r, cat({{0xF5, 0x03, 0x8A, 0x02, 0x04}, RENEW}), 1100) == 1);
+      CHECK(run(r, cat({{0xF5, 0x05, 0x8A, 0x02, 0x04, 0x01, 0x04}, RENEW}), 1600) == 0); }
+    { Resend r; r.sent(buildMute(), true, 0xFFFFFF00u); CHECK(run(r, cat({K, RENEW}), 0xFFFFFFC0u) == 1); } }        // millis() wraps
   // feed() reports the changes only
   { MuteTrack m; auto p = feed(cat({ST0B, K, ECHO, ECHO})); CHECK(!m.feed(p[0], -1) && !m.feed(p[1], 1) && m.feed(p[2], -1) && !m.feed(p[3], -1)); }
   // front-panel mute button (80 01) mutes the alert; 80 00 and 9E 00 never unmute it
@@ -191,6 +209,15 @@ int main() {
   // MaxCam: bit 2 can stay set across alerts, so an alert starting after 99 0F shows muted; once a 99 says 0B, the
   // next episode starts unmuted
   { MuteTrack m; auto o = mutes(m, cat({ST0F, K, CLEAR, ST0B, K})); CHECK(o == (std::vector<int>{1, 1, 1, 0, 0})); }
+  // MaxCam 360c, bench 2026-12-30: K muted (echo, 99 07), all clear, laser 9 s later while 99 still says 07: audible, so
+  // not muted. A new mute counts at once. After 99 03 everything starts over.
+  { const std::vector<uint8_t> LS = {0xF5, 0x05, 0x82, 0x00, 0x00, 0x38, 0x1E}, S3 = {0xF5, 0x02, 0x99, 0x03}, S7 = {0xF5, 0x02, 0x99, 0x07};
+    const std::vector<uint8_t> KA = {0xF5, 0x05, 0x82, 0x5A, 0x0E, 0x32, 0x06};
+    { MuteTrack m; auto o = mutes(m, cat({S3, K, ECHO, S7, CLEAR, S7, LS, S7, LS, BTN, S7, LS, CLEAR, S7, S3, LS}));
+      CHECK(o == (std::vector<int>{0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0})); }
+    { MuteTrack m; auto o = mutes(m, cat({S3, LS, ECHO, S7, CLEAR, S7, K, S7})); CHECK(o == (std::vector<int>{0, 0, 1, 1, 1, 1, 1, 1})); }   // a laser mute covers a K
+    { MuteTrack m; auto o = mutes(m, cat({S3, K, ECHO, KA, S7})); CHECK(o == (std::vector<int>{0, 0, 1, 0, 0})); }                            // Ka joins a muted K
+    { MuteTrack m; auto o = mutes(m, cat({S7, LS, S7})); CHECK(o == (std::vector<int>{1, 1, 1})); } }                                          // muted before we saw why: believed
   // mute from the previous episode never carries over when the latest 99 is clear
   { MuteTrack m; auto o = mutes(m, cat({ST0B, K, ECHO, CLEAR, K})); CHECK(o == (std::vector<int>{0, 0, 1, 1, 0})); }
   // a status reply with an alert table inside (99 0F A9 ...) is muted from its first packet

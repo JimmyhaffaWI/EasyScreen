@@ -43,7 +43,7 @@ inline bool showRefused(bool escort, int failsInRow) { return !escort || failsIn
 // What the Escort detectors ask for (S22 snoops 2026-12-13: Redline 360c 19:26:37, Max 360c MKII 19:00:20 and every
 // MKII pairing after 22:00): LE Secure Connections, bonding, Just Works. The detector answers the pairing request as
 // NoInputNoOutput, MITM 0, SC 1, keys ENC and ID both ways; the phone's MITM request doesn't change that (its key is
-// unauthenticated). The account characteristic refuses a write with ATT 05 until the link is encrypted. The display
+// unauthenticated). The service's characteristics refuse access with ATT 05 until the link is encrypted. The display
 // pairs the same way (NoInputNoOutput, bonding, SC, no MITM). But NimBLE's secureConnection() also wakes on the MTU
 // exchange's event with rc 0, so "pair: ok" could come before encryption. Nothing is written until the link says
 // encrypted: one more wait for the pairing in progress, then the link is dropped.
@@ -451,131 +451,14 @@ struct Stats {
   uint32_t avgReadyMs(uint8_t k) const { return k < ST_N && nRun[k] ? sumReadyMs[k] / nRun[k] : 0; }
 };
 
-// ---- Escort that needs Drive Smarter's account login (bench 2026-12-13: Redline 360c over 10 power cuts and 25 earlier
-// tries, Max 360c MKII over 20+ tries): it pairs and subscribes, then sends not one byte to A3, the resent A3 or 94, and
-// the display used to drop, re-pair and try again every 20 to 40 s forever. Both have the account characteristics
-// (b5e22df1 / df2, the 9-characteristic layout), the three that work don't. After AFTER such links in a row the display
-// shows NOT SUPPORTED and tries again only every RETRY_MS (a pick or the menu ends the wait). Any answer clears it.
-struct NeedApp {
-  static const int AFTER = 2;
-  static const uint32_t RETRY_MS = 300000;
-  uint8_t n = 0; bool on = false;
-  // An Escort link ended. accountLayout: the detector has the account characteristics. answered: it sent anything.
-  // True when this one turned the state on (log it once).
-  bool linkEnded(bool accountLayout, bool answered) {
-    if (answered || !accountLayout) { clear(); return false; }
-    if (n < 255) n++;
-    const bool was = on; on = n >= AFTER; return on && !was;
-  }
-  void clear() { n = 0; on = false; }
-};
-
-// ---- Escort service layout per detector, learned before pairing (bench 2026-12-14b, Redline 360c)
-// The display paired the Redline 360c (pair: ok), which took the S22's bond, and only then found it never answers our
-// login. The account layout (the Escort service with b5e22df1) is what such a detector has. So the layout is learned on
-// a link with no pairing (service discovery needs none), kept per address (NVS r8relay "escl"), and decides the next
-// connect: ACCOUNT is never connected or paired (NEEDAPP at once, the phone keeps its bond), PLAIN pairs as before,
-// UNKNOWN connects, looks, and pairs only if it is PLAIN. A pick of that detector forgets its entry (looked at again,
-// still without pairing). Names alone are not proof (a Redline 360c with other firmware may not need the app).
-enum Layout : uint8_t { LAYOUT_UNKNOWN = 0, LAYOUT_PLAIN = 1, LAYOUT_ACCOUNT = 2 };
-enum EscPlan : uint8_t { PLAN_LOOK_FIRST, PLAN_PAIR, PLAN_SKIP };
-inline EscPlan escPlan(uint8_t layout) { return layout == LAYOUT_ACCOUNT ? PLAN_SKIP : layout == LAYOUT_PLAIN ? PLAN_PAIR : PLAN_LOOK_FIRST; }
-// When our stored keys for an Escort go (it pairs anew on every connect). PLAN_PAIR: before the connect (removing a
-// bond the usual way ends a link to that peer). PLAN_LOOK_FIRST: not before the look, which needs no keys and must not
-// cost a bond that works, only once the look found a layout that pairs, from the store alone so the link stays up for
-// the pairing. PLAN_SKIP: never connected, nothing removed. (Review 2026-12-14 H1.)
-enum BondDrop : uint8_t { DROP_NONE, DROP_BEFORE_CONNECT, DROP_AFTER_LOOK };
-inline BondDrop escBondDrop(EscPlan p) { return p == PLAN_PAIR ? DROP_BEFORE_CONNECT : p == PLAN_LOOK_FIRST ? DROP_AFTER_LOOK : DROP_NONE; }
-// A detector's Security Request is held (ignored) from the connect on, not only from the look (second review pass,
-// 2026-12-14): a peripheral often sends it right at connect, and a detector with no known name gets a service discovery
-// before the look. Held when the connect leads to a look, or when the name is unknown (it may turn out an Escort). Held
-// until our own pairing starts or the link is gone. esc: an Escort-family name. named: a name we know.
-inline bool secHoldAtConnect(bool esc, bool named, EscPlan plan) { return !named || (esc && plan == PLAN_LOOK_FIRST); }
-// A look that told nothing (review 2026-12-14 H2): an Escort or Cobra that drops an unencrypted client, or is slow to
-// answer discovery so the 5 s bound ends the link, used to go on to pairing on the dead link (counted as a refused
-// pairing, back-off) and to look again on every connect, with no end. Now a look on a link that is gone retries after
-// a short wait with nothing counted, and after MAX such looks for one address (RAM only, a restart looks again) that
-// detector pairs as it did before the look existed. A look on a live link that found neither service pairs at once and
-// marks the address the same way, so it is not looked at again.
-struct LookFails {
-  static const int N = 4, MAX = 2;
-  struct E { char addr[18]; uint8_t n; };
-  E e[N]; int cnt = 0;
-  LookFails() { memset(e, 0, sizeof e); }
-  int find(const char* a) const { for (int i = 0; i < cnt; i++) if (same(e[i].addr, a)) return i; return -1; }
-  void failed(const char* a, bool giveUp = false) {
-    if (!a || strlen(a) != 17) return;
-    int i = find(a);
-    if (i < 0) { if (cnt == N) { memmove(&e[0], &e[1], sizeof(E) * (N - 1)); cnt--; } i = cnt++; snprintf(e[i].addr, sizeof e[i].addr, "%s", a); e[i].n = 0; }
-    e[i].n = giveUp ? MAX : (e[i].n < MAX ? e[i].n + 1 : MAX);
-  }
-  bool exhausted(const char* a) const { const int i = find(a); return i >= 0 && e[i].n >= MAX; }
-  void clear(const char* a) { const int i = find(a); if (i >= 0) { memmove(&e[i], &e[i + 1], sizeof(E) * (cnt - i - 1)); cnt--; } }
-  static bool same(const char* a, const char* b) {
-    for (; *a && *b; a++, b++) { char x = *a, y = *b; if (x >= 'A' && x <= 'Z') x += 32; if (y >= 'A' && y <= 'Z') y += 32; if (x != y) return false; }
-    return *a == *b;
-  }
-};
-// The plan for one connect: the stored layout, then whether looking has failed for good on this address. pairOnce: the
-// user picked this detector while it was stored as the account layout (review 2026-12-14 M1): the layout is only a
-// guess, so the pick pairs it once and the link decides (layoutAfter, then lk::NeedApp as before).
-inline EscPlan escPlanFor(uint8_t layout, bool lookExhausted, bool pairOnce = false) {
-  if (pairOnce) return PLAN_PAIR;
-  const EscPlan p = escPlan(layout);
-  return p == PLAN_LOOK_FIRST && lookExhausted ? PLAN_PAIR : p;
-}
-// The layout to store after a paired Escort link ended (M1). Any answer proves it works without the app: PLAIN, even
-// with the account characteristics. The account layout with no answer: ACCOUNT (never connected again until a pick).
-// No answer and no account characteristics: nothing learned (LAYOUT_UNKNOWN = leave the entry as it is).
-inline uint8_t layoutAfter(bool accountLayout, bool answered) {
-  return answered ? LAYOUT_PLAIN : accountLayout ? LAYOUT_ACCOUNT : LAYOUT_UNKNOWN;
-}
-// After the look. acct: the account layout was seen (closed unpaired, whatever the link does now). found: the Escort or
-// Cobra service was seen. up: the link is still up. LOOK_GONE: no pairing on a dead link, try again (LookFails).
-// LOOK_PAIR_BLIND: link up, neither service seen: pair as before, and don't look at this address again.
-enum LookNext : uint8_t { LOOK_PAIR, LOOK_ACCOUNT, LOOK_GONE, LOOK_PAIR_BLIND };
-inline LookNext lookNext(bool acct, bool found, bool up) {
-  if (acct) return LOOK_ACCOUNT;
-  if (!up) return LOOK_GONE;
-  return found ? LOOK_PAIR : LOOK_PAIR_BLIND;
-}
-struct LayoutCache {
-  static const int N = 6;
-  struct E { char addr[18]; uint8_t layout; };
-  E e[N]; int n = 0;
-  LayoutCache() { memset(e, 0, sizeof e); }
-  static bool same(const char* a, const char* b) {
-    for (; *a && *b; a++, b++) { char x = *a, y = *b; if (x >= 'A' && x <= 'Z') x += 32; if (y >= 'A' && y <= 'Z') y += 32; if (x != y) return false; }
-    return *a == *b;
-  }
-  uint8_t get(const char* a) const { for (int i = 0; i < n; i++) if (same(e[i].addr, a)) return e[i].layout; return LAYOUT_UNKNOWN; }
-  // True if it changed (write it out). The oldest entry makes room.
-  bool set(const char* a, uint8_t layout) {
-    if (!a || strlen(a) != 17) return false;
-    for (int i = 0; i < n; i++) if (same(e[i].addr, a)) { if (e[i].layout == layout) return false; e[i].layout = layout; return true; }
-    if (n == N) { memmove(&e[0], &e[1], sizeof(E) * (N - 1)); n--; }
-    snprintf(e[n].addr, sizeof e[n].addr, "%s", a); e[n].layout = layout; n++; return true;
-  }
-  bool forget(const char* a) {
-    for (int i = 0; i < n; i++) if (same(e[i].addr, a)) { memmove(&e[i], &e[i + 1], sizeof(E) * (n - i - 1)); n--; return true; }
-    return false;
-  }
-  // "aa:bb:cc:dd:ee:02=1,aa:bb:cc:dd:ee:01=2" (at most N x 20 characters)
-  int save(char* out, size_t sz) const {
-    size_t k = 0; if (sz) out[0] = 0;
-    for (int i = 0; i < n && k + 21 < sz; i++) k += (size_t)snprintf(out + k, sz - k, "%s%s=%u", i ? "," : "", e[i].addr, (unsigned)e[i].layout);
-    return (int)k;
-  }
-  void load(const char* s) {
-    n = 0;
-    while (s && *s && n < N) {
-      const char* eq = strchr(s, '=');
-      if (!eq || eq - s != 17 || (eq[1] != '1' && eq[1] != '2')) break;
-      memcpy(e[n].addr, s, 17); e[n].addr[17] = 0; e[n].layout = (uint8_t)(eq[1] - '0'); n++;
-      s = eq + 2; if (*s == ',') s++;
-    }
-  }
-};
+// ---- the detector's Security Request before we know what it is (review 2026-12-14)
+// A detector with no name we know (picked or saved by address only) gets a service discovery before the pairing: an
+// Escort is paired its own way (our old keys removed first, no identity key handed over), a Uniden or DS1 the usual way.
+// A peripheral often sends its Security Request right at the connect, and NimBLE answers one by itself: it would encrypt
+// with the old keys or pair the usual way in the middle of that. So it is held (ignored) from the connect on, until our
+// own pairing starts or the link is gone. An Escort by name is held too: NimBLE's own pairing would hand over
+// our identity key. With any other known name our pairing follows the connect at once: nothing is held.
+inline bool secHoldAtConnect(bool nameKnown, bool escort) { return !nameKnown || escort; }
 
 // ---- restart reason (boot line): a restart the display chose leaves its reason in RTC memory (diag.h), so the boot line
 // says why even when the drive log lost the last lines (bench 2026-12-13 21:19: a host-busy restart, boot #96 with no

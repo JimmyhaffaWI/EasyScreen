@@ -66,6 +66,9 @@ static bool serialCommand(const char* c) {
 #endif
   if (ui::command(c)) return true;                                // !shot, !shotrows, !touchlog, !ui, !set orient/hud/... (CYD: !calib too)
 #if !DEMO_MODE
+#if DETECTOR_ESCORT
+  if (gEscActive && (!strcmp(c, "cmd BTreqMUTE:1") || !strcmp(c, "cmd BTreqMUTE:0"))) { gEscMuteReq = c[14] == '1' ? 1 : 0; Serial.println("@OK mute, as the button"); return true; }   // the MUTE button's path
+#endif
   if (!strncmp(c, "cmd ", 4) && strlen(c + 4) < sizeof gCmdTxt) {   // send a raw command to the detector, e.g. !cmd BTreqSETC:53=5
     strlcpy((char*)gCmdTxt, c + 4, sizeof gCmdTxt); gCmdReq = true; Serial.println("@OK queued"); return true;
   }
@@ -145,13 +148,6 @@ static bool serialCommand(const char* c) {
       const int f = !strcmp(w, "laser") ? 1 : !strcmp(w, "ka") ? 2 : !strcmp(w, "kasw") ? 3 : !strcmp(w, "multi") ? 4 : 0;
       if (!f) { Serial.println("@ERR cobraband laser|ka|kasw|multi 1|0"); return true; }
       gEscBandReq = (f << 1) | (v ? 1 : 0); Serial.println("@OK cobraband"); return true; } }
-  // !esccred none|dummy|empty: what goes to the Escort's account characteristics before subscribing (saved, next link)
-  if (!strncmp(c, "esccred ", 8)) {
-    const int m = esc::credModeFrom(c + 8);
-    if (m < 0) { Serial.println("@ERR esccred none|dummy|empty"); return true; }
-    Preferences p; if (p.begin("r8relay", false)) { p.putUChar("esccred", (uint8_t)m); p.end(); }
-    Serial.printf("@OK esccred %s (next Escort link)\n", esc::credModeName(m)); return true;
-  }
   if (!strncmp(c, "escp ", 5)) { strlcpy(gEscProbe, c + 5, sizeof gEscProbe); gEscProbeReq = true; Serial.println("@OK escp"); return true; }
 #endif
   if (!strncmp(c, "relayname", 9)) {             // "!relayname xx" -> R8@xx (test, not saved); "!relayname" = default

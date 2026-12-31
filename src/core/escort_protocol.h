@@ -3,7 +3,7 @@
 // ids, the settings and the alert records. Pure C++ (no Arduino dependencies) so it can be unit-tested on a PC
 // (test/esc_test.cpp, test/esc_alert_test.cpp).
 //   - Framing, login and command ids: from the protocol description published by https://github.com/qoq/esclib.github.io
-//     (credited in README); the code here is our own.
+//     (credited in README), written for this project in C++ with changes for Bluetooth LE detectors, December 2026.
 //   - GATT service and characteristic ids, the alert record layout, settings and the Cobra findings: from
 //     https://github.com/vortexopenclaw/radar-detector-protocols, captured by passively observing the Bluetooth traffic
 //     of real detectors.
@@ -16,7 +16,11 @@
 //   Login:   both sides prove they know the detector's key: each sends a random 64-bit challenge (10 bytes, 7 bits each),
 //            the other answers with the same value XTEA-encrypted (35 rounds, own delta). Order on the wire: see
 //            LoginSeq (Drive Smarter: the client's own login request first, status only after the login). The Cobra
-//            and MaxCam also answer a status request before any login; a Redline does not.
+//            and MaxCam also answer a status request before any login (not known for a Redline).
+//
+// License of the esclib parts: GNU Affero General Public License v3.0, see LICENSES/AGPL-3.0.txt. esclib v1.0 is by "qoq",
+// https://github.com/qoq/esclib.github.io. The framing and login (xtea, pack10, unpack10, Login) follow it.
+// EasyScreen's own code is GPL-3.0. Section 13 of both licenses allows combining the two.
 #pragma once
 
 #include <cctype>
@@ -280,8 +284,7 @@ class Login {
 //   TX A5 00                                        RX A1 <new challenge> + A3 01  (Redline; the Cobra sends its A1 later)
 //   TX A4 <XTEA(A1, KEYS_BLE)>                      RX A3 00 (logged in)
 //   about 3 s after A5 00: TX 94, then 91, 84 00 ...
-// A Redline answers nothing before this (bench 2026-12-13: 94 first got no answer at all). Every A1 is answered, at any
-// time. A5 00 goes out once, right after A2 (whether it checks out or not: the check is logged).
+// Every A1 is answered, at any time. A5 00 goes out once, right after A2 (whether it checks out or not: the check is logged).
 // Max 4 (snoop 2026-12-13 18:10:53): the first A3 got no answer, the app sent the same A3 again 2.4 s later, and the
 // Max 4 sent A1 and A2 together (split over two notifications); later it sent A3 00 right after the A4, before any A5.
 // The app's extra A3s (new challenges) only got more A2s, so we send none: the same A3 goes out again once, at
@@ -366,26 +369,27 @@ inline std::vector<AlertRaw> alertRecords(const Packet& p) {
   for (size_t i = 0; i + sz <= p.data.size(); i += sz) { AlertRaw a{}; a.n = (uint8_t)sz; memcpy(a.b, &p.data[i], sz); out.push_back(a); }
   return out;
 }
-// A settings reply (8A) the display takes: whole pairs, setting numbers under 0x40 in strictly rising order (every
-// dump on record: MaxCam 360c 01..23, Max 4 01..2a, Cobra 01..16 and 24..2c, and the one-pair echo after a write), and
-// each value within what the display knows of that setting. Anything else is dropped whole, never shown or passed
-// on: the Max 4 garbage of 2026-12-14b (02 a6 01 2d 0d 6b 02 99 01 82 1b f3 03 f5) fails the order at once.
+// A settings reply (8A) the display takes: whole pairs, setting numbers under 0x40, none of them twice, and each value
+// within what the display knows of that setting. Every dump on record fits (MaxCam 360c, Max 4, Cobra, Redline 360c, and
+// the one-pair echo after a write). The order is free: a Redline 360c sends 1B between 06 and 07 (bench 2026-12-30).
+// Anything else is dropped whole, never shown or passed on: the Max 4 garbage of 2026-12-14b (02 a6 01 2d 0d 6b 02 99 01
+// 82 1b f3 03 f5) has 02 and 01 twice.
 inline uint8_t settingMax(uint8_t s) {
   switch (s) {
     case ST_SENSITIVITY: return 10;               // Escort 0, 1, 5, 6; Cobra 0, 7..10
     case ST_COLOR: return 7;                      // Escort 0..3; Cobra 1, 2, 3, 6, 7
     case ST_ARROW_MODE: return 4;                 // 1 Single, 2 Multiple, 4 Band
     case ST_COBRA_QUIET_DRIVE: return 1;
-    default: return 0xFF;                         // ranges not known (cruise alert speeds and the like): the order decides
+    default: return 0xFF;                         // ranges not known (cruise alert speeds and the like): any value
   }
 }
 inline bool settingsValid(const Packet& p) {
   if (p.cmd != RS_SETTINGS || p.data.size() < 2 || p.data.size() % 2) return false;
-  int prev = -1;
+  uint64_t seen = 0;                               // one bit per setting number
   for (size_t i = 0; i + 1 < p.data.size(); i += 2) {
     const uint8_t s = p.data[i], v = p.data[i + 1];
-    if (s >= 0x40 || (int)s <= prev || v > settingMax(s)) return false;
-    prev = s;
+    if (s >= 0x40 || ((seen >> s) & 1) || v > settingMax(s)) return false;
+    seen |= (uint64_t)1 << s;
   }
   return true;
 }
@@ -463,33 +467,9 @@ static const char* const UUID_RX3     = "b5e22df0-31ee-42ab-be6a-9be0837aa344"; 
 // Escort camera service: advertised by the MAXcam 360c (with UUID_SERVICE) and the M2 dash cam (without it). On the M2 it
 // holds ...df7 (write, AA 55 frames) and ...df8 (notify): camera control and Wi-Fi handoff (snoop 2026-12-13 18:10).
 static const char* const UUID_MAXCAM_SERVICE = "c46b558b-8dbb-46a8-a991-d0b6ea0ddd60";
-// Account characteristics (S22 snoop of Drive Smarter and our REDLINE 360c, 2026-12-13 17:08:59): right after pairing and
-// before any subscribe the app writes the account email to UUID_CRED_ID (handle 0x003C, read + write) and an account secret
-// to UUID_CRED_KEY (handle 0x003E, write only), each ASCII + 00, in write requests (with response) of up to 20 bytes.
-// Unpaired, the write gets "Insufficient Authentication". Then it subscribes ...ded (0x0033), ...df0 (0x003A), ...deb
-// (0x002D) in that order and starts the F5 login (A3).
-static const char* const UUID_CRED_ID  = "b5e22df1-31ee-42ab-be6a-9be0837aa344";
-static const char* const UUID_CRED_KEY = "b5e22df2-31ee-42ab-be6a-9be0837aa344";
-// TEST_HOOKS !esccred: what the display writes there before subscribing. NONE nothing (default), DUMMY made-up values,
-// EMPTY a lone 00 to each.
-enum CredMode : uint8_t { CRED_NONE = 0, CRED_DUMMY = 1, CRED_EMPTY = 2 };
-inline const char* credModeName(int m) { return m == CRED_DUMMY ? "dummy" : m == CRED_EMPTY ? "empty" : "none"; }
-inline int credModeFrom(const std::string& s) { return s == "none" ? CRED_NONE : s == "dummy" ? CRED_DUMMY : s == "empty" ? CRED_EMPTY : -1; }
-struct CredWrite { uint8_t key; std::vector<uint8_t> v; };   // key 0 = UUID_CRED_ID, 1 = UUID_CRED_KEY
-// The writes in order: per characteristic the text in chunks of up to 20 bytes, then a separate 00.
-inline std::vector<CredWrite> credWrites(int mode) {
-  std::vector<CredWrite> o;
-  if (mode != CRED_DUMMY && mode != CRED_EMPTY) return o;
-  const char* txt[2] = {"test@example.com", "dummypassword123"};
-  for (uint8_t k = 0; k < 2; k++) {
-    if (mode == CRED_DUMMY) {
-      const std::string s = txt[k];
-      for (size_t i = 0; i < s.size(); i += 20) { const std::string c = s.substr(i, 20); o.push_back({k, std::vector<uint8_t>(c.begin(), c.end())}); }
-    }
-    o.push_back({k, std::vector<uint8_t>{0}});
-  }
-  return o;
-}
+// Subscribe order on an Escort, as the app does it before its login (S22 snoop, REDLINE 360c, 2026-12-13): ...ded (handle
+// 0x0033), ...df0 (0x003A), ...deb (0x002D), then A3. Each CCCD must be set with a write request: the REDLINE 360c ignores
+// a write command (bench 2026-12-30).
 // Cobra RAD 700i: the same F5 protocol and login under Cobra's own service id (S22 capture of Drive Smarter, 2026-12-13:
 // writes to handle 0x22, notifies on 0x24). The RAD 490i's characteristics there carry the b5e22dea / b5e22deb ids
 // (verified 18:09); the 700i's are not verified, so the session falls back to the service's first write and first notify.
@@ -746,6 +726,9 @@ inline bool frameValid(const Packet& p) {
 // only if the latest 99 has bit 2 set. During the episode it becomes muted on a 99 with bit 2 set, a 9E 01 echo or an
 // 80 01, and stays muted until the episode ends (a 99 that lags behind a mute must not undo it). Between alerts the latest
 // 99 alone decides. 80 00 and 9E 00 say nothing there.
+// A stronger band breaks through (bench 2026-12-30, MaxCam 360c): 9 s after a muted K, a laser alert was audible while 99
+// still had bit 2 set from the K, and until 16 s after the laser. So a mute covers the band it was made on and weaker
+// ones. A stronger band shows unmuted, and bit 2 is not believed again until it has been clear or a new mute comes.
 //
 // Cobra RAD 700i (toggle = true; bench 2026-12-13 13:30, by ear and in the display log):
 //   - 9E 01 SETS muted. A second 9E 01 does not unmute (verified), so a 9E 01 echo = muted, never a toggle.
@@ -759,6 +742,8 @@ inline bool frameValid(const Packet& p) {
 // Lock-out: only the band byte of an X / K / Ka record (bit 5 clear = locked out, verified on K, all models) decides.
 // The Cobra's 84 6F / 86 6F are acks of a lock-out / unlock request, not proof (Drive Smarter 2026-12-13 16:50: 84 6F came
 // back twice with no lock-out). A new episode starts clear.
+// 3 laser, 2 Ka, 1 everything else, 0 no alert: which band breaks through a mute.
+inline int bandRank(uint8_t b) { if (b & 0x40) return 1; const int i = (b & 0x1F) >> 2; return i == 6 ? 3 : i == 4 || i == 5 ? 2 : 1; }
 struct MuteTrack {
   static const uint32_t PROMPT_MS = 3000;
   enum Press : uint8_t { PR_NONE = 0, PR_MUTE, PR_UNMUTE, PR_PROMPT, PR_CONFIRM, PR_LOCKED, PR_IDLE };
@@ -766,6 +751,9 @@ struct MuteTrack {
   bool statusBit = false;   // bit 2 of the latest 99
   bool inEpisode = false;   // an alert is showing
   bool muted = false;
+  int top = 0;              // the strongest band on show (bandRank)
+  int covers = 9;           // the strongest band the mute covers, 9 = not known (muted before we saw an alert)
+  bool broke = false;       // a stronger band broke through: bit 2 is stale
   bool locked = false;      // the alert on show is locked out on the detector (band byte bit 5)
   bool xk = false;          // the latest alert table had an X or K alert (the Cobra's lock-out prompt applies)
   uint32_t tMute = 0, tPrompt = 0; bool hasMute = false, hasPrompt = false;
@@ -776,17 +764,27 @@ struct MuteTrack {
     const bool was = muted;
     const bool b01 = p.data.size() == 1 && p.data[0] == 0x01, b00 = p.data.size() == 1 && p.data[0] == 0x00;
     press = PR_NONE;
+    const bool bit0 = statusBit;
     if (p.cmd == RS_STATUS && !p.data.empty()) statusBit = (p.data[0] & 0x04) != 0;
     int ev = -1; bool anyXK = false;                  // band byte evidence: -1 none, 0 not locked, 1 locked out
     if (nAlerts > 0) {
       size_t off = 0; const size_t sz = tableRecords(p, off);
       for (size_t i = off; sz && i + sz <= p.data.size(); i += sz) {
         const uint8_t b = p.data[i + 2];
+        if (i == off) top = 0;
+        if (bandRank(b) > top) top = bandRank(b);
         if (bandIsRadar(b)) ev = (ev == 1 || bandLockedOut(b)) ? 1 : 0;
         if (bandIsXK(b)) anyXK = true;
       }
     }
-    if (nAlerts > 0 && !inEpisode) { inEpisode = true; locked = false; hasMute = hasPrompt = false; if (toggle) muted = false; else muted = statusBit; }
+    if (!toggle) {
+      const bool ev01 = (p.cmd == RS_MUTE_BUTTON || p.cmd == RQ_MUTE) && b01;
+      if (ev01 || (statusBit && !bit0 && covers == 9)) {   // bit 2 follows a mute we already know by up to 2 s
+        covers = inEpisode || nAlerts > 0 ? top : 9; broke = false; }
+      else if (!statusBit && !muted) { covers = 9; broke = false; }
+      if (nAlerts > 0 && (statusBit || muted) && top > covers) { broke = true; muted = false; }
+    }
+    if (nAlerts > 0 && !inEpisode) { inEpisode = true; locked = false; hasMute = hasPrompt = false; if (toggle) muted = false; else muted = statusBit && !broke; }
     else if (nAlerts == 0) inEpisode = false;
     if (nAlerts > 0) xk = anyXK;
     if (ev >= 0 && inEpisode) locked = ev == 1;
@@ -803,7 +801,7 @@ struct MuteTrack {
       }
       return muted != was;
     }
-    if (p.cmd == RS_STATUS && (statusBit || !inEpisode)) muted = statusBit;   // between alerts: the latest 99 alone
+    if (p.cmd == RS_STATUS && (statusBit || !inEpisode)) muted = statusBit && !broke;   // between alerts: the latest 99 alone
     if ((p.cmd == RS_MUTE_BUTTON || p.cmd == RQ_MUTE) && b01) muted = true;
     return muted != was;
   }
@@ -816,6 +814,39 @@ inline const char* pressName(MuteTrack::Press p) {
     case MuteTrack::PR_LOCKED: return "on a locked-out alert"; case MuteTrack::PR_IDLE: return "no alert"; default: return "";
   }
 }
+// A command the detector refused because our login had lapsed. A Redline 360c forgets a third-party login about 5 s after
+// it accepts it: the next command gets a new challenge (A1) instead of its reply and is dropped (bench 2026-12-30: 9E 01
+// lost 9 of 12 times when sent 5.5 s or more after A3 00, echoed 27 of 28 times before that). Remember the last command and send it again
+// once the login is accepted, until its reply comes. Never late: the command is given up LIMIT_MS after the tap, and as
+// soon as an alert ends or a new one starts, so a refused mute can't silence the next alert (a Redline has no unmute).
+struct Resend {
+  static const uint32_t REFUSED_MS = 2000, LIMIT_MS = 3000; static const int MAX_TRIES = 3;
+  std::vector<uint8_t> frame; uint32_t tTap = 0, tSent = 0; int left = 0; bool refused = false, hadAlert = false;
+  bool open = false;                                  // the detector asked for the login again and has not accepted it yet
+  void sent(const std::vector<uint8_t>& f, bool alertOn, uint32_t now) { frame = f; tTap = tSent = now; left = MAX_TRIES; refused = open; hadAlert = alertOn; }
+  void clear() { left = 0; refused = false; }
+  bool isMute() const { return frame.size() > 3 && frame[2] == RQ_MUTE; }
+  // The reply to `frame`: 9E with the same value, or an 8A that holds the setting with the value we wrote.
+  bool answers(const Packet& p) const {
+    if (frame.size() < 4) return false;
+    if (isMute()) return p.cmd == RQ_MUTE && p.data.size() == 1 && p.data[0] == frame[3];
+    if (p.cmd != RS_SETTINGS || frame.size() < 5) return false;
+    for (size_t i = 0; i + 1 < p.data.size(); i += 2) if (p.data[i] == frame[3] && p.data[i + 1] == frame[4]) return true;
+    return false;
+  }
+  // Every packet from the detector, with its alert count if it carried an alert table (else -1). True = send `frame` again now.
+  bool feed(const Packet& p, int nAlerts, uint32_t now) {
+    if (p.cmd == RS_LOGIN_REQUEST) open = true;
+    const bool accepted = p.cmd == RS_LOGIN_STATUS && p.data.size() == 1 && p.data[0] == 0;
+    if (accepted) open = false;
+    if (left <= 0) return false;
+    if (now - tTap > LIMIT_MS || answers(p)) { clear(); return false; }
+    if (isMute() && ((nAlerts >= 0 && (nAlerts > 0) != hadAlert) || p.cmd == RS_MUTE_BUTTON)) { clear(); return false; }   // another alert, or the detector's own button
+    if (p.cmd == RS_LOGIN_REQUEST && now - tSent <= REFUSED_MS) refused = true;
+    if (!accepted || !refused) return false;
+    refused = false; left--; tSent = now; return true;
+  }
+};
 // Whose mute button toggles: a Cobra (model info maker 3, or a Cobra name: nameIsCobra). maker -1 = not known yet.
 // The RAD 490i sends maker 0, so its name (or the Cobra service) decides.
 inline bool muteToggles(int maker, const std::string& name) { return maker == 3 || nameIsCobra(name); }

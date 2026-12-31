@@ -323,13 +323,6 @@ int main() {
   { std::string v(240, '\xff'); v[S_GMT] = 4; v[S_DST] = 1; DetSettings d = parseSettings1(v); CHECK(d.gmt == 4 && d.dst == 1); }
   { std::string v(240, '\xff'); v[S_GMT] = 30; DetSettings d = parseSettings1(v); CHECK(d.gmt == -1 && d.dst == -1); }
   { std::string v(80, '\x00'); DetSettings d = parseSettings1(v); CHECK(d.gmt == -1); }                    // short read
-  // Escort needing the app's account login: two silent links in a row with the account layout, then NOT SUPPORTED and a
-  // try every 5 min; the short layout (MaxCam, Max 4, RAD 490i) or any answer never gets there
-  { lk::NeedApp a; CHECK(!a.linkEnded(true, false) && !a.on && a.linkEnded(true, false) && a.on && !a.linkEnded(true, false) && a.on);
-    CHECK(!a.linkEnded(true, true) && !a.on && a.n == 0);
-    lk::NeedApp b; b.linkEnded(false, false); b.linkEnded(false, false); b.linkEnded(false, false); CHECK(!b.on);
-    lk::NeedApp c; c.linkEnded(true, false); c.linkEnded(false, false); c.linkEnded(true, false); CHECK(!c.on);
-    CHECK(lk::NeedApp::RETRY_MS == 300000); }
   // Boot line: a restart the display chose says why, one with no reason says so, other resets as before
   { char b[64]; lk::bootReason(b, sizeof b, "software", "host busy", true); CHECK(!strcmp(b, "software (host busy)"));
     lk::bootReason(b, sizeof b, "software", "", true); CHECK(!strcmp(b, "software (no reason recorded)"));
@@ -371,14 +364,11 @@ int main() {
     lt::idle(big, sizeof big, sub, sizeof sub, true, true, true, lt::SEARCH, "Redline", -1, 3); CHECK(!strcmp(big, "NO DATA") && !strcmp(sub, "Waiting for data"));
     lt::idle(big, sizeof big, sub, sizeof sub, true, true, true, lt::SEARCH, "Redline", -1, 10); CHECK(!strcmp(big, "NOT ANSWERING") && !strcmp(sub, "Power cycle it"));
     lt::idle(big, sizeof big, sub, sizeof sub, true, true, true, lt::SEARCH, "Redline", 15, 60); CHECK(!strcmp(big, "NO DATA") && !strcmp(sub, "No data for 15 s"));
-    // an Escort that needs Drive Smarter's account login (Redline 360c, Max 360c MKII): said plainly, no retry loop on screen
-    lt::idle(big, sizeof big, sub, sizeof sub, true, false, false, lt::NEEDAPP, "Redline 360c", -1); CHECK(!strcmp(big, "NOT SUPPORTED") && !strcmp(sub, "Needs Escort app login"));
-    lt::bar(o, sizeof o, true, lt::NEEDAPP, "Redline 360c"); CHECK(!strcmp(o, "Needs Escort app login"));
-    const int ph[] = {lt::SEARCH, lt::CONNECT, lt::REFUSED, lt::FULL, lt::NOTFOUND, lt::NOTADV, lt::NEEDAPP};
-    for (int i = 0; i < 7; i++) for (int on = 0; on < 2; on++) {
+    const int ph[] = {lt::SEARCH, lt::CONNECT, lt::REFUSED, lt::FULL, lt::NOTFOUND, lt::NOTADV};
+    for (int i = 0; i < 6; i++) for (int on = 0; on < 2; on++) {
       lt::bar(o, sizeof o, on, ph[i], "Redline 360c"); CHECK(strlen(o) <= 28 && !strchr(o, ';') && !strstr(o, "\xe2\x80\x94"));
       lt::idle(big, sizeof big, sub, sizeof sub, on, false, false, ph[i], "Redline 360c", -1);
-      CHECK(strlen(sub) <= 28 && strlen(big) <= (ph[i] == lt::NOTADV || ph[i] == lt::NEEDAPP ? 15u : 11u) && !strchr(sub, ';') && !strstr(sub, "\xe2\x80\x94")); } }
+      CHECK(strlen(sub) <= 28 && strlen(big) <= (ph[i] == lt::NOTADV ? 15u : 11u) && !strchr(sub, ';') && !strstr(sub, "\xe2\x80\x94")); } }
 
   // --- photo enforcement (synthetic frames in each detector's documented form)
   // Uniden: MRCD / MRCT / Gatso (GATSO, RT3 / RT4, GT3 / GT4), POP alone
@@ -643,56 +633,8 @@ int main() {
   CHECK(!lk::addrUsable("e0:00:00:00:12:3g") && !lk::addrUsable("e0-00-00-00-12-34") && !lk::addrUsable("e0:00:00:00:12:34 "));
   CHECK(lk::addrUsable("e0:00:00:00:12:34") && lk::addrUsable("AA:BB:CC:DD:EE:02") && lk::addrUsable("00:00:00:00:00:01"));
 
-  // --- Escort layout before pairing (bench 2026-12-14b: the Redline 360c was paired, taking the phone's bond, then never answered)
-  CHECK(lk::escPlan(lk::LAYOUT_UNKNOWN) == lk::PLAN_LOOK_FIRST && lk::escPlan(lk::LAYOUT_PLAIN) == lk::PLAN_PAIR && lk::escPlan(lk::LAYOUT_ACCOUNT) == lk::PLAN_SKIP);
-  // review H1: a detector looked at first keeps our keys through the look (they go only once it pairs), a known plain
-  // one loses them before the connect, an account one is never touched
-  CHECK(lk::escBondDrop(lk::PLAN_LOOK_FIRST) == lk::DROP_AFTER_LOOK && lk::escBondDrop(lk::PLAN_PAIR) == lk::DROP_BEFORE_CONNECT);
-  CHECK(lk::escBondDrop(lk::PLAN_SKIP) == lk::DROP_NONE);
-  CHECK(lk::escBondDrop(lk::escPlan(lk::LAYOUT_UNKNOWN)) != lk::DROP_BEFORE_CONNECT);
-  // second pass: the Security Request is held from the connect when a look may follow or the name is unknown
-  CHECK(lk::secHoldAtConnect(true, true, lk::PLAN_LOOK_FIRST) && lk::secHoldAtConnect(false, false, lk::PLAN_PAIR));
-  CHECK(!lk::secHoldAtConnect(true, true, lk::PLAN_PAIR) && !lk::secHoldAtConnect(false, true, lk::PLAN_LOOK_FIRST));
-  // review H2: a look on a dead link never pairs, retries, and after LookFails::MAX the detector pairs as before
-  CHECK(lk::lookNext(false, true, false) == lk::LOOK_GONE && lk::lookNext(false, false, false) == lk::LOOK_GONE);
-  CHECK(lk::lookNext(true, true, false) == lk::LOOK_ACCOUNT && lk::lookNext(true, true, true) == lk::LOOK_ACCOUNT);   // never paired
-  CHECK(lk::lookNext(false, true, true) == lk::LOOK_PAIR && lk::lookNext(false, false, true) == lk::LOOK_PAIR_BLIND);
-  { lk::LookFails f; const char* a = "AA:BB:CC:DD:EE:01";
-    CHECK(!f.exhausted(a) && lk::escPlanFor(lk::LAYOUT_UNKNOWN, f.exhausted(a)) == lk::PLAN_LOOK_FIRST);
-    f.failed(a); CHECK(!f.exhausted("aa:bb:cc:dd:ee:01"));
-    f.failed("aa:bb:cc:dd:ee:01"); CHECK(f.exhausted(a) && lk::escPlanFor(lk::LAYOUT_UNKNOWN, f.exhausted(a)) == lk::PLAN_PAIR);
-    f.failed(a); CHECK(f.cnt == 1 && f.e[0].n == lk::LookFails::MAX);
-    CHECK(lk::escPlanFor(lk::LAYOUT_ACCOUNT, true) == lk::PLAN_SKIP && lk::escPlanFor(lk::LAYOUT_PLAIN, false) == lk::PLAN_PAIR);
-    f.clear(a); CHECK(!f.exhausted(a) && f.cnt == 0);
-    f.failed("aa:bb:cc:dd:ee:01", true); CHECK(f.exhausted("aa:bb:cc:dd:ee:01"));   // a blind look: no second one
-    f.failed("junk"); f.failed(nullptr); CHECK(f.cnt == 1);
-    char ad[18]; for (int i = 2; i < 8; i++) { snprintf(ad, sizeof ad, "aa:bb:cc:dd:ee:%02x", i); f.failed(ad, true); }
-    CHECK(f.cnt == lk::LookFails::N && !f.exhausted("aa:bb:cc:dd:ee:01") && f.exhausted("aa:bb:cc:dd:ee:07"));   // oldest out
-    // a detector whose look always dies: 2 looks, then the plan pairs (no endless loop)
-    lk::LookFails g; int looks = 0; for (int i = 0; i < 10 && lk::escPlanFor(lk::LAYOUT_UNKNOWN, g.exhausted(a)) == lk::PLAN_LOOK_FIRST; i++) { looks++; g.failed(a); }
-    CHECK(looks == lk::LookFails::MAX); }
-  // review M1: an answer stores PLAIN even with the account characteristics, only no answer stores ACCOUNT, and a pick
-  // of an ACCOUNT entry pairs it once
-  CHECK(lk::layoutAfter(true, true) == lk::LAYOUT_PLAIN && lk::layoutAfter(false, true) == lk::LAYOUT_PLAIN);
-  CHECK(lk::layoutAfter(true, false) == lk::LAYOUT_ACCOUNT && lk::layoutAfter(false, false) == lk::LAYOUT_UNKNOWN);
-  CHECK(lk::escPlanFor(lk::LAYOUT_ACCOUNT, false, true) == lk::PLAN_PAIR && lk::escPlanFor(lk::LAYOUT_UNKNOWN, false, true) == lk::PLAN_PAIR);
-  CHECK(lk::escPlanFor(lk::LAYOUT_ACCOUNT, false, false) == lk::PLAN_SKIP);
-  { lk::LayoutCache c; const char* a = "aa:bb:cc:dd:ee:01";             // a Redline that answers: once PLAIN, never skipped
-    c.set(a, lk::LAYOUT_ACCOUNT); c.set(a, lk::layoutAfter(true, true)); CHECK(lk::escPlan(c.get(a)) == lk::PLAN_PAIR);
-    c.set(a, lk::layoutAfter(true, false)); CHECK(lk::escPlan(c.get(a)) == lk::PLAN_SKIP); }
-  { lk::LayoutCache c; char b[200];
-    CHECK(c.get("aa:bb:cc:dd:ee:01") == lk::LAYOUT_UNKNOWN);
-    CHECK(c.set("aa:bb:cc:dd:ee:01", lk::LAYOUT_ACCOUNT) && !c.set("AA:BB:CC:DD:EE:01", lk::LAYOUT_ACCOUNT));   // same address, any case
-    CHECK(c.set("aa:bb:cc:dd:ee:02", lk::LAYOUT_PLAIN) && c.get("AA:BB:CC:DD:EE:02") == lk::LAYOUT_PLAIN && c.get("aa:bb:cc:dd:ee:01") == lk::LAYOUT_ACCOUNT);
-    CHECK(!c.set("bad", lk::LAYOUT_PLAIN) && c.n == 2);
-    c.save(b, sizeof b); CHECK(!strcmp(b, "aa:bb:cc:dd:ee:01=2,aa:bb:cc:dd:ee:02=1"));
-    lk::LayoutCache d; d.load(b); CHECK(d.n == 2 && d.get("aa:bb:cc:dd:ee:01") == lk::LAYOUT_ACCOUNT && d.get("aa:bb:cc:dd:ee:02") == lk::LAYOUT_PLAIN);
-    CHECK(d.forget("AA:BB:CC:DD:EE:01") && !d.forget("aa:bb:cc:dd:ee:01") && d.n == 1 && d.get("aa:bb:cc:dd:ee:01") == lk::LAYOUT_UNKNOWN && d.get("aa:bb:cc:dd:ee:02") == lk::LAYOUT_PLAIN);
-    lk::LayoutCache e; e.load("junk"); CHECK(e.n == 0); e.load(""); CHECK(e.n == 0); e.load(nullptr); CHECK(e.n == 0);
-    e.load("aa:bb:cc:dd:ee:01=7"); CHECK(e.n == 0);                 // a layout we don't know: nothing taken
-    char a[18]; for (int i = 0; i < 8; i++) { snprintf(a, sizeof a, "aa:bb:cc:dd:ee:%02x", i); e.set(a, lk::LAYOUT_PLAIN); }
-    CHECK(e.n == lk::LayoutCache::N && e.get("aa:bb:cc:dd:ee:00") == lk::LAYOUT_UNKNOWN && e.get("aa:bb:cc:dd:ee:07") == lk::LAYOUT_PLAIN);   // oldest out
-    char big[lk::LayoutCache::N * 21 + 1]; e.save(big, sizeof big); lk::LayoutCache f; f.load(big); CHECK(f.n == lk::LayoutCache::N && f.get("aa:bb:cc:dd:ee:02") == lk::LAYOUT_PLAIN); }
+  // --- the detector's Security Request is held from the connect on only when no name says what it is
+  CHECK(lk::secHoldAtConnect(false, false) && !lk::secHoldAtConnect(true, false) && lk::secHoldAtConnect(true, true));
 
   // --- R8 polling read (bench 2026-12-14b: an alert read with no reply ended the link at 5 s): a second wait first
   CHECK(lk::pollNext(0, false) == lk::POLL_WAIT && lk::pollNext(lk::POLL_REPLY_MS - 1, false) == lk::POLL_WAIT);
@@ -719,7 +661,7 @@ int main() {
     lk::closeText(b, sizeof b, nullptr, true, 'C'); CHECK(!strcmp(b, "[ble] closed by display: no reply in time (step C)"));
     lk::closeText(b, sizeof b, "", true, 0); CHECK(!strcmp(b, "[ble] closed by display: no reply in time (step ?)"));
     lk::closeText(b, sizeof b, nullptr, false, 'L'); CHECK(!strcmp(b, "[ble] closed by display: by the BLE stack, no reason recorded"));
-    lk::closeText(b, sizeof b, "needs the Escort app, not paired", false, 'N'); CHECK(strlen(b) < 72); }
+    lk::closeText(b, sizeof b, "no answer to the login in 9 s", false, 'N'); CHECK(strlen(b) < 72); }
   // review M2: once a close went out, a later close keeps the first reason
   CHECK(!strcmp(lk::closeReason(nullptr, false, "no reply to a poll in 8 s"), "no reply to a poll in 8 s"));
   CHECK(!strcmp(lk::closeReason("no reply to a poll in 8 s", true, "link switched off"), "no reply to a poll in 8 s"));

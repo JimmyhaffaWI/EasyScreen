@@ -15,6 +15,9 @@ static bool diagLinkUp() { Guard gd; return g.connected; }
 static int diagPhones() { return (int)gPhone; }
 static void diagStats(uint32_t& ok, uint32_t& bad) { Guard gd; ok = g.pktOk; bad = g.pktBad; }
 
+#if T4S3
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);   // the UI loop with a Spotter snapshot overflows the default 8 KB and restarts at boot
+#endif
 void setup() {
 #if BOARD_USB_CDC
   Serial.setTxBufferSize(4096);   // HWCDC default 256 B ring drops bytes on dumps

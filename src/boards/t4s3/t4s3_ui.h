@@ -259,7 +259,7 @@ static void seg7Set(Seg7& g, uint8_t img, uint32_t col) {
   for (int i = 0; i < 8; i++) lv_obj_set_style_bg_color(g.s[i], C((img >> i) & 1 ? col : SEG7_OFF), 0);
 }
 // The V1's current bogey counter image; when it blinks (image 2 differs), alternate about 3 times a second.
-// While a finished alert is still held on screen (ALERT_HOLD_MS), the counter keeps the digit it showed with the alert,
+// While a finished alert is still held on screen (alertHoldMs()), the counter keeps the digit it showed with the alert,
 // so the bogey counter and the alert picture clear together (no sweep-mode letter next to a held alert).
 static bool gBogeyHolding = false;
 static uint16_t gBogeyHeld = 0;
@@ -1955,7 +1955,7 @@ static void buildFindDet(lv_obj_t* scr, const r8::DetSettings& d) {
   if (cur != K_FINDDET) pOpenMs = millis();      // a color rebuild of the open page keeps the tile order
   pLayN = -1;
 #if !DEMO_MODE
-  if (gPickState == 2 || gPickState == 3 || gPickState == 4 || gPickState == 5) gPickState = 0;
+  if (gPickState == 2 || gPickState == 3 || gPickState == 4) gPickState = 0;
 #endif
 }
 // Tiles use the space they have: one detector fills the whole area above Back, two split it (stacked in portrait,
@@ -2097,7 +2097,6 @@ static void updateFindDet() {
   if (gPickState == 1) snprintf(st, sizeof st, "Connecting to %s", nm);
   else if (gPickState == 3) snprintf(st, sizeof st, "Pairing refused. Turn on BT pairing on the %s.", nm);
   else if (gPickState == 4) snprintf(st, sizeof st, "Display memory full. Forget a detector.");   // the bond store has no room (ble_task.h)
-  else if (gPickState == 5) snprintf(st, sizeof st, "The %s needs the Escort app login. Not supported yet.", nm);   // lk::NeedApp
   else if (gPickState == 2) snprintf(st, sizeof st, "Connected to %s.", nm);
   else if (!m) snprintf(st, sizeof st, "Searching for detectors (%u s)", (unsigned)((millis() - pOpenMs) / 1000));
   else snprintf(st, sizeof st, "Tap a detector to switch. A new one needs BT pairing mode on.");
@@ -2767,6 +2766,7 @@ static void build(Kind k, const Snap& s) {
   rebuild = false;
   static const char* const nm[] = {"none", "idle", "alert", "menu", "orientation", "colors", "diagnostics", "forget",
                                    "detector", "update", "wifi", "keyboard", "updating", "cobra", "strata", "strata vehicle", "strata clock", "pi alert", "strata alert", "strata brightness", "strata connections"};
+  if (k == K_ALERT) dlog("[ui] alert on screen");
   if (t4::touchLog) Serial.printf("[ui] screen: %s (%dx%d)\n", nm[k], t4::width(), t4::height());
 }
 
@@ -2859,10 +2859,9 @@ static void begin() {
   lv_timer_handler();
 }
 
-// Alerts stay on screen for ALERT_HOLD_MS after the detector drops them, then clear all at once, so a short laser
+// Alerts stay on screen for alertHoldMs() after the detector drops them, then clear all at once, so a short laser
 // hit can be read and an alert that drops out and comes straight back doesn't blank the screen (as in
 // kennygarreau/v1g2-t4s3 PR #19). Not after a link drop: that clears at once.
-static const uint32_t ALERT_HOLD_MS = 3000;   // the detectors hold theirs a bit longer than 1.5 s (R9W drive)
 static View heldView;
 static r8::AlertSnapshot heldAlerts;
 static uint32_t lastWarnMs = 0;
@@ -2890,7 +2889,7 @@ static void loop(const View& vIn) {
   if (v.mode == M_ALERT || v.mode == M_CAM) {
     lastWarnMs = millis(); heldView = v; heldAlerts = s.alerts;
     gBogeyHolding = false; gBogeyHeld = gV1Bogey;
-  } else if (v.connected && lastWarnMs && millis() - lastWarnMs < ALERT_HOLD_MS) {
+  } else if (v.connected && lastWarnMs && millis() - lastWarnMs < alertHoldMs(heldAlerts)) {
     v = heldView; s.alerts = heldAlerts;             // hold the last alert picture
     gBogeyHolding = true;                            // and the bogey digit that went with it
   } else {

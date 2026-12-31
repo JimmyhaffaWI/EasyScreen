@@ -75,25 +75,10 @@ static void linkStopNow(const char* why) {
 // not at a link-level connect: a detector that links and then refuses or stays silent keeps its run clock, so NOT
 // FOUND, the advert window and the slower retry after a minute still come.
 static uint32_t gTrySince = 0;
-static lk::NeedApp gNeedApp;      // an Escort that only answers after Drive Smarter's account login (lk::NeedApp)
 static lk::Calm gCalm;            // calm relink after an Escort-family link ended (lk::Calm)
-static bool gEscAcctLayout = false;   // the Escort just linked has the account characteristics (set by escSession)
-static void boundedScan(NimBLEScan* scan, uint32_t secs);
-static void pickerScan(NimBLEScan* scan, uint32_t secs);
-static lk::LayoutCache gEscLayout;       // Escort service layout per address, learned before pairing (NVS r8relay "escl")
-static lk::LookFails gLookFails;         // looks that told nothing, per address (RAM): after 2 it pairs as before
-static char gPairOnce[18] = "";          // picked while stored as the account layout: paired once (lk::escPlanFor, review M1)
-static lk::EscPlan escPlanNow(const char* addr) {
-  return lk::escPlanFor(gEscLayout.get(addr), gLookFails.exhausted(addr), gPairOnce[0] && lk::LayoutCache::same(gPairOnce, addr));
-}
-static void layoutSet(const char* addr, uint8_t layout) {
-  if (!gEscLayout.set(addr, layout)) return;
-  char b[lk::LayoutCache::N * 21 + 1]; gEscLayout.save(b, sizeof b);
-  Preferences p; if (p.begin("r8relay", false)) { p.putString("escl", b); p.end(); }
-}
 extern "C" int ble_store_util_delete_peer(const ble_addr_t* peer_id_addr);   // NimBLE host (ble_store_util.c)
-// Our stored keys for the Escort at a, removed (lk::escBondDrop). keepLink: from the store only, so a link to it stays
-// up for the pairing that follows (NimBLEDevice::deleteBond, ble_gap_unpair, would end it). True if there were any.
+// Our stored keys for the Escort at a, removed. keepLink: from the store only, so a link to it stays up for the pairing
+// that follows (NimBLEDevice::deleteBond, ble_gap_unpair, would end it). True if there were any.
 static bool escKeysDrop(const std::string& a, bool keepLink) {
   for (int b = 0; b < NimBLEDevice::getNumBonds(); b++) {
     NimBLEAddress ba = NimBLEDevice::getBondedAddress(b);
@@ -104,24 +89,12 @@ static bool escKeysDrop(const std::string& a, bool keepLink) {
   }
   return false;
 }
-// NOT SUPPORTED on screen (lt::NEEDAPP, picker state 5) for lk::NeedApp::RETRY_MS: a pick or the menu ends the wait.
-static void needAppWait() {
-  gLinkPhase = lt::NEEDAPP;
-  if (gPickState == 1 || gPickState == 3 || gPickState == 4) gPickState = 5;
-  NimBLEScan* scan = NimBLEDevice::getScan();
-  const uint32_t t0 = millis();
-  while (millis() - t0 < lk::NeedApp::RETRY_MS && !gPickGo && gLinkEnabled) {
-    gBleBeat = millis(); gStage = 'b';
-    if (gPickOpen) { pickerScan(scan, 2); }
-    else vTaskDelay(pdMS_TO_TICKS(100));
-  }
-}
 static char gLkBoot[72] = "";      // this boot's boot run, for !linkstats (@LINKBOOT): its summary or why it failed
 static void lkReady() {
   gAltN.answered();                                 // the detector talks to us: no reason left to switch address
-  gNeedApp.clear(); gCalm.clear();
+  gCalm.clear();
   gTrySince = 0;
-  if (!gPickGo && (gPickState == 1 || gPickState == 3 || gPickState == 4 || gPickState == 5)) gPickState = 2;   // the picker says connected only now
+  if (!gPickGo && (gPickState == 1 || gPickState == 3 || gPickState == 4)) gPickState = 2;   // the picker says connected only now
   if (!gRun.ready(millis())) return;
   gLkStats.ready++; gLkStats.addRun(gRun);
   char b[72]; lk::summary(b, sizeof b, gRun); dlog("%s", b);
@@ -151,7 +124,6 @@ static uint8_t gBusyLvl = 0;      // how far the busy recovery has gone this run
 // CONNECTING forever (it flipped back to CONNECTING on every try). NOT ADVERTISING once the scans have seen other devices
 // but nothing from it for lt::NOT_ADV_S (lk::Silence). Refused and memory full keep their own words.
 static uint8_t downPhase(uint8_t p) {
-  if ((p == lt::SEARCH || p == lt::CONNECT) && gNeedApp.on) return lt::NEEDAPP;
   if ((p == lt::SEARCH || p == lt::CONNECT) && gTrySince && !gSavedAddr.empty() && millis() - gTrySince >= (uint32_t)lt::NOT_FOUND_S * 1000) {
     Guard gd; return gSilence.silent(gTrySince, millis()) ? lt::NOTADV : lt::NOTFOUND;
   }
@@ -197,16 +169,7 @@ static void takePick(bool linked) {
   { Preferences p; if (p.begin("r8relay", false)) { p.putString("addr", pAddr); p.putUChar("atype", pType); p.putString("name", gDetName.c_str()); p.end(); } }
   dlog(linked ? "[ble] detector picked: %s %s (link kept)" : "[ble] detector picked: %s %s", pName, pAddr);
   { int ki = gAutoSw ? kdFind(pAddr) : -1; if (ki >= 0) kdAdopt(ki, pType); }   // picked one linked before: relay uses its stored identity
-  gPairBackoffMs = 0; gRetryMs = 0; gNeedApp.clear(); gCalm.clear(); pairFailsInRow = 0;
-  gLookFails.clear(pAddr);                        // picked: looked at again from the start
-  gPairOnce[0] = 0;
-  if (escName(gDetName) && gEscLayout.get(pAddr) == lk::LAYOUT_ACCOUNT) {   // the user asks for it: pair it once, the link decides
-    strlcpy(gPairOnce, pAddr, sizeof gPairOnce);
-    dlog("[esc] picked, stored as needing the Escort app: pairing it once");
-    dlog("[esc] the phone may lose its pairing with it");
-  }
-  if (gEscLayout.forget(pAddr)) { char b[lk::LayoutCache::N * 21 + 1]; gEscLayout.save(b, sizeof b);   // picked: looked at again (no pairing)
-    Preferences p; if (p.begin("r8relay", false)) { p.putString("escl", b); p.end(); } }
+  gPairBackoffMs = 0; gRetryMs = 0; gCalm.clear(); pairFailsInRow = 0;
   gRun.start(lk::ST_PICK, gPickMs ? gPickMs : millis()); gPickMs = 0; gLkStats.picks++;
   if (linked) gRun.connected(millis());
   gTrySince = millis() | 1;                        // a new pick gets its own 20 s before NOT FOUND (lkReady clears it)
@@ -343,7 +306,7 @@ static void boundedScan(NimBLEScan* scan, uint32_t secs) {
   { Guard gd; gAdvWin.scanMs += millis() - t0; }
   gBleBeat = millis();
 }
-// A picker scan with no detector linked (filling the list, back-off and NOT SUPPORTED waits): full duty, or the short
+// A picker scan with no detector linked (filling the list, back-off waits): full duty, or the short
 // window while a phone is linked to the relay (lk::pickScanWindow).
 static void pickerScan(NimBLEScan* scan, uint32_t secs) {
   scan->setWindow(lk::pickScanWindow(gPhone > 0));
@@ -692,14 +655,16 @@ static bool escSend(NimBLERemoteCharacteristic* w, const std::vector<uint8_t>& f
 
 #if TEST_HOOKS
 // "!escp <op> <char> [hex]" while an Escort is linked: op w = write with response, n = without, r = read; <char> = the
-// characteristic's 4th to 8th hex digits ("dea", "df1"). For mapping the link on a real detector.
+// characteristic's 4th to 8th hex digits ("dea", "deb"). For mapping the link on a real detector.
 static char gEscProbe[96]; static volatile bool gEscProbeReq = false;
 static void escProbe(NimBLERemoteService* svc) {
   char op = 0, cid[12] = "", hx[80] = "";
   if (sscanf(gEscProbe, "%c %11s %79s", &op, cid, hx) < 2) { dlog("[esc] probe: bad args"); return; }
+  if (!strncmp(cid, "df1", 3) || !strncmp(cid, "df2", 3)) { dlog("[esc] probe: %s is not ours to touch", cid); return; }
   NimBLERemoteCharacteristic* ch = nullptr;
   std::vector<NimBLERemoteCharacteristic*>* all = svc->getCharacteristics(false);
   if (all) for (auto* c : *all) { std::string u = c->getUUID().toString(); if (u.size() > 8 && u.compare(5, strlen(cid), cid) == 0) ch = c; }
+  if (!ch && strlen(cid) == 3) { char u[40]; snprintf(u, sizeof u, "b5e22%s-31ee-42ab-be6a-9be0837aa344", cid); ch = svc->getCharacteristic(NimBLEUUID(u)); }   // not discovered yet: ask for it
   if (!ch) { dlog("[esc] probe: no characteristic %s", cid); return; }
   if (op == 'r') { gStage = 'R'; std::string v = ch->readValue(); char h[90]; size_t j = 0;
     for (size_t i = 0; i < v.size() && j + 3 < sizeof h; i++) j += snprintf(h + j, sizeof h - j, "%02x", (uint8_t)v[i]);
@@ -747,36 +712,19 @@ static bool escSession(NimBLEClient* cl) {
   }
   dlog("[esc] svc=%d%s tx=%d/%d rx=%d/%d/%d", svc != nullptr, cobra ? " (Cobra)" : "", tx[0] != nullptr, tx[1] != nullptr, rx[0] != nullptr, rx[1] != nullptr, rx[2] != nullptr);
   if (!svc || !tx[0] || !rx[0]) { dlog("[esc] not the Escort layout we know"); return false; }
-  // The account characteristics (Redline 360c, Max 360c MKII): Drive Smarter writes the account there before its login.
-  gEscAcctLayout = !cobra && svc->getCharacteristic(NimBLEUUID(esc::UUID_CRED_ID)) != nullptr;
   { Guard gd; gEscIn.clear(); }
   for (int k = 0; k < 3; k++) { gEscPs[k].reset(); gEscRxN[k] = 0; }
   gEscJunkN = 0; uint32_t junkSeen = 0;
   gStage = 'N';
-#if TEST_HOOKS
-  // !esccred: Drive Smarter's account step before subscribing (escort_protocol.h UUID_CRED_ID / UUID_CRED_KEY), Escort only.
-  int credMode = esc::CRED_NONE; bool credMiss = false;   // credMiss: "no answer to 94" logged
-  { Preferences p; if (p.begin("r8relay", true)) { credMode = p.getUChar("esccred", esc::CRED_NONE); p.end(); } }
-  if (cobra) credMode = esc::CRED_NONE;
-  if (credMode != esc::CRED_NONE) {
-    NimBLERemoteCharacteristic* cc[2] = {svc->getCharacteristic(NimBLEUUID(esc::UUID_CRED_ID)), svc->getCharacteristic(NimBLEUUID(esc::UUID_CRED_KEY))};
-    int ok = 0, n = 0;
-    for (const esc::CredWrite& w : esc::credWrites(credMode)) {
-      n++; gStage = 'W';
-      const bool r = cc[w.key] && cc[w.key]->writeValue(w.v.data(), w.v.size(), true);   // write request, like the app
-      ok += r ? 1 : 0;
-      if (!r) dlog("[esc] cred write %u (%uB to %s) FAILED%s", (unsigned)n, (unsigned)w.v.size(), w.key ? "df2" : "df1", cc[w.key] ? "" : ": no such characteristic");
-      gBleBeat = millis();
-    }
-    dlog("[esc] cred %s: %d of %d writes ok", esc::credModeName(credMode), ok, n);
-  } else dlog("[esc] cred %s", esc::credModeName(credMode));
-#endif
   void (*cbs[3])(NimBLERemoteCharacteristic*, uint8_t*, size_t, bool) = {onEscRx0, onEscRx1, onEscRx2};
   int subs = 0; bool subbed[3] = {false, false, false};
   // Escort: the app's order, ...ded (0x0033), ...df0 (0x003A), ...deb (0x002D). Cobra: as before.
+  // Confirmed: the CCCD goes out as a write request (true), never as NimBLE's default write command. A Redline 360c
+  // ignores the command and then never sends a notification, so it looked silent (bench 2026-12-30: with the request
+  // it logged in on 3 of 3 links, without it on 0 of 4).
   static const int ESC_SUB_ORDER[3] = {1, 2, 0}, COBRA_SUB_ORDER[3] = {0, 1, 2};
   for (int i = 0; i < 3; i++) { const int k = (cobra ? COBRA_SUB_ORDER : ESC_SUB_ORDER)[i];
-    if (rx[k] && (rx[k]->canNotify() || rx[k]->canIndicate())) { subbed[k] = rx[k]->subscribe(rx[k]->canNotify(), cbs[k]); subs += subbed[k] ? 1 : 0; } }
+    if (rx[k] && (rx[k]->canNotify() || rx[k]->canIndicate())) { subbed[k] = rx[k]->subscribe(rx[k]->canNotify(), cbs[k], true); subs += subbed[k] ? 1 : 0; } }
   dlog("[esc] subscribed %d", subs);
   if (!subs) return false;
   // Redline / MaxCam / Max 4 (Escort service) and the Cobra RAD 490i: Drive Smarter's login order, esc::LoginSeq (A3
@@ -784,8 +732,9 @@ static bool escSession(NimBLEClient* cl) {
   // first as before (it answers that, bench tested). The RAD 490i is known by its name only (it sends maker 00).
   const bool seqMode = !cobra || esc::nameIsRad490(gDetName);
   if (!seqMode) { std::vector<NimBLERemoteCharacteristic*>* all = svc->getCharacteristics(false);   // what the readable ones hold (docs)
-    if (all) for (auto* c : *all) if (c->canRead()) { gStage = 'R'; std::string v = c->readValue(); char h[70]; size_t j = 0;
-      if (c->getUUID() == NimBLEUUID(esc::UUID_CRED_ID)) { dlog("[esc] %.8s read %uB (account id, not logged)", c->getUUID().toString().c_str(), (unsigned)v.size()); gBleBeat = millis(); continue; }
+    if (all) for (auto* c : *all) if (c->canRead()) {
+      if (c->getUUID() == NimBLEUUID("b5e22df1-31ee-42ab-be6a-9be0837aa344")) continue;   // not part of the protocol a client needs
+      gStage = 'R'; std::string v = c->readValue(); char h[70]; size_t j = 0;
       for (size_t i = 0; i < v.size() && j + 3 < sizeof h; i++) j += snprintf(h + j, sizeof h - j, "%02x", (uint8_t)v[i]);
       h[j] = 0; dlog("[esc] %.8s read %uB %s", c->getUUID().toString().c_str(), (unsigned)v.size(), h); gBleBeat = millis(); } }
 
@@ -825,6 +774,7 @@ static bool escSession(NimBLEClient* cl) {
   // mute and lock-out events, and one line per alert episode. Per-frame lines only with "!trace on", on USB.
   bool seenCmd[256] = {}; uint8_t setVal[64] = {}; bool setAny[64] = {}; uint32_t badSet = 0, badFrm = 0;   // invalid 8A frames, other frames (esc::frameValid)
   lk::Episode ep;
+  esc::Resend resend;                               // the last command, until the detector answers it
   esc::MuteTrack mt;                                // the detector's mute state (status 99 bit 2, 9E 01 echo, 80 01 button)
   mt.toggle = cobra || esc::muteToggles(-1, gDetName);   // Cobra: its mute button toggles (the model reply confirms it)
   gEscToggle = mt.toggle;
@@ -845,17 +795,11 @@ static bool escSession(NimBLEClient* cl) {
     { Guard gd; in.swap(gEscIn); }
     if (!in.empty()) {                              // the detector's first answer on this link
       if (!gotAny) {
-#if TEST_HOOKS
-        dlog("[esc] cred %s: answered %s after %u ms (first pkt %s)", esc::credModeName(credMode), seqMode ? "A3" : "94", (unsigned)(millis() - tStart), esc::hex(in[0]).c_str());
-#endif
         setLink(true);
         if (gAddrMemo.save(gOwnSlot)) { Preferences p; if (p.begin("r8relay", false)) { p.putUChar("alt2", gAddrMemo.stored); p.end(); } }
       }
       gotAny = true; lkReady();
     }
-#if TEST_HOOKS
-    if (!gotAny && !credMiss && millis() - tStart > 10000) { credMiss = true; dlog("[esc] cred %s: no answer to %s in 10 s", esc::credModeName(credMode), seqMode ? "A3" : "94"); }
-#endif
     lkRunTick();
     if (gEscJunkN != junkSeen) { if (!junkSeen) dlog("[esc] non-F5 notification dropped (Max 4 style)"); junkSeen = gEscJunkN; }
     if (const int k = relog.reportDue(millis())) dlog("[esc] login re-challenges on this link: %d so far, all answered", k);
@@ -895,6 +839,7 @@ static bool escSession(NimBLEClient* cl) {
       r8::AlertSnapshot snap;
       const bool table = esc::alertsFrom(p, snap);
       const bool lk0 = mt.locked;
+      if (resend.feed(p, table ? (int)snap.alerts.size() : -1, millis())) { dlog("[esc] refused, login renewed: sending it again"); escSend(tx[txi], resend.frame); }
       const bool muteChg = mt.feed(p, table ? (int)snap.alerts.size() : -1, millis());
       // Cobra: 84 / 86 ack a lock-out / unlock (not proof, the band byte is). 80 a press of the detector's
       // button (Cobra: logged with how it was taken), 9E the echo of our mute (or another app's). Every one goes to the log.
@@ -1016,15 +961,14 @@ static bool escSession(NimBLEClient* cl) {
         break;
       }
     } else if (!gotAny) {
-      // Cobra: no answer at all to the first request (bench: a Redline paired and subscribed, then never answered 94 on either
-      // write characteristic, and refused the display after it restarted). 3 s: subscribe again and resend once. 6 s:
-      // try the second write characteristic. 9 s: drop the link, so the next try pairs anew (its 20 s line then says
-      // "linked, no answer"). A !escp probe on this link keeps it up as before (TEST_HOOKS).
+      // Cobra: no answer at all to the first request. 3 s: subscribe again and resend once. 6 s: try the second write
+      // characteristic. 9 s: drop the link, so the next try pairs anew (its 20 s line then says "linked, no answer"). A
+      // !escp probe on this link keeps it up as before (TEST_HOOKS).
       const uint32_t q = millis() - tStart;
       if (firstStep == 0 && q > 3000) {
         firstStep = 1; gStage = 'N';
         int re = 0;
-        for (int k = 0; k < 3; k++) if (subbed[k]) { rx[k]->unsubscribe(); re += rx[k]->subscribe(rx[k]->canNotify(), cbs[k]) ? 1 : 0; }
+        for (int k = 0; k < 3; k++) if (subbed[k]) { rx[k]->unsubscribe(); re += rx[k]->subscribe(rx[k]->canNotify(), cbs[k], true) ? 1 : 0; }   // confirmed, as above
         dlog("[esc] no answer in 3s: subscribed again (%d of %d), resending", re, subs);
         escSend(tx[0], esc::build(esc::RQ_STATUS));
         gBleBeat = millis();
@@ -1066,7 +1010,7 @@ static bool escSession(NimBLEClient* cl) {
         else if (!loggedIn) dlog("[esc] cobra set 01 = %d not sent: the detector hasn't answered yet", sv);
         else { dlog("[esc] cobra set 01 = %d", sv); escSend(tx[txi], esc::buildSettingSet(esc::ST_SENSITIVITY, (uint8_t)sv)); tReadBack = millis() | 1; }
       }
-      else if (gEscLogin) escSend(tx[txi], esc::build(esc::RQ_SETTING_SET, d, 2));
+      else if (gEscLogin) { const std::vector<uint8_t> f = esc::build(esc::RQ_SETTING_SET, d, 2); escSend(tx[txi], f); resend.sent(f, mt.inEpisode, millis()); }
       else dlog("[esc] sensitivity not sent: the detector hasn't asked for our login yet (it ignores writes before)");
     }
     // Cobra settings page and USB: F5 03 83 <n> <v>, verified from Drive Smarter 2026-12-13 16:43 (07 auto mute, 16
@@ -1115,10 +1059,12 @@ static bool escSession(NimBLEClient* cl) {
       const bool on = gEscMuteReq == 1; gEscMuteReq = -1;
       if (on) {
         if (mt.toggle) dlog("[esc] cobra mute tx 9E 01 (now %s)", mt.muted ? "muted" : "not muted");
-        escSend(tx[txi], esc::buildMute());
+        const std::vector<uint8_t> f = esc::buildMute();
+        escSend(tx[txi], f); resend.sent(f, mt.inEpisode, millis());   // Cobra too: a second 9E 01 leaves it muted
       } else if (mt.toggle) {
         dlog("[esc] cobra unmute tx 9E 00 (now %s)", mt.muted ? "muted" : "not muted");
-        escSend(tx[txi], esc::buildUnmute());
+        const std::vector<uint8_t> f = esc::buildUnmute();
+        escSend(tx[txi], f); resend.sent(f, mt.inEpisode, millis());
       } else dlog("[esc] unmute not sent (an Escort has no unmute command)");
     }
 #if TEST_HOOKS
@@ -1226,8 +1172,10 @@ static void bleTask(void*) {
         p.remove("dets"); dlog("[ble] new address: removed %d old pairings (detectors and phones pair again once)", n); }
       p.end(); } }
   { Preferences p; if (p.begin("r8relay", true)) { gAddrMemo.stored = p.getUChar("alt2", 0); p.end(); } }
-  { Preferences p; if (p.begin("r8relay", true)) { gEscLayout.load(p.getString("escl", "").c_str()); p.end(); } }
 #endif
+  // "escl": earlier builds stored there which Escorts not to connect to (wrongly, a Redline 360c needs no app). Not read
+  // any more, removed once.
+  { Preferences p; if (p.begin("r8relay", false)) { if (p.isKey("escl")) { p.remove("escl"); dlog("[esc] stored Escort layouts of an earlier build removed"); } p.end(); } }
   NimBLEDevice::setPower(ESP_PWR_LVL_P9);
   NimBLEDevice::setSecurityAuth(true, false, true);          // bonding, no MITM, secure connections
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT); // "just works" pairing
@@ -1246,6 +1194,7 @@ static void bleTask(void*) {
     delete gFoundAddr;
     gFoundAddr = nullptr;
     gConnPendH = -1; { Guard gd; gConnTo[0] = 0; }
+    g_nimbleSecReqHold = 0xFFFF;                     // no link of ours here: nothing held (a drop right at the connect can leave the old handle)
     lkRunTick();
     lkAdvTick();
     if (!gLinkEnabled) {                                                // link switched off in the menu
@@ -1313,22 +1262,11 @@ static void bleTask(void*) {
       if (ki >= 0 && strcasecmp(gSavedAddr.c_str(), gFoundAddr->toString().c_str()) != 0) kdAdopt(ki, gFoundAddr->getType());
     }
 #if DETECTOR_ESCORT
-    // Escort with the account layout (lk::LayoutCache): never connected or paired, so the phone keeps its bond and link.
-    if (escName(gDetName) && gFoundAddr && escPlanNow(gFoundAddr->toString().c_str()) == lk::PLAN_SKIP) {
-      const std::string m = esc::displayName(gDetName);
-      dlog("[esc] %s needs the Escort app login: not connecting", m.c_str());
-      dlog("[esc] not paired, so the phone keeps its pairing. Next check in %u min", (unsigned)(lk::NeedApp::RETRY_MS / 60000));
-      gNeedApp.on = true; gTrySince = 0;
-      needAppWait();
-      gNeedApp.clear();
-      continue;
-    }
     // Escort: our MAXcam 360c never finished encryption with keys from an earlier pairing (each reconnect hung 35 s), but a
     // fresh pairing works at once every time. So pair anew on every connect. (Before connecting: removing a bond also ends
-    // the link to that peer.) A detector looked at first keeps its keys until the look says it pairs (lk::escBondDrop).
-    bool escKeysGone = false;            // our keys for it were removed before the connect
-    if (escName(gDetName) && gFoundAddr && lk::escBondDrop(escPlanNow(gFoundAddr->toString().c_str())) == lk::DROP_BEFORE_CONNECT) {
-      escKeysDrop(gFoundAddr->toString(), false); escKeysGone = true; }
+    // the link to that peer.) With no name we know it turns out an Escort only on the link: its keys go then, below.
+    const bool escKeysGone = escName(gDetName);
+    if (escKeysGone) escKeysDrop(gFoundAddr->toString(), false);
 #endif
     NimBLEClient* cl = NimBLEDevice::createClient();
     cl->setClientCallbacks(&clientCb, false);
@@ -1353,8 +1291,9 @@ static void bleTask(void*) {
     }
     { Guard gd; gAdvWin.tries++; }
 #if DETECTOR_ESCORT
-    // The detector's Security Request is ignored from the connect on when a look may follow (lk::secHoldAtConnect).
-    const bool secHeld = lk::secHoldAtConnect(escName(gDetName), nameMatches(gDetName), escPlanNow(gFoundAddr->toString().c_str()));
+    // No name we know: its services are looked at before the pairing (below), so its Security Request is ignored from
+    // the connect on (lk::secHoldAtConnect).
+    const bool secHeld = lk::secHoldAtConnect(nameMatches(gDetName), escName(gDetName));
 #else
     const bool secHeld = false;
 #endif
@@ -1479,57 +1418,6 @@ static void bleTask(void*) {
       }
     }
 #endif
-#if DETECTOR_ESCORT
-    // Escort service layout not known for this address (lk::LayoutCache): look before pairing. The account layout
-    // (b5e22df1, Redline 360c, Max 360c MKII) is closed here, unpaired. Discovery needs no pairing. A Security Request the
-    // detector sends meanwhile is ignored (g_nimbleSecReqHold): NimBLE would pair on its own and take the phone's bond.
-    bool looked = false;                 // the look ran: our old keys go only now, just before our own pairing
-    if (escName(gDetName) && escPlanNow(gFoundAddr->toString().c_str()) == lk::PLAN_LOOK_FIRST) {
-      const std::string a = gFoundAddr->toString();
-      g_nimbleSecReqHold = cl->getConnId();
-      looked = true;
-      gStage = 'y'; gBleBeat = millis();      // y: the layout look (S is the settings read)
-      NimBLERemoteService* es = cl->getService(NimBLEUUID(esc::UUID_SERVICE));
-      const bool cobraSvc = !es && cl->isConnected() && cl->getService(NimBLEUUID(esc::UUID_COBRA_SERVICE)) != nullptr;
-      const bool acct = es && es->getCharacteristic(NimBLEUUID(esc::UUID_CRED_ID)) != nullptr;
-      gBleBeat = millis(); gStage = 'N';
-      bool up;
-      { ble_gap_conn_desc d; up = cl->isConnected() && ble_gap_conn_find(cl->getConnId(), &d) == 0;
-        const unsigned held = (unsigned)(g_nimbleSecReqHeld - heldAtConnect);   // since the connect
-        if (held) dlog("[esc] security request from the detector during the look: ignored (%u)", held);
-        if (up && (d.sec_state.encrypted || d.sec_state.bonded)) dlog("[esc] paired by the detector's request during the look (enc %d bond %d)", d.sec_state.encrypted, d.sec_state.bonded); }
-      // A layout is stored only from a look that finished on a live link: the Escort service seen and then the link lost
-      // during the characteristic lookup is not proof of the plain layout (review H2).
-      const lk::LookNext nx = lk::lookNext(acct, es || cobraSvc, up);
-      if (nx == lk::LOOK_ACCOUNT || nx == lk::LOOK_PAIR) {
-        layoutSet(a.c_str(), acct ? lk::LAYOUT_ACCOUNT : lk::LAYOUT_PLAIN);
-        gLookFails.clear(a.c_str());
-        dlog("[esc] layout before pairing: %s", acct ? "account (needs the Escort app)" : "plain, pairing");
-      } else if (nx == lk::LOOK_PAIR_BLIND) {
-        gLookFails.failed(a.c_str(), true);
-        dlog("[esc] layout before pairing: services not found, link up: pairing, not looked at again");
-      } else if (nx == lk::LOOK_GONE) {    // never pairing on a dead link: a short wait, then a new connect, nothing counted
-        const bool counted = gLinkEnabled && !gPickGo;
-        if (counted) gLookFails.failed(a.c_str());
-        dlog("[esc] layout before pairing: link gone during the look%s", !counted ? "" : gLookFails.exhausted(a.c_str()) ? ", pairing as before next try" : ", looking again");
-        detClose(cl, gPickGo ? "another detector picked" : !gLinkEnabled ? "link switched off" : nullptr);
-        NimBLEDevice::deleteClient(cl);
-        gLinkPhase = downPhase(lt::CONNECT);
-        const uint32_t t0 = millis();
-        while (millis() - t0 < 1000 && !gPickGo && gLinkEnabled) { vTaskDelay(pdMS_TO_TICKS(50)); gBleBeat = millis(); }
-        continue;
-      }
-      if (acct) {                        // (the hold stays until the link is gone: ClientCb::onDisconnect)
-        dlog("[esc] %s needs the Escort app login: closed unpaired", esc::displayName(gDetName).c_str());
-        detClose(cl, "needs the Escort app, not paired");
-        NimBLEDevice::deleteClient(cl);
-        gNeedApp.on = true; gTrySince = 0;
-        needAppWait();
-        gNeedApp.clear();
-        continue;
-      }
-    }
-#endif
     // Pair/bond first: the detector appears to drop unauthenticated clients and return empty reads.
     dlog("[ble] pairing...");
     gBleBeat = millis(); gStage = 'p';
@@ -1538,11 +1426,10 @@ static void bleTask(void*) {
     // each address it had paired with got err 574 for 35+ min, a Mac connected at once). Unidens, DS1 and V1 as before.
     const bool noIrk = escName(gDetName);
 #if DETECTOR_ESCORT
-    if (gPairOnce[0] && lk::LayoutCache::same(gPairOnce, gFoundAddr->toString().c_str())) gPairOnce[0] = 0;   // used now
-    // Looked at first, or known as an Escort only from its services (no name): our old keys go now, from the store only
-    // so the link stays up for the pairing.
+    // Known as an Escort only from its services (no name): our old keys go now, from the store only so the link stays up
+    // for the pairing.
     if (escName(gDetName) && !escKeysGone && escKeysDrop(gFoundAddr->toString(), true)) dlog("[esc] old pairing removed before pairing anew");
-    if (!looked && g_nimbleSecReqHeld != heldAtConnect) dlog("[ble] security request from the detector before pairing: ignored (%u)", (unsigned)(g_nimbleSecReqHeld - heldAtConnect));
+    if (g_nimbleSecReqHeld != heldAtConnect) dlog("[ble] security request from the detector before pairing: ignored (%u)", (unsigned)(g_nimbleSecReqHeld - heldAtConnect));
 #endif
     g_nimbleSecReqHold = 0xFFFF;         // our own pairing now: nothing held
     if (noIrk) NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC);
@@ -1611,28 +1498,18 @@ static void bleTask(void*) {
 #if DETECTOR_ESCORT
     if (escName(gDetName)) {             // Escort: bonded link, then its own protocol (login, F5 packets)
       gConnPendH = -1;
-      // Linked, no answer (bench: a Redline after a display restart): counts like a refusal, so two in a row switch the
-      // display address instead of the same address getting the same silence every 10 s.
-      gEscAcctLayout = false;
+      // Linked, no answer: counts like a refusal, so two in a row switch the display address instead of the same address
+      // getting the same silence every 10 s.
       const bool answered = escSession(cl);
-      bool needApp = false;
       if (gLinkEnabled && !gPickGo) {
         if (answered) {                    // a link that worked ended (drop or close): calm relink (lk::Calm)
           gCalm.start(millis());
           dlog("[link] calm relink: first try in %us, then every %us, same address, %u min",
                (unsigned)(lk::Calm::FIRST_MS / 1000), (unsigned)(lk::Calm::GAP_MS / 1000), (unsigned)(lk::Calm::SPAN_MS / 60000));
         } else if (!gCalm.on(millis())) gAltN.noAnswer();
-        // What this link proved (lk::layoutAfter): an answer stores PLAIN, the account layout with no answer ACCOUNT.
-        if (const uint8_t lay = lk::layoutAfter(gEscAcctLayout, answered)) layoutSet(gFoundAddr->toString().c_str(), lay);   // the plan's key
-        if (gNeedApp.linkEnded(gEscAcctLayout, answered)) {
-          dlog("[esc] %s answers nothing after %d links", gModelTxt, lk::NeedApp::AFTER);
-          dlog("[esc] it needs the Escort app login, not supported yet. Next try in %u min", (unsigned)(lk::NeedApp::RETRY_MS / 60000));
-        }
-        needApp = gNeedApp.on;
       }
       detClose(cl, !gLinkEnabled ? "link switched off" : gPickGo ? "another detector picked" : nullptr);
       NimBLEDevice::deleteClient(cl);
-      if (needApp) { needAppWait(); continue; }   // NOT SUPPORTED on screen, a slow retry (a pick or the menu ends the wait)
       { const uint32_t w = gPickGo ? 150 : answered && gCalm.on(millis()) ? lk::Calm::FIRST_MS : 1000, t0 = millis();
         while (millis() - t0 < w && (w == 150 || (!gPickGo && gLinkEnabled))) { vTaskDelay(pdMS_TO_TICKS(50)); gBleBeat = millis(); } }
       continue;
