@@ -72,6 +72,14 @@
       [
         "docs/images/crowpanel-nexus-theme/alert.png",
         "Nexus alert"
+      ],
+      [
+        "docs/images/crowpanel-bane-theme/idle.png",
+        "Bane home"
+      ],
+      [
+        "docs/images/crowpanel-bane-theme/alert.png",
+        "Bane alert"
       ]
     ]
   },

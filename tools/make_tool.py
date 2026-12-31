@@ -70,7 +70,7 @@ for b in BOARD_ORDER:
     if aio:
         imgs = "".join('<figure><img alt="%s" src="data:image/png;base64,%s"><figcaption>%s</figcaption></figure>'
                        % (cap, base64.b64encode(open(os.path.join(ROOT, p), "rb").read()).decode(), cap) for p, cap in aio["shots"])
-        themes.append('<div class="thmset" data-bd="%s" data-th="0" hidden><div class="aio"><b>All eight looks, one install</b>'
+        themes.append('<div class="thmset" data-bd="%s" data-th="0" hidden><div class="aio"><b>All nine looks, one install</b>'
                       '<div>Flash once, then change looks any time on the display: <b>Menu &gt; Display &gt; Theme</b>. No reflashing.</div></div>'
                       '<div class="thm"><div class="shots">%s</div></div></div>' % (b, imgs))
     # Preview of what each look of this board is like (the page shows the one that is selected).

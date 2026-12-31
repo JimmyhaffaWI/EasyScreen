@@ -93,15 +93,15 @@ class CatalogTest(unittest.TestCase):
                 return subprocess.run([sys.executable, str(root / "tools/make_tool.py"), str(root / "out.html")],
                                       capture_output=True, text=True)
             self.assertEqual(build().returncode, 0)
-            self.assertNotIn("All eight looks", (root / "out.html").read_text())
+            self.assertNotIn("All nine looks", (root / "out.html").read_text())
             real = root / aio["real"]; real.parent.mkdir(parents=True, exist_ok=True); real.write_bytes(b"fixture")
             self.assertNotEqual(build().returncode, 0)  # half-published pair must fail.
             (root / aio["demo"]).write_bytes(b"fixture")
             self.assertEqual(build().returncode, 0)
             raw = (root / "out.html").read_text()
-            self.assertIn("All eight looks, one install", raw)
+            self.assertIn("All nine looks, one install", raw)
             self.assertNotIn('class="thb', raw)
-            self.assertEqual(raw.count("<figure>"), 16)
+            self.assertEqual(raw.count("<figure>"), 18)
 
 if __name__ == "__main__":
     unittest.main()

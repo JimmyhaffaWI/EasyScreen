@@ -41,8 +41,8 @@ struct Prefs {
 int main(){
  using namespace crowswitch;
  Prefs p;p.look=200;Live live;live.load(p);assert(live.look()==Strata&&live.count()==0);
- assert(lookSaved(7,COUNT)==7&&lookSaved(8,COUNT)==0&&lookSaved(-1,COUNT)==0);
- const int family[COUNT]={0,1,1,2,1,1,1,1};
+ assert(lookSaved(8,COUNT)==8&&lookSaved(9,COUNT)==0&&lookSaved(-1,COUNT)==0);
+ const int family[COUNT]={0,1,1,2,1,1,1,1,1};
  for(int v=0;v<COUNT;v++){assert(lookFamily(v)==family[v]);assert(alertButtonsOn(v,false)==(v==Uniden));assert(alertButtonsOn(v,true));}
  assert(lookFamily(COUNT)==0&&lookFamily(-1)==0);
  Data a;a.mode=crowclassic::Mode::Detector;a.actions=true;a.meter=true;a.strength=5;a.direction='F';

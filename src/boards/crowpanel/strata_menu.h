@@ -10,7 +10,7 @@ enum class Item {
  RadarLink, SelectDetector, PairPhone, PairedPhones, WifiSetup,
  SoftwareUpdate, Diagnostics, ScanBar, HorizonScene, PiStatus,
  LayoutNormal, LayoutFlip, LayoutHud, LayoutHudFlip, // keep together, in LY_ order
- Theme, LookStrata, LookUniden, LookClassic, LookHorizon, LookRedline, LookScope, LookValentine, LookNexus, // look_switch.h order
+ Theme, LookStrata, LookUniden, LookClassic, LookHorizon, LookRedline, LookScope, LookValentine, LookNexus, LookBane, // look_switch.h order
  MoreThemes
 };
 constexpr int rowLeft=8,rowWidth=304,rowTop=36,rowStep=40,rowHeight=36,capacity=5;
@@ -61,7 +61,7 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
   case Themes:
    r.add(I::LookStrata);r.add(I::LookUniden);r.add(I::LookClassic);r.add(I::LookHorizon);r.add(I::MoreThemes);break;
   case Themes2:
-   r.add(I::LookRedline);r.add(I::LookScope);r.add(I::LookValentine);r.add(I::LookNexus);break;
+   r.add(I::LookRedline);r.add(I::LookScope);r.add(I::LookValentine);r.add(I::LookNexus);r.add(I::LookBane);break;
   case Vehicle:
    r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;
   case Clock:
@@ -107,6 +107,7 @@ inline const char* label(Item i){
   case I::LookScope:return "Scope";
   case I::LookValentine:return "Valentine One";
   case I::LookNexus:return "Nexus";
+  case I::LookBane:return "Bane";
   case I::InfoPanel:return "Information panel";
   case I::Accent:return "Color settings";
   case I::OpenVehicle:return "Vehicle branding";

@@ -1027,7 +1027,7 @@ static void drawMenu(){
 #if CROWPANEL_ALL
    case I::Theme:value=crowswitch::lookNames[classicLive.look()];break;
    case I::LookStrata:case I::LookUniden:case I::LookClassic:case I::LookHorizon:
-   case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:
+   case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:case I::LookBane:
     value=(int)item-(int)I::LookStrata==classicLive.look()?"Selected":"";break;
 #endif
    case I::PiIndicator:value=strata::piModes[gStPiMode];break;
@@ -1049,6 +1049,15 @@ static void drawMenu(){
   g.rect(crowmenu::rowLeft,y,crowmenu::rowWidth,crowmenu::rowHeight,panel);
   g.textBg(16,y,148,crowmenu::rowHeight,IS_NATIVE&&item==I::InfoPanel?"Information box":IS_NATIVE&&item==I::Accent?"Colors":crowmenu::label(item),strata::white,0,panel,true);
   g.textBg(166,y,138,crowmenu::rowHeight,value,accent,0,panel);
+#if CROWPANEL_ALL
+  // Bane: rows with two cut corners and a thin edge line.
+  if(classicLive.look()==crowswitch::Bane){
+   const int l=crowmenu::rowLeft,r=l+crowmenu::rowWidth,h=crowmenu::rowHeight;
+   g.rect(l,y,crowmenu::rowWidth,1,classicLive.bane.part(1));
+   g.triangle(l,y,l+8,y,l,y+8,strata::bg);
+   g.triangle(r,y+h,r-8,y+h,r,y+h-8,strata::bg);
+  }
+#endif
  }
  g.endFrame();
 }
@@ -1143,7 +1152,7 @@ static void menuTap(int x,int y){
   case I::Theme:menuPage=crowmenu::Themes;break;
   case I::MoreThemes:menuPage=crowmenu::Themes2;break;
   case I::LookStrata:case I::LookUniden:case I::LookClassic:case I::LookHorizon:
-  case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:
+  case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:case I::LookBane:
    pickLook((int)item-(int)I::LookStrata);menuPage=crowmenu::Display;break;
 #endif
   case I::PiIndicator:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);live.invalidate();break;
@@ -1407,7 +1416,7 @@ static void lookFeed(const View& v,const LiveSnapshot& s,const PiView& pv,int pr
 #if CROWPANEL_ALL
  piFeed(classicLive.classic,pv);
  lookButton(classicLive.redline,pi,label);lookButton(classicLive.scope,pi,label);
- lookButton(classicLive.valentine,pi,label);lookButton(classicLive.nexus,pi,label);
+ lookButton(classicLive.valentine,pi,label);lookButton(classicLive.nexus,pi,label);lookButton(classicLive.bane,pi,label);
 #else
  lookButton(classicLive,pi,label);
 #endif
@@ -1454,6 +1463,32 @@ static void lookFeed(const View& v,const LiveSnapshot& s,const PiView& pv,int pr
  char mark[12]="";piMarkText(pv,mark,sizeof mark);
  const bool pairing=pairingActive()&&!::gShot;
  snprintf(nx.phone,sizeof nx.phone,"%s",!pairing&&mark[0]?mark:nexus::phone(pairing,gPhone>0||::gShot));
+ }
+#endif
+#if CROWPANEL_ALL
+ {
+ auto& bn=classicLive.bane;
+ bn.connected=v.connected;bn.linkOn=v.linkOn;
+ bn.fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
+ bn.pairing=pairingActive()&&!::gShot;
+ bn.phone=gPhone>0||::gShot;
+ const auto& t=s.tel;
+ bn.gps=bn.fresh&&(t.hasSpeed||t.hasHeading);
+ bn.wifi=WiFi.status()==WL_CONNECTED;
+ snprintf(bn.volts,sizeof bn.volts,"--");
+ if(bn.fresh&&t.hasVoltage)snprintf(bn.volts,sizeof bn.volts,"%.1f",t.voltage);
+ snprintf(bn.heading,sizeof bn.heading,"%s",bn.fresh&&t.hasHeading?t.heading.c_str():"");
+ strata::Data now;strata::clockText(now,time(nullptr),gStrataZone,gStrata12h);
+ snprintf(bn.clock,sizeof bn.clock,"%s",now.clock);
+ // Up to two other alerts, listed under the main one.
+ bn.others=0;
+ if(v.mode==M_ALERT)for(size_t i=0;i<s.alerts.alerts.size()&&bn.others<crowbane::OTHERS;i++){
+  if((int)i==primary)continue;
+  const auto& a=s.alerts.alerts[i];
+  auto& o=bn.other[bn.others++];
+  snprintf(o.band,sizeof o.band,"%s",a.band.c_str());
+  snprintf(o.freq,sizeof o.freq,"%s",a.freqStr.c_str());
+ }
  }
 #endif
 #if CROWPANEL_SCOPE || CROWPANEL_ALL

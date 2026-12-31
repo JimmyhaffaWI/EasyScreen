@@ -22,7 +22,7 @@ int main(){
  auto t=rows(Themes,false,false,true,false,false,false,true);
  assert(t.count==5&&t.items[0]==I::LookStrata&&t.items[4]==I::MoreThemes&&parent(Themes)==Display);
  auto more=rows(Themes2,false,false,true,false,false,false,true);
- assert(more.count==4&&more.items[0]==I::LookRedline&&more.items[3]==I::LookNexus&&parent(Themes2)==Themes);
+ assert(more.count==5&&more.items[0]==I::LookRedline&&more.items[3]==I::LookNexus&&more.items[4]==I::LookBane&&parent(Themes2)==Themes);
  for(int i=0;i<t.count;i++)assert(t.hit(160,rowY(i)+4)==t.items[i]&&std::strlen(label(t.items[i]))>0);
  assert((int)I::LookNexus-(int)I::LookStrata==7);
  assert(!has(rows(Display,false,false,true),I::Theme));

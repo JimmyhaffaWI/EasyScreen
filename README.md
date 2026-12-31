@@ -19,7 +19,7 @@ A standalone Bluetooth touchscreen display for your radar detector. See radar an
 | --- | --- |
 | Cheap Yellow Display (CYD), ESP32-2432S028R, 2.8-inch (320 × 240) | Supported; eight looks |
 | LilyGO T4-S3, 2.41-inch AMOLED (600 × 450) | Supported; eight looks |
-| Elecrow CrowPanel Advance 3.5-inch ESP32-S3 IPS (480 × 320) | Supported; all eight looks in one install |
+| Elecrow CrowPanel Advance 3.5-inch ESP32-S3 IPS (480 × 320) | Supported; all nine looks in one install |
 
 ### Radar detectors
 
@@ -46,7 +46,7 @@ That is all most people need. The [Pi box and Spotter](#optional-pi--spotter-sys
 
 ## Choose your look
 
-Every display offers eight looks. On CYD and LilyGO T4-S3 you pick one in the installer. The CrowPanel Advance installs [all eight at once](#crowpanel-all-in-one). Here are examples of the home and radar alert screens.
+Every display offers eight looks, and the CrowPanel adds a ninth, Bane. On CYD and LilyGO T4-S3 you pick one in the installer. The CrowPanel Advance installs [all nine at once](#crowpanel-all-in-one). Here are examples of the home and radar alert screens.
 
 | Look | Home | Radar alert |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ Every display offers eight looks. On CYD and LilyGO T4-S3 you pick one in the in
 
 ### CrowPanel all-in-one
 
-One install holds all eight looks. Change look any time with **Menu > Display > Theme**, with no reflashing. Each look has its own screens and color settings.
+One install holds all nine looks. Change look any time with **Menu > Display > Theme**, with no reflashing. Each look has its own screens and color settings.
 
 | Strata | Classic | Uniden | Horizon |
 | --- | --- | --- | --- |
@@ -70,6 +70,12 @@ One install holds all eight looks. Change look any time with **Menu > Display > 
 | Redline | Scope | Valentine One | Nexus |
 | --- | --- | --- | --- |
 | <img src="docs/images/crowpanel-redline-theme/idle.png" width="160" alt="CrowPanel Redline"> | <img src="docs/images/crowpanel-scope-theme/idle.png" width="160" alt="CrowPanel Scope"> | <img src="docs/images/crowpanel-valentine-theme/idle.png" width="160" alt="CrowPanel Valentine One"> | <img src="docs/images/crowpanel-nexus-theme/idle.png" width="160" alt="CrowPanel Nexus"> |
+
+**Bane** (CrowPanel only): a hooded watcher whose eyes take the band color, a signal ring on alerts and connection badges along the top.
+
+| Home | Radar alert |
+| --- | --- |
+| <img src="docs/images/crowpanel-bane-theme/idle.png" width="160" alt="CrowPanel Bane home"> | <img src="docs/images/crowpanel-bane-theme/alert.png" width="160" alt="CrowPanel Bane alert"> |
 
 ### Strata on each display
 
