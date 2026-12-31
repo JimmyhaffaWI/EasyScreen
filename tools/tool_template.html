@@ -28,7 +28,7 @@ button.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
 textarea{width:100%;height:260px;background:var(--ink);color:#d7dde8;border:1px solid var(--ink);border-radius:10px;padding:10px;font:12px/1.45 Consolas,monospace;resize:vertical}
 .off{opacity:.4;pointer-events:none}
 #setCard [hidden]{display:none!important} #setBody{border:0;margin:0;padding:0;min-width:0} #setBody .row>b{min-width:120px} #setDeviceTips{margin-top:12px;padding:10px 0;border-top:1px solid var(--line)}
-label.radio{display:flex;gap:7px;align-items:center;margin:4px 0}
+label.radio{display:flex;gap:7px;align-items:center;margin:4px 0}label.radio[hidden]{display:none}
 .foot{text-align:center;color:var(--mu);font-size:12px;margin:22px 0}
 .sr{position:absolute;left:-9999px}
 /* ---------- theme toggle + dark mode ---------- */
@@ -147,7 +147,7 @@ table.hits tr.al td:first-child{color:var(--bad);font-weight:700}
  <label class="radio"><input type="radio" name="fw" value="real" checked> Real build (talks to your detector) — built <span id="tReal"></span></label>
  <label class="radio"><input type="radio" name="fw" value="demo"> Demo build (fake alerts, no detector needed) — built <span id="tDemo"></span></label>
  <label class="radio"><input type="radio" name="fw" value="file"> A .bin file I choose: <input type="file" id="fFile" accept=".bin"></label>
- <label class="radio"><input type="checkbox" id="fwPrev"> Use the previous release instead (if the newest one gives trouble)</label>
+ <label class="radio" id="fwPrevRow"><input type="checkbox" id="fwPrev"> Use the previous release instead (if the newest one gives trouble)</label>
  <div class="row"><button id="bFlash" class="pri">Flash to display</button><span class="mu" id="flashMsg">Writes the whole image at address 0x0. Saved settings may reset. Needs an internet connection the first time (downloads the flashing library).</span></div>
  <div class="bar"><div id="pbar"></div></div><div class="mu" id="pTxt"></div>
 <div data-bd="cyd" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bd,#ddd)">
@@ -318,6 +318,8 @@ function selectBoard(b) {
   if (!BOARDS[b] || b === "spotter") return; if (board !== b) { themeIdx = 0; confirmedLook = null; } board = b;
   document.querySelectorAll(".bdb").forEach(x => x.classList.toggle("sel", x.dataset.bd === b));
   document.querySelectorAll(".bdinfo, .throw").forEach(x => { x.hidden = x.dataset.bd !== b; });
+  // No previous-release fallback on the CrowPanel. Unticked too, so it can't carry over from another board.
+  if ($("fwPrevRow")) { $("fwPrevRow").hidden = b === "crowpanel"; if (b === "crowpanel") $("fwPrev").checked = false; }
   $("bdOpts").hidden = false; $("bdHint").textContent = "";
   showTimes();
   if (typeof showModels === "function") showModels();

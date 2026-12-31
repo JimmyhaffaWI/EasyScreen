@@ -114,6 +114,9 @@ TEST = r"""
     check(selectedLook()==="Horizon"&&canSet("bright")&&shown("link")&&shown("layout")&&canSet("layout")&&!shown("btns"),"CrowPanel Horizon controls");
     connectFake("crowpanel_strata","real","colsrc=0 frame=1 ibmatch=0 btns=1");
     check($("setBody").disabled,"older CrowPanel UI not assumed compatible");
+    selectBoard("cyd"); $("fwPrev").checked=true; selectBoard("crowpanel");
+    check($("fwPrevRow").hidden&&!$("fwPrev").checked,"no previous release on CrowPanel");
+    selectBoard("cyd"); check(!$("fwPrevRow").hidden,"previous release kept on CYD");
     BOARDS.crowpanel.allInOne=true;
     connectFake("crowpanel_all","real","ui=lvgl-experimental");
     check(selectedLook()==="All-in-one"&&!$("setBody").disabled&&shown("layout")&&canSet("layout"),"CrowPanel all-in-one controls");

@@ -7,7 +7,7 @@
   "allInOne": {
     "real": "crowpanel_all/dist/crowpanel_all-full-0x0.bin",
     "demo": "crowpanel_all/dist/crowpanel_all_demo-full-0x0.bin",
-    "info": "<b>All-in-one</b> · Elecrow CrowPanel Advance 3.5-inch ESP32-S3 (480×320, ILI9488, GT911 capacitive touch, 16 MB flash). One Real or Demo install holds every look. Use the exact Advance 3.5 model, not LilyGO T4-S3 or another CrowPanel.",
+    "info": "<b>All-in-one</b> · Elecrow CrowPanel Advance 3.5-inch ESP32-S3 (480×320, ILI9488, GT911 capacitive touch, 16 MB flash). One Real or Demo install holds every look. Only for the 3.5-inch CrowPanel Advance: other CrowPanel models and the LilyGO T4-S3 will not work.",
     "shots": [
       [
         "docs/images/crowpanel-strata-theme/idle.png",
