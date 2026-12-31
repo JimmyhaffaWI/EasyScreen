@@ -1,4 +1,4 @@
-"""Manual updates from GitHub (the phone page's Update tab). Nothing here runs by itself.
+"""Manual updates from GitHub (the phone page's Update tab). Only the check runs by itself (autoupdate.py); installing needs a tap.
 
 Check: resolve the branch to a commit, then list that commit's files and git hashes; the Pi compares
   - its program (pi/easyscreen_pi/*.py): the VERSION in the branch's __init__.py against its own

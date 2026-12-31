@@ -212,10 +212,13 @@ async def cmd_run(cfg, conf_path):
                     await loop.run_in_executor(None, persist.confirm_update, update_marker, boot_update)
 
     server = None
+    auto_task = None
     if cfg.web_port:
         try:
             app = App(cfg, conf_path, loop, hub, area, sdrs, link, reader, gps, persist, storage=storage)
             server = web.serve(app, cfg.web_port)
+            from .autoupdate import AutoUpdate
+            auto_task = asyncio.create_task(AutoUpdate(app, hub).run())
         except OSError as e:
             logging.warning("phone page not started (port %d: %s)", cfg.web_port, e)
     logging.info("EasyScreen Pi box %s: %s", VERSION, ", ".join("%s: %d bands" % (p[0], len(p[5])) for p in plan(cfg, area.chans)) or "no SDR bands")
@@ -230,6 +233,8 @@ async def cmd_run(cfg, conf_path):
         work.cancel()
         stop_task.cancel()
         storage_task.cancel()
+        if auto_task:
+            auto_task.cancel()
         await asyncio.gather(work, stop_task, storage_task, return_exceptions=True)
         if server is not None:
             await loop.run_in_executor(None, server.shutdown)

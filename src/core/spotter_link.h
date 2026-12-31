@@ -10,6 +10,8 @@
 // what to show and what alerts (best >= 70). The display gets "V|<speed>|<heading>" notifications back (relay.h), and
 // "M|N|<proto>|<address>" when you lock out one of its alerts ("not police": hidden for the drive, counted in learning).
 //   G|<b|w>|<address>                                       not heard for 60 s
+//   O|<?|R|D|E|->|<text>                                    Pi update offer, progress, done, failed, none
+//                                                           (answered with "M|U|now" or "M|U|later")
 //   S|<uptime s>|<ble adv/s>|<wifi frames/s>|<tracked>      status, every 30 s
 //   W|<n>|<names>                                           how many of the Pi's inputs are down (Spotter, SDR, USB drive...)
 #pragma once
@@ -38,6 +40,7 @@ struct SpotState {
   uint32_t lines = 0, bad = 0;
   uint16_t bleRate = 0, wifiRate = 0, tracked = 0;
   char ip[16] = "", ssid[33] = "";    // the Pi box's network: its phone page is http://<ip>
+  char upd = 0; char updText[41] = "";   // the Pi box's update offer / progress (O line)
   uint8_t down = 0; char downNames[40] = "";   // the Pi's inputs that aren't working (W line): "+PI ?"
 };
 // On the heap, made when a Spotter first talks (1.3 KB of static RAM the CYD doesn't have to spare); under gLock (Guard)
@@ -78,7 +81,12 @@ static void spotLine(const char* line) {
     }
     return;
   }
-  if (f[0][0] == 'Z' && !f[0][1] && k >= 2 && !strcmp(f[1], "snapshot")) { gSpot.n = 0; return; }
+  if (f[0][0] == 'Z' && !f[0][1] && k >= 2 && !strcmp(f[1], "snapshot")) { gSpot.n = 0; gSpot.upd = 0; return; }
+  if (f[0][0] == 'O' && !f[0][1] && k >= 2) {
+    gSpot.upd = f[1][0] == '-' ? 0 : f[1][0];
+    strlcpy(gSpot.updText, k >= 3 ? f[2] : "", sizeof gSpot.updText);
+    return;
+  }
   if (f[0][0] == 'W' && !f[0][1] && k >= 2) {
     const int n = atoi(f[1]); gSpot.down = (uint8_t)(n < 0 ? 0 : n > 9 ? 9 : n);
     strlcpy(gSpot.downNames, k >= 3 ? f[2] : "", sizeof gSpot.downNames);
@@ -166,6 +174,9 @@ static char gPiQuiet[6][18];               // muted (MUTE) or locked out (NOT PO
 static uint8_t gPiQuietN = 0;
 static char gPiMark[48] = "";              // a lock-out for the Pi, sent with the next speed notify (relay.h); under gLock
 static bool gPiEver = false;
+static char gPiUpdAnswer = 0;              // 'n' NOW / 'l' LATER, sent with the next speed notify (relay.h); under gLock
+static uint32_t gPiUpdNowMs = 0;           // when NOW was tapped
+static char gPiUpdHidden = 0;              // the state closed on the screen (LATER or OK)
 static bool piQuiet(const char* id) { for (int i = 0; i < gPiQuietN; i++) if (!strcmp(gPiQuiet[i], id)) return true; return false; }
 static void piQuietAdd(const char* id) {
   if (piQuiet(id)) return;
@@ -205,6 +216,20 @@ static PiView piView() {
   }
   return pv;
 }
+// The update screen: what to show (state 0: nothing), and the taps on it.
+struct PiUpdateView { char state = 0; char text[41] = ""; bool starting = false; };
+static PiUpdateView piUpdateView() {
+  PiUpdateView u;
+  Guard gd;
+  if (!gSpotP || !gSpotP->upd || gSpotP->upd == gPiUpdHidden) return u;
+  u.state = gSpotP->upd;
+  strlcpy(u.text, gSpotP->updText, sizeof u.text);
+  u.starting = u.state == '?' && gPiUpdNowMs && millis() - gPiUpdNowMs < 8000;   // no answer in 8 s: offer again
+  return u;
+}
+static void piUpdateNow() { Guard gd; gPiUpdAnswer = 'n'; const uint32_t t = millis(); gPiUpdNowMs = t ? t : 1; }
+static void piUpdateLater() { Guard gd; gPiUpdAnswer = 'l'; gPiUpdHidden = '?'; }
+static void piUpdateClose(char state) { Guard gd; gPiUpdHidden = state; }
 static void piManualMark(const PiView& pv) {
   if (pv.link!=1) return;
   Guard gd;

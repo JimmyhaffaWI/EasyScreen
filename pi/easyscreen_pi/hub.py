@@ -145,6 +145,8 @@ class Hub:
         self.ride_ids = self._ride_load()
         self.status_t = clock()
         self.net = ("", "")
+        self.update_line = ""                          # the power-up update offer / progress (autoupdate.py)
+        self.on_update = lambda answer: None
         self.events = None                             # EventLog (drive log + learning), when there's a USB drive
         self.position = lambda: None                   # () -> (lat, lon) with a GPS fix, else None
         self.noted, self.fresh = {}, True              # unmatched devices: last logged, and whether to log this one
@@ -171,7 +173,8 @@ class Hub:
 
     def snapshot(self):
         return ([self.hello_line(), "Z|snapshot"] + [h.line() for h in self.hits.values() if h.shown] + [self.status_line()] +
-                ([protocol.net(*self.net)] if any(self.net) else []) + [protocol.health(self.health_down)])
+                ([protocol.net(*self.net)] if any(self.net) else []) + [protocol.health(self.health_down)] +
+                ([self.update_line] if self.update_line else []))
 
     def record_health(self, items):
         """Kept with automatic encounters, so a silent input isn't later read as "nothing there"."""
@@ -188,6 +191,13 @@ class Hub:
                 log.info("every input is working again")
             self.health_down = down
             self.send(protocol.health(down))
+
+    def set_update(self, state, text):
+        line = protocol.update(state, text)
+        if line == self.update_line:
+            return
+        self.update_line = line if state else ""
+        self.send(line)
 
     def set_net(self, ip, ssid):
         if (ip, ssid) != self.net:
@@ -228,6 +238,8 @@ class Hub:
                 self._det_alerts(f[2] if len(f) > 2 else "")
             elif len(f) >= 4 and f[0] == "M" and f[1] == "N":
                 self.lockout(f[2], f[3])
+            elif len(f) == 3 and f[0] == "M" and f[1] == "U" and f[2] in ("now", "later"):
+                self.on_update(f[2])
             elif len(f)==3 and f[0]=="M" and f[1]=="P":
                 self.manual_observation(f[2])
 

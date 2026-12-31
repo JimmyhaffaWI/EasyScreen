@@ -6,6 +6,7 @@
 #include "net_update.h"
 #include "wifi_editor.h"
 #include "wifi_scan.h"
+#include "update_prompt.h"
 #include <esp_wifi.h>
 #include "strata_menu.h"
 #include "rtc_bm8563.h"
@@ -1383,6 +1384,8 @@ static void loop(const View& v){
   previous=presentation;
  }
  if(alert&&menuOpen&&!(CROWPANEL_UNIDEN&&DEMO_MODE)){if(wifiScanning)releaseWifiScan(true);wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
+ const auto upd=piUpdateView();
+ const bool updShown=upd.state&&!alert&&!menuOpen&&pv.link==1;
  static crowtouch::Tap tap;
  if(pollWifiScan()&&tap.tracking)tap.canceled=true;
  const bool piConnected=pv.link==1;
@@ -1460,8 +1463,14 @@ static void loop(const View& v){
   static uint32_t unidenTouchStarted=0;
   if(sample&&!tap.tracking)unidenTouchStarted=millis();
 #endif
-  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,menuOpen?1+menuPage:alert?(multi?110:100+static_cast<int>(presentation)):0,touchRotation)){
+  if(tap.update(sample,xt::pressed(),xt::invalid(),x,y,menuOpen?1+menuPage:updShown?200+upd.state:alert?(multi?110:100+static_cast<int>(presentation)):0,touchRotation)){
    const int ux=tap.x*320/480,uy=tap.y*240/320;
+   if(updShown){
+    const auto answer=crowupdate::hit(upd.state,upd.starting,ux,uy);
+    if(answer==crowupdate::Action::Now)piUpdateNow();
+    else if(answer==crowupdate::Action::Later)piUpdateLater();
+    else if(answer==crowupdate::Action::Close)piUpdateClose(upd.state);
+   }else{
 #if CROWPANEL_HORIZON
    if(menuOpen)menuTap(ux,uy);
    else{
@@ -1533,6 +1542,7 @@ static void loop(const View& v){
     Serial.printf("[lvgl touch] panel=%d x=%d y=%d\n",gStrataPanel,tap.x,tap.y);
    }
 #endif
+   }
   }
  }
  runtime.orient(croworientation::forLayout(gLayout,menuOpen));
@@ -1544,6 +1554,24 @@ static void loop(const View& v){
   classicLive.invalidate();
 #endif
   if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;
+ }
+ static char updDrawn[48]="";
+ if(updShown){
+  char key[48];snprintf(key,sizeof key,"%c%d%s",upd.state,(int)upd.starting,upd.text);
+  if(strcmp(key,updDrawn)){
+   strlcpy(updDrawn,key,sizeof updDrawn);
+   renderer->beginFrame();crowupdate::draw(*renderer,upd.state,upd.text,upd.starting);renderer->endFrame();
+  }
+  runtime.service();return;
+ }
+ if(updDrawn[0]){                       // closed: the look redraws everything
+  updDrawn[0]=0;live.invalidate();
+#if CROWPANEL_HORIZON
+  horizonLive.invalidate();
+#endif
+#if CROWPANEL_NATIVE_RADAR
+  classicLive.invalidate();
+#endif
  }
 #if CROWPANEL_HORIZON
  horizonLive.render(*renderer,horizonData);runtime.service();return;

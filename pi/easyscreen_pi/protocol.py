@@ -6,6 +6,7 @@
   S|uptime|ble/s|wifi/s|tracked                  status, every 30 s
   N|ip|wifi name                                 the Pi box's network (its phone page address), on change
   U|proto|addr|rssi|pub|company|uuid16s|name     a strong device that matched no rule (Spotter -> Pi only, for learning)
+  O|state|text                                   Pi update: ? offer, R installing, D done, E failed, - none
   # text                                         a note (never sent to the display)
 
 proto: b Bluetooth, w Wi-Fi, r radio (the Pi box's SDR). cat: P police, R road camera, F fleet router, C camera,
@@ -80,6 +81,10 @@ def health(down_names):
     """W|<how many inputs are down>|<their names, comma separated>: the display marks "+PI ?" while any is down."""
     names = ",".join(clean(n, 16).replace(",", " ") for n in down_names)
     return "W|%d|%s" % (len(down_names), clean(names, 60))
+
+
+def update(state, text):
+    return "O|%s|%s" % (state or "-", clean(text, 40))
 
 
 def net(ip, ssid):

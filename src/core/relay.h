@@ -872,6 +872,10 @@ static void spotSpeedNotify() {
     if (gPiMark[0] && n + strlen(gPiMark) < sizeof line) { strlcat(line, gPiMark, sizeof line); gPiMark[0] = 0; }   // NOT POLICE (spotter_link.h)
   }
   spotNotify(line);
+  // The answer on the Pi's update screen, once.
+  char answer = 0;
+  { Guard gd; answer = gPiUpdAnswer; gPiUpdAnswer = 0; }
+  if (answer) spotNotify(answer == 'n' ? "M|U|now\n" : "M|U|later\n");
   // Separate short packet fits the minimum ATT payload.
   char mark[20]="";
   {

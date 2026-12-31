@@ -147,6 +147,8 @@ Navigation index, not a call graph; inspect the selected file before editing. Ad
 - `pi/easyscreen-pi.service`
 - `pi/easyscreen_pi/__init__.py`
 - `pi/easyscreen_pi/__main__.py`
+- `pi/easyscreen_pi/autoupdate.py` — power-up update check and the display's NOW / LATER; `pi/tests/test_autoupdate.py`.
+- `src/boards/crowpanel/update_prompt.h` — that screen on the CrowPanel; `test/crowpanel_update_prompt/test_prompt.cpp`.
 - `pi/easyscreen_pi/branding.py`
 - `pi/easyscreen_pi/config.py`
 - `pi/easyscreen_pi/control.py`
