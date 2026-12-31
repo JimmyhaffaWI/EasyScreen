@@ -15,6 +15,8 @@
 #define BOARD_NAME "crowpanel_horizon"
 #elif defined(CROWPANEL_REDLINE) && CROWPANEL_REDLINE   // built on the Classic flag, so it is tested first
 #define BOARD_NAME "crowpanel_redline"
+#elif defined(CROWPANEL_SCOPE) && CROWPANEL_SCOPE
+#define BOARD_NAME "crowpanel_scope"
 #elif defined(CROWPANEL_CLASSIC) && CROWPANEL_CLASSIC
 #define BOARD_NAME "crowpanel_classic"
 #elif defined(CROWPANEL_LVGL_EXPERIMENTAL) && CROWPANEL_LVGL_EXPERIMENTAL && !defined(CROWPANEL_LVGL_PRODUCTION)

@@ -123,6 +123,34 @@ public:
   for(int i=1;i<3;i++){if(p[i].x<l)l=p[i].x;if(p[i].x>r)r=p[i].x;if(p[i].y<t)t=p[i].y;if(p[i].y>bt)bt=p[i].y;}
   mark(l,t,r-l+1,bt-t+1);
  }
+ // Scope look: rings, lines and its own font. mark=false draws without asking for a repaint (the sweep repaints
+ // only its wedge; the grid drawn back under it is unchanged elsewhere).
+ void nativeRing(int x,int y,int r,int width,unsigned color,bool repaint=true){
+  lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
+  d.radius=LV_RADIUS_CIRCLE;d.bg_opa=LV_OPA_TRANSP;
+  d.border_width=width;d.border_color=lv_color_hex(color);d.border_opa=LV_OPA_COVER;
+  lv_canvas_draw_rect(canvas_,x-r,y-r,2*r+1,2*r+1,&d);
+  if(repaint)mark(x-r,y-r,2*r+1,2*r+1);
+ }
+ void nativeLine(int x0,int y0,int x1,int y1,int width,unsigned color,bool repaint=true){
+  lv_point_t p[]={{(lv_coord_t)x0,(lv_coord_t)y0},{(lv_coord_t)x1,(lv_coord_t)y1}};
+  lv_draw_line_dsc_t d;lv_draw_line_dsc_init(&d);d.color=lv_color_hex(color);d.width=width;
+  lv_canvas_draw_line(canvas_,p,2,&d);
+  if(repaint)mark((x0<x1?x0:x1)-width,(y0<y1?y0:y1)-width,(x0<x1?x1-x0:x0-x1)+2*width+1,(y0<y1?y1-y0:y0-y1)+2*width+1);
+ }
+ // The first font of the list (largest first) that fits; align -1 left, 0 centre, 1 right.
+ void nativeFontText(int x,int y,int w,int h,const char* s,unsigned color,const lv_font_t* const* fonts,int count,int align,unsigned back){
+  nativeRect(x,y,w,h,back);
+  if(!s[0])return;
+  lv_draw_label_dsc_t d;lv_draw_label_dsc_init(&d);d.color=lv_color_hex(color);
+  lv_point_t measured{};
+  for(int i=0;i<count;i++){
+   d.font=fonts[i];lv_txt_get_size(&measured,s,d.font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+   if(measured.x<=w&&measured.y<=h)break;
+  }
+  d.align=align<0?LV_TEXT_ALIGN_LEFT:align>0?LV_TEXT_ALIGN_RIGHT:LV_TEXT_ALIGN_CENTER;
+  lv_canvas_draw_text(canvas_,x,y+(h-lv_font_get_line_height(d.font))/2,w,&d,s);mark(x,y,w,h);
+ }
  void nativeText(int x,int y,int w,int h,const char* s,unsigned color,int size,unsigned back){
   nativeRect(x,y,w,h,back);
   lv_draw_label_dsc_t d;lv_draw_label_dsc_init(&d);d.color=lv_color_hex(color);

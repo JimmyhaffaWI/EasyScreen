@@ -21,8 +21,8 @@ static const char* const partNames[PARTS]={"Arrows","Info box","Frequency","Band
 static const unsigned char defaults[PARTS]={0,0,0,0,0,7};
 static const unsigned pal[8]={0xFF1E14,0xFF8C00,0xFFDC00,0x2FD35A,0x00D2E6,0x1E78FF,0xA35BFF,0xFFFFFF};
 static const char* const palNames[8]={"Red","Orange","Yellow","Green","Cyan","Blue","Violet","White"};
-constexpr Rect model(){return {26,4,170,34};}
-constexpr Rect phone(){return {278,4,120,34};}
+constexpr Rect model(){return {26,1,170,22};}
+constexpr Rect phone(){return {26,23,170,21};}
 constexpr Rect menu(){return {404,2,74,40};}
 constexpr Rect speed(){return {34,70,116,120};}
 constexpr Rect number(){return {158,70,152,120};}
@@ -34,7 +34,9 @@ constexpr Rect meter(){return {382,70,62,120};}        // 8 bars, 6 px wide, 2 p
 
 inline bool hasMute(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0];}
 inline bool hasLock(const Data& d){return hasMute(d)&&d.lock[0];}
-inline Action tapAt(const Data& d,int x,int y){
+constexpr Rect piButton(){return {282,2,116,42};}   // log a police sighting to the Pi by hand
+inline Action tapAt(const Data& d,int x,int y,bool pi=false){
+ if(pi&&piButton().contains(x,y))return Action::ManualPi;
  if(d.mode==Mode::Idle)return menu().contains(x,y)?Action::Menu:Action::None;
  if(hasLock(d)&&lock().contains(x,y))return Action::Lock;
  if(!hasMute(d))return Action::None;
@@ -57,6 +59,24 @@ public:
  unsigned char col[PARTS]={0,0,0,0,0,7};
  unsigned part(int i)const{return pal[col[i]&7];}
  bool showArrows=true;                                                 // false: a detector with no arrows
+ bool piAvailable=false;                                               // a healthy Pi is linked: show the PI button
+ char piLabel[12]="PI LOG";                                            // LOGGING / LOGGED / NOT SAVED after a tap
+ Action tap(const Data& d,int x,int y)const{return tapAt(d,x,y,piAvailable);}
+ // Menu colors and the settings page (the same calls every CrowPanel own look offers).
+ static constexpr unsigned menuTile=redlineStyle::menuTile,menuButton=0x3A0E0E;
+ static const char* title(){return "REDLINE COLORS";}
+ const char* summary()const{return "Redline";}
+ unsigned accent()const{return red;}
+ static int count(){return PARTS;}
+ static const char* name(int i){return partNames[i];}
+ static int choices(int,const char* const*& names){names=palNames;return 8;}
+ int get(int i)const{return col[i]&7;}
+ void set(int i,int v){col[i]=v&7;invalidate();}
+ unsigned valueColor(int i)const{return part(i);}
+ void reset(){for(int i=0;i<PARTS;i++)col[i]=defaults[i];invalidate();}
+ // The same preference as the T4-S3 and CYD Redline colors.
+ template<class P> void load(P& p){unsigned char t[PARTS];if(p.getBytes("rlcol",t,PARTS)==PARTS)for(int i=0;i<PARTS;i++)col[i]=t[i]&7;}
+ template<class P> void save(P& p)const{p.putBytes("rlcol",col,PARTS);}
  void invalidate(){valid_=false;}
  template<class R> void render(R& g,const Data& d,uint32_t){
   g.beginFrame();
@@ -154,6 +174,15 @@ public:
    if(hasLock(d)){
     g.nativeFrame(lock().x,lock().y,lock().w,lock().h,red);
     text(g,{lock().x+8,lock().y+8,lock().w-16,lock().h-16},d.lock,white,1);
+   }
+  }
+  snprintf(key,sizeof key,"%d|%s",(int)piAvailable,piLabel);
+  if(g.changed(10,key)){
+   box(g,piButton(),black);
+   if(piAvailable){
+    const Rect b=piButton();
+    g.nativeFrame(b.x,b.y,b.w,b.h,0x448AFF);
+    text(g,{b.x+6,b.y+6,b.w-12,b.h-12},piLabel,white,0);
    }
   }
   g.endFrame();

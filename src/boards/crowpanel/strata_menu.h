@@ -35,7 +35,7 @@ struct Rows {
   return i<count&&(y-rowTop)%rowStep<rowHeight?items[i]:Item::None;
  }
 };
-inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uniden=false,bool horizon=false){
+inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uniden=false,bool horizon=false,bool scope=false){
  Rows r{};
  using I=Item;
  switch(page){
@@ -45,7 +45,7 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
    r.add(I::OpenSystem);break;
   case Display:
    if(horizon){r.add(I::Brightness);r.add(I::HorizonScene);r.add(I::Layout);if(piConnected)r.add(I::PiStatus);break;}
-   r.add(I::Brightness);r.add(I::InfoPanel);r.add(I::Accent);
+   r.add(I::Brightness);if(!scope)r.add(I::InfoPanel);r.add(I::Accent);
    r.add(I::Layout);
    if(uniden)r.add(I::ScanBar);
    else if(!classic)r.add(I::OpenVehicle);
