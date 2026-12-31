@@ -1,14 +1,14 @@
 {
- "build_real": "Dec 31 2026 17:28:31",
+ "build_real": "Dec 31 2026 19:39:29",
  "board_real": "t4s3_strata",
  "file_real": "t4s3_strata-update.bin",
- "size_real": 2494944,
- "md5_real": "471b212dbaf8a660d5fd085c4349f9ee",
- "sha256_real": "fc448cfd3a7dfe96a09e5f6e5bab712a6a95c43206c065a47e581f15c50c0bb2",
- "build_demo": "Dec 31 2026 17:28:09",
+ "size_real": 2495008,
+ "md5_real": "5de624e435be9195c482a3d9363035a3",
+ "sha256_real": "c639ea7df2ce5531fb49b9afe6c94d7b8869d2d7ac72f586b27f30cc4a69db1a",
+ "build_demo": "Dec 31 2026 19:39:27",
  "board_demo": "t4s3_strata",
  "file_demo": "t4s3_strata_demo-update.bin",
- "size_demo": 2199920,
- "md5_demo": "394b272568700e7657573e1faf02d5d8",
- "sha256_demo": "1b5c4c4eaaf4aad28c1bddb8bedd6a4a7b8e45e56745ab673fb55d56495a5d60"
+ "size_demo": 2199968,
+ "md5_demo": "6023ab60def09bcbaae2ed4bb2f582cc",
+ "sha256_demo": "2c5451f71f8b4223cb70e87986cbbae265f1801ee0cf72520b4f62c5909635f4"
 }
