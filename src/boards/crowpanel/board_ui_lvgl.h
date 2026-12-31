@@ -30,6 +30,12 @@
 #if CROWPANEL_UNIDEN
 #include "uniden_native.h"
 #endif
+#ifndef CROWPANEL_REDLINE
+#define CROWPANEL_REDLINE 0
+#endif
+#if CROWPANEL_REDLINE
+#include "redline_native.h"
+#endif
 
 namespace ui {
 static CrowDisplay lcd;
@@ -39,6 +45,8 @@ static crowrender::LiveStrata live;
 #if CROWPANEL_NATIVE_RADAR
 #if CROWPANEL_UNIDEN
 static crowuniden::Live classicLive;
+#elif CROWPANEL_REDLINE
+static crowredline::Live classicLive;
 #else
 static crowclassic::Live classicLive;
 #endif
@@ -1496,6 +1504,8 @@ static void loop(const View& v){
     const bool hold=!alert&&crowuniden::sensitivityHold(classicData,tap.x,tap.y,unidenTouchStarted,millis());
     if(hold)unidenSensitivity(v,snapshot);
     const auto action=hold?crowclassic::Action::None:crowuniden::hit(classicData,tap.x,tap.y);
+#elif CROWPANEL_REDLINE
+    const auto action=crowredline::tapAt(classicData,tap.x,tap.y);
 #else
     const auto action=crowclassic::hit(classicData,tap.x,tap.y);
 #endif
@@ -1576,6 +1586,10 @@ static void loop(const View& v){
 #if CROWPANEL_HORIZON
  horizonLive.render(*renderer,horizonData);runtime.service();return;
 #elif CROWPANEL_NATIVE_RADAR
+#if CROWPANEL_REDLINE
+ // No arrows for a detector that has none (R4 / R4W, most Escort and Cobra models).
+ classicLive.showArrows=!(gModelTxt[0]=='R'&&gModelTxt[1]=='4')&&!(gEscActive&&esc::arrowsForModel(gModelTxt)==esc::HAS_ARROWS_NO);
+#endif
  classicLive.render(*renderer,classicData,millis());runtime.service();return;
 #else
  const auto data=strataData(v,snapshot,pv);

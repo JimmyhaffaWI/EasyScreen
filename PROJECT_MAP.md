@@ -70,6 +70,7 @@ Navigation index, not a call graph; inspect the selected file before editing. Ad
 - `src/boards/crowpanel/touch.h`
 - `src/boards/crowpanel/touch_logic.h`
 - `src/boards/crowpanel/uniden_font_OFL.txt`
+- `src/boards/crowpanel/redline_native.h`
 - `src/boards/crowpanel/uniden_native.h`
 - `src/boards/crowpanel/uniden_numbers.c`
 - `src/boards/crowpanel/wifi_editor.h`
@@ -244,6 +245,7 @@ Navigation index, not a call graph; inspect the selected file before editing. Ad
 - `test/crowpanel_native/test_layout.cpp`
 - `test/crowpanel_rtc/test_calendar.cpp`
 - `test/crowpanel_strata_menu/test_menu.cpp`
+- `test/crowpanel_redline/test_redline.cpp`
 - `test/crowpanel_uniden/test_uniden.cpp`
 - `test/crowpanel_wifi_editor/test_wifi_editor.cpp`
 - `test/crowpanel_wifi_scan/test_scan.cpp`
