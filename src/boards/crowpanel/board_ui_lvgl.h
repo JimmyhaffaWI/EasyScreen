@@ -11,6 +11,9 @@
 #include "strata_menu.h"
 #include "rtc_bm8563.h"
 #include "../theme_opts.h"
+#ifndef CROWPANEL_ALL
+#define CROWPANEL_ALL 0
+#endif
 #ifndef CROWPANEL_CLASSIC
 #define CROWPANEL_CLASSIC 0
 #endif
@@ -20,14 +23,14 @@
 #ifndef CROWPANEL_HORIZON
 #define CROWPANEL_HORIZON 0
 #endif
-#if CROWPANEL_HORIZON
+#if CROWPANEL_HORIZON || CROWPANEL_ALL
 #include "horizon_native.h"
 #endif
 #define CROWPANEL_NATIVE_RADAR (CROWPANEL_CLASSIC || CROWPANEL_UNIDEN)
 #if CROWPANEL_NATIVE_RADAR
 #include "classic_native.h"
 #endif
-#if CROWPANEL_UNIDEN
+#if CROWPANEL_UNIDEN || CROWPANEL_ALL
 #include "uniden_native.h"
 #endif
 #ifndef CROWPANEL_REDLINE
@@ -41,9 +44,6 @@
 #endif
 #ifndef CROWPANEL_NEXUS
 #define CROWPANEL_NEXUS 0
-#endif
-#ifndef CROWPANEL_ALL
-#define CROWPANEL_ALL 0
 #endif
 #define CROWPANEL_OWNLOOK (CROWPANEL_REDLINE || CROWPANEL_SCOPE || CROWPANEL_VALENTINE || CROWPANEL_NEXUS || CROWPANEL_ALL)   // a look with its own drawing and settings
 #if CROWPANEL_ALL
@@ -86,24 +86,39 @@ static crowclassic::Live classicLive;
 #endif
 static void classicLoad();
 #endif
+#define HAS_UNIDEN (CROWPANEL_UNIDEN || CROWPANEL_ALL)
+#define HAS_HORIZON (CROWPANEL_HORIZON || CROWPANEL_ALL)
+#define HAS_STRATA ((!CROWPANEL_NATIVE_RADAR && !CROWPANEL_HORIZON) || CROWPANEL_ALL)
 #if CROWPANEL_ALL
+#define IS_STRATA (classicLive.look()==crowswitch::Strata)
+#define IS_UNIDEN (classicLive.look()==crowswitch::Uniden)
+#define IS_HORIZON (classicLive.look()==crowswitch::Horizon)
+#define IS_NATIVE (crowswitch::lookFamily(classicLive.look())==1)
+#define LOOK_IS_CLASSIC (classicLive.isClassic()||IS_UNIDEN)
 #define LOOK_NO_INFO (!classicLive.hasInfoBox())
-#define LOOK_IS_CLASSIC classicLive.isClassic()
+static crowuniden::Live unidenLive;
 #else
-#define LOOK_NO_INFO (CROWPANEL_SCOPE||CROWPANEL_VALENTINE)
+#define IS_STRATA (!CROWPANEL_NATIVE_RADAR && !CROWPANEL_HORIZON)
+#define IS_UNIDEN CROWPANEL_UNIDEN
+#define IS_HORIZON CROWPANEL_HORIZON
+#define IS_NATIVE CROWPANEL_NATIVE_RADAR
 #define LOOK_IS_CLASSIC false
+#define LOOK_NO_INFO (CROWPANEL_SCOPE||CROWPANEL_VALENTINE)
+#if CROWPANEL_UNIDEN
+#define unidenLive classicLive
+#endif
 #endif
 static int gStrataPanel=0,gStrataBrand=0,gStrataLogo=0,gStrataZone=0;
 static int gStAccent=0,gStPiMode=0;
 static bool gStrata12h=true;
 static crowrtc::Status rtcStatus=crowrtc::Status::Unavailable;
 static bool gAlertBtns=true;
-#if CROWPANEL_HORIZON
+#if HAS_HORIZON
 static crowhorizon::Live horizonLive;
 static unsigned horizonScene=0;
 #endif
 static char gStrataModel[24]="";
-#if !CROWPANEL_NATIVE_RADAR && !CROWPANEL_HORIZON
+#if HAS_STRATA
 #include "../strata_data.h"
 #endif
 // Copy telemetry under the core lock; render only after releasing it.
@@ -116,16 +131,19 @@ static void cfgExtra(){Serial.print(" ui=lvgl-experimental opts=1");}
 static bool command(const char* c);   // the look's settings over USB, below
 static void setBrightness(uint8_t duty){ledcWrite(0,duty);}
 static void requestRebuild(){live.invalidate();
-#if CROWPANEL_HORIZON
+#if HAS_HORIZON
  horizonLive.invalidate();
 #endif
 #if CROWPANEL_NATIVE_RADAR
  classicLive.invalidate();
 #endif
+#if CROWPANEL_ALL
+ unidenLive.invalidate();
+#endif
 }
 static void setLayout(int){requestRebuild();}
 static void begin(){
-#if CROWPANEL_HORIZON
+#if HAS_HORIZON
  horizonScene=prefs.getUChar("hzscene",0)&3;
 #endif
 #if CROWPANEL_NATIVE_RADAR
@@ -136,7 +154,7 @@ static void begin(){
  gStrataLogo=strata::logoStyle(prefs.getUChar("stlogo",0));
  gStrataZone=strata::zone(prefs.getUChar("stzone",0));
  gStrata12h=prefs.getUChar("st12h",1)!=0;
- gAlertBtns=CROWPANEL_UNIDEN||prefs.getBool("btns",true);
+ gAlertBtns=IS_UNIDEN||prefs.getBool("btns",true);
  gStAccent=strata::colorIndex(prefs.getUChar("staccent",0));
  gStPiMode=strata::piMode(prefs.getUChar("stpimode",0));
  strlcpy(gStrataModel,prefs.getString("stmodel","").c_str(),sizeof gStrataModel);
@@ -162,7 +180,7 @@ static int menuBonds=-2;
 #if CROWPANEL_NATIVE_RADAR
 static bool classicInfoMatch=true,classicClockPanel=false,classicOwnColors=false;
 static int classicFrameColor=5;
-#if CROWPANEL_UNIDEN
+#if HAS_UNIDEN
 static bool unidenScanBar=true;
 static uint8_t unidenInfoExtra=0; // 1 speed + heading, 2 altitude
 #endif
@@ -171,9 +189,9 @@ static constexpr int CLASSIC_INFO=21,CLASSIC_COLORS=22;
 static const char* classicInfoName(){
  if(classicClockPanel)return "Clock";
  if(classicInfoMatch)return "Match detector";
-#if CROWPANEL_UNIDEN
- if(unidenInfoExtra==1)return "Speed + heading";
- if(unidenInfoExtra==2)return "Altitude";
+#if HAS_UNIDEN
+ if(IS_UNIDEN&&unidenInfoExtra==1)return "Speed + heading";
+ if(IS_UNIDEN&&unidenInfoExtra==2)return "Altitude";
 #endif
  if(gInfo>=0&&gInfo<IB_N)return IB_NAME[gInfo];
 #ifdef HAVE_BRANDS
@@ -187,22 +205,22 @@ static int classicAb(r8::BandGrp b){
 }
 static unsigned classicArrow(const r8::DetSettings& d,r8::BandGrp b,char dir){
  if(classicOwnColors)return r8::ARROW_PALETTE[gArrowCol[classicAb(b)]%7];
- if(CROWPANEL_UNIDEN&&gV1Active)return 0xFF2A1E;
+ if(IS_UNIDEN&&gV1Active)return 0xFF2A1E;
  const uint8_t v=b==r8::BG_LASER?(dir=='R'&&d.laserArrowR!=0xff?d.laserArrowR:d.laserArrowF)
   :(dir=='R'&&d.rearArrow[b]!=0xff?d.rearArrow[b]:d.arrow[b]);
  return r8::ARROW_PALETTE[v%7];
 }
 static unsigned classicBand(const r8::DetSettings& d,r8::BandGrp b,char dir,int strength){
- if(classicOwnColors||b==r8::BG_LASER||(CROWPANEL_UNIDEN&&gV1Active))return classicArrow(d,b,dir);
+ if(classicOwnColors||b==r8::BG_LASER||(IS_UNIDEN&&gV1Active))return classicArrow(d,b,dir);
  const uint8_t v=d.bandCol[b];
  return v==r8::BANDCOL_SIGNAL?crowclassic::segment(strength>0?strength-1:0):
   v==r8::BANDCOL_ARROW?classicArrow(d,b,dir):r8::ARROW_PALETTE[(v-1)%7];
 }
-static unsigned classicAccent(const r8::DetSettings& d){return CROWPANEL_UNIDEN&&gV1Active&&!classicOwnColors?0xFF2A1E:r8::BG_PALETTE[(classicOwnColors?classicFrameColor:d.bgColor)&7];}
+static unsigned classicAccent(const r8::DetSettings& d){return IS_UNIDEN&&gV1Active&&!classicOwnColors?0xFF2A1E:r8::BG_PALETTE[(classicOwnColors?classicFrameColor:d.bgColor)&7];}
 static void classicLoad(){
  classicInfoMatch=prefs.getBool("ibmatch",true);
  classicClockPanel=prefs.getBool("clclock",false);
-#if CROWPANEL_UNIDEN
+#if HAS_UNIDEN
  unidenScanBar=prefs.getBool("uscan",true);
  unidenInfoExtra=prefs.getUChar("uiboxextra",0);
  if(unidenInfoExtra>2)unidenInfoExtra=0;
@@ -252,16 +270,17 @@ static void lookSettingsTap(int x,int y){
 #endif
 static unsigned menuAccent();
 static int classicChoice(int i){
-#if CROWPANEL_UNIDEN
- // Common numeric choices first, then the same logo/brand IDs as Classic.
- const int first[]={-1,IB_SPEED,-3,IB_VOLT,IB_COMPASS,-4,-2};
- if(i>=0&&i<7)return first[i];
- return i-7+IB_LOGO1;
-#else
+#if HAS_UNIDEN
+ if(IS_UNIDEN){
+  // Common numeric choices first, then the same logo/brand IDs as Classic.
+  const int first[]={-1,IB_SPEED,-3,IB_VOLT,IB_COMPASS,-4,-2};
+  if(i>=0&&i<7)return first[i];
+  return i-7+IB_LOGO1;
+ }
+#endif
  if(i==0)return -1; // match detector
  if(i==1)return -2; // local clock
  return i-2;
-#endif
 }
 static const char* classicChoiceName(int i){
  const int v=classicChoice(i);
@@ -275,7 +294,14 @@ static const char* classicChoiceName(int i){
 #endif
  return "";
 }
-static constexpr int classicChoiceCount=CROWPANEL_UNIDEN?7+IB_N-IB_LOGO1+NBRANDS:2+IB_N+NBRANDS;
+static constexpr int classicChoiceMax=7+IB_N+NBRANDS;
+static int classicChoiceCount(){return IS_UNIDEN?7+IB_N-IB_LOGO1+NBRANDS:2+IB_N+NBRANDS;}
+static bool classicPicked(int v){        // a specific box (not clock, not match) is the chosen one
+#if HAS_UNIDEN
+ if(IS_UNIDEN)return unidenInfoExtra==1?v==-3:unidenInfoExtra==2?v==-4:v>=0&&gInfo==v;
+#endif
+ return v>=0&&gInfo==v;
+}
 static void drawClassicPicker(){
 #if CROWPANEL_OWNLOOK
  if(menuPage==CLASSIC_COLORS&&!LOOK_IS_CLASSIC){drawLookSettings();return;}
@@ -285,10 +311,10 @@ static void drawClassicPicker(){
 #endif
  const bool info=menuPage==CLASSIC_INFO;
  g.beginFrame();g.rect(0,0,320,240,0);
- g.text(8,0,244,32,info?"INFORMATION BOX":CROWPANEL_UNIDEN?"UNIDEN COLORS":"CLASSIC COLORS",strata::white,1);
+ g.text(8,0,244,32,info?"INFORMATION BOX":IS_UNIDEN?"UNIDEN COLORS":"CLASSIC COLORS",strata::white,1);
  g.textBg(260,0,60,32,"BACK",strata::contrast(a),0,a);
  const int page=info?classicPickerPage:classicColorsPage;
- const int total=info?classicChoiceCount:2+AB_N-CROWPANEL_UNIDEN;
+ const int total=info?classicChoiceCount():2+AB_N-int(IS_UNIDEN);
  for(int row=0;row<4;row++){
   const int i=page*4+row;if(i>=total)break;
   const int y=36+row*40;
@@ -298,11 +324,7 @@ static void drawClassicPicker(){
     const int v=classicChoice(i);
     bool selected=(v==-2&&classicClockPanel)||(v==-1&&!classicClockPanel&&classicInfoMatch);
     if(!classicClockPanel&&!classicInfoMatch){
-#if CROWPANEL_UNIDEN
-     selected=selected||(unidenInfoExtra==1?v==-3:unidenInfoExtra==2?v==-4:v>=0&&gInfo==v);
-#else
-     selected=selected||(v>=0&&gInfo==v);
-#endif
+   selected=selected||classicPicked(v);
     }
     val=selected?"Selected":">";
   }
@@ -324,15 +346,14 @@ static void classicPickerTap(int x,int y){
  if(y<32&&x>=260){menuPage=crowmenu::Display;menuDirty=true;return;}
  const bool info=menuPage==CLASSIC_INFO;
  int& page=info?classicPickerPage:classicColorsPage;
- const int total=info?classicChoiceCount:2+AB_N-CROWPANEL_UNIDEN;
+ const int total=info?classicChoiceCount():2+AB_N-int(IS_UNIDEN);
  if(y>=202&&y<238){if(x>=8&&x<152&&page>0)--page;else if(x>=168&&x<312&&(page+1)*4<total)++page;menuDirty=true;return;}
  if(x<8||x>=312||y<36||y>=196||(y-36)%40>=36)return;
  const int i=page*4+(y-36)/40;if(i>=total)return;
  if(info){
   const int v=classicChoice(i);classicClockPanel=v==-2;classicInfoMatch=v==-1;
-#if CROWPANEL_UNIDEN
-  unidenInfoExtra=v==-3?1:v==-4?2:0;
-  prefs.putUChar("uiboxextra",unidenInfoExtra);
+#if HAS_UNIDEN
+  unidenInfoExtra=!IS_UNIDEN?0:v==-3?1:v==-4?2:0;prefs.putUChar("uiboxextra",unidenInfoExtra);
 #endif
   if(v>=0){gInfo=v;prefs.putUChar("ibox",gInfo);}
   prefs.putBool("clclock",classicClockPanel);prefs.putBool("ibmatch",classicInfoMatch);menuPage=crowmenu::Display;
@@ -344,12 +365,14 @@ static void classicPickerTap(int x,int y){
 #endif
 
 static unsigned menuAccent(){
-#if CROWPANEL_HORIZON
- return HZ_ENV[horizonScene][3];
-#elif CROWPANEL_OWNLOOK
-#if CROWPANEL_ALL
- if(classicLive.isClassic())classicLive.classicTint=classicAccent(snap().det);
+#if HAS_HORIZON
+ if(IS_HORIZON)return HZ_ENV[horizonScene][3];
 #endif
+#if CROWPANEL_ALL
+ if(IS_STRATA)return strata::palette[gStAccent];
+ if(LOOK_IS_CLASSIC)classicLive.classicTint=classicAccent(snap().det);
+#endif
+#if CROWPANEL_OWNLOOK
  return classicLive.accent();
 #elif CROWPANEL_NATIVE_RADAR
  return classicAccent(snap().det);
@@ -929,7 +952,7 @@ static void drawMenu(){
  g.rect(0,0,320,240,strata::bg);
  g.text(8,0,240,32,crowmenu::title(menuPage),strata::white,1);
  g.textBg(260,0,60,32,menuPage==crowmenu::Root?"CLOSE":"BACK",strata::contrast(accent),0,accent);
- const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,LOOK_NO_INFO,CROWPANEL_ALL);
+ const auto rows=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,!IS_STRATA,IS_UNIDEN,IS_HORIZON,LOOK_NO_INFO,CROWPANEL_ALL);
  char brightness[12];snprintf(brightness,sizeof brightness,"%u%%",(unsigned)BR_PCT[gBright]);
  char bonds[24];snprintf(bonds,sizeof bonds,"%d paired",(int)gPhoneBonds);
  const bool wifiConfigured=menuPage==crowmenu::Connections&&prefs.getString("ssid","").length()>0;
@@ -939,10 +962,10 @@ static void drawMenu(){
   const char* value=">";
   switch(item){
    case I::Brightness:value=brightness;break;
-#if CROWPANEL_UNIDEN
+#if HAS_UNIDEN
    case I::ScanBar:value=unidenScanBar?"ON":"OFF";break;
 #endif
-#if CROWPANEL_HORIZON
+#if HAS_HORIZON
    case I::HorizonScene:value=crowhorizon::sceneNames[horizonScene];break;
    case I::PiStatus:value=piView().down?"Needs attention":"Connected";break;
 #endif
@@ -951,14 +974,14 @@ static void drawMenu(){
     value=(int)item-(int)I::LayoutNormal==gLayout?"Selected":"";break;
    case I::InfoPanel:
 #if CROWPANEL_NATIVE_RADAR
- value=classicInfoName();
+ value=IS_STRATA?strata::panels[gStrataPanel]:classicInfoName();
 #else
  value=strata::panels[gStrataPanel];
 #endif
  break;
    case I::Accent:
 #if CROWPANEL_OWNLOOK
- value=!LOOK_IS_CLASSIC?classicLive.summary():classicOwnColors?"Display only":"Match detector";
+ value=IS_STRATA?strata::colorNames[gStAccent]:!LOOK_IS_CLASSIC?classicLive.summary():classicOwnColors?"Display only":"Match detector";
 #elif CROWPANEL_NATIVE_RADAR
  value=classicOwnColors?"Display only":"Match detector";
 #else
@@ -967,8 +990,9 @@ static void drawMenu(){
  break;
 #if CROWPANEL_ALL
    case I::Theme:value=crowswitch::lookNames[classicLive.look()];break;
-   case I::LookClassic:case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:
-    value=(int)item-(int)I::LookClassic==classicLive.look()?"Selected":"";break;
+   case I::LookStrata:case I::LookUniden:case I::LookClassic:case I::LookHorizon:
+   case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:
+    value=(int)item-(int)I::LookStrata==classicLive.look()?"Selected":"";break;
 #endif
    case I::PiIndicator:value=strata::piModes[gStPiMode];break;
    case I::VehicleMake:value=strata::brands[gStrataBrand];break;
@@ -987,11 +1011,19 @@ static void drawMenu(){
   const int y=crowmenu::rowY(i);
   const unsigned panel=kMenuTile;
   g.rect(crowmenu::rowLeft,y,crowmenu::rowWidth,crowmenu::rowHeight,panel);
-  g.textBg(16,y,148,crowmenu::rowHeight,CROWPANEL_NATIVE_RADAR&&item==I::InfoPanel?"Information box":CROWPANEL_NATIVE_RADAR&&item==I::Accent?"Colors":crowmenu::label(item),strata::white,0,panel,true);
+  g.textBg(16,y,148,crowmenu::rowHeight,IS_NATIVE&&item==I::InfoPanel?"Information box":IS_NATIVE&&item==I::Accent?"Colors":crowmenu::label(item),strata::white,0,panel,true);
   g.textBg(166,y,138,crowmenu::rowHeight,value,accent,0,panel);
  }
  g.endFrame();
 }
+#if CROWPANEL_ALL
+static void pickLook(int n){
+ classicLive.pick(prefs,n);
+ gAlertBtns=crowswitch::alertButtonsOn(classicLive.look(),prefs.getBool("btns",true));
+ lookColors();classicColorsPage=0;classicPickerPage=0;
+ requestRebuild();
+}
+#endif
 static void menuTap(int x,int y){
 #if CROWPANEL_NATIVE_RADAR
  if(menuPage==CLASSIC_INFO||menuPage==CLASSIC_COLORS){classicPickerTap(x,y);return;}
@@ -1033,10 +1065,10 @@ static void menuTap(int x,int y){
  if(menuPage==2||menuPage==3){editorTap(x,y);return;}
  if(y<32&&x>=260){
   if(menuPage==crowmenu::Root){menuOpen=false;live.invalidate();return;}
-  menuPage=crowmenu::parent(menuPage);menuDirty=true;return;
+  menuPage=CROWPANEL_ALL&&menuPage==crowmenu::Vehicle?crowmenu::System:crowmenu::parent(menuPage);menuDirty=true;return;
  }
  using I=crowmenu::Item;
- const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,CROWPANEL_CLASSIC,CROWPANEL_UNIDEN,CROWPANEL_HORIZON,LOOK_NO_INFO,CROWPANEL_ALL).hit(x,y);
+ const auto item=crowmenu::rows(menuPage,menuPiConnected,DEMO_MODE,!IS_STRATA,IS_UNIDEN,IS_HORIZON,LOOK_NO_INFO,CROWPANEL_ALL).hit(x,y);
  switch(item){
   case I::OpenDisplay:menuPage=crowmenu::Display;break;
   case I::OpenClock:menuPage=crowmenu::Clock;break;
@@ -1046,12 +1078,12 @@ static void menuTap(int x,int y){
   case I::AlertButtons:gAlertBtns=!gAlertBtns;prefs.putBool("btns",gAlertBtns);live.invalidate();break;
   case I::Brightness:menuPage=15;break;
   case I::ScanBar:
-#if CROWPANEL_UNIDEN
-   unidenScanBar=!unidenScanBar;prefs.putBool("uscan",unidenScanBar);classicLive.invalidate();
+#if HAS_UNIDEN
+   unidenScanBar=!unidenScanBar;prefs.putBool("uscan",unidenScanBar);requestRebuild();
 #endif
    break;
   case I::HorizonScene:
-#if CROWPANEL_HORIZON
+#if HAS_HORIZON
    horizonScene=(horizonScene+1)&3;prefs.putUChar("hzscene",horizonScene);horizonLive.invalidate();
 #endif
    break;
@@ -1061,22 +1093,22 @@ static void menuTap(int x,int y){
    gLayout=(int)item-(int)I::LayoutNormal;prefs.putUChar("layout",(uint8_t)gLayout);menuPage=crowmenu::Display;requestRebuild();break;
   case I::InfoPanel:
 #if CROWPANEL_NATIVE_RADAR
- classicPickerPage=0;menuPage=CLASSIC_INFO;
-#else
- menuPage=13;
+ if(!IS_STRATA){classicPickerPage=0;menuPage=CLASSIC_INFO;break;}
 #endif
+ menuPage=13;
  break;
   case I::Accent:
 #if CROWPANEL_NATIVE_RADAR
- classicColorsPage=0;menuPage=CLASSIC_COLORS;
-#else
- menuPage=12;
+ if(!IS_STRATA){classicColorsPage=0;menuPage=CLASSIC_COLORS;break;}
 #endif
+ menuPage=12;
  break;
 #if CROWPANEL_ALL
   case I::Theme:menuPage=crowmenu::Themes;break;
-  case I::LookClassic:case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:
-   classicLive.pick(prefs,(int)item-(int)I::LookClassic);lookColors();classicColorsPage=0;menuPage=crowmenu::Display;requestRebuild();break;
+  case I::MoreThemes:menuPage=crowmenu::Themes2;break;
+  case I::LookStrata:case I::LookUniden:case I::LookClassic:case I::LookHorizon:
+  case I::LookRedline:case I::LookScope:case I::LookValentine:case I::LookNexus:
+   pickLook((int)item-(int)I::LookStrata);menuPage=crowmenu::Display;break;
 #endif
   case I::PiIndicator:gStPiMode=(gStPiMode+1)%3;prefs.putUChar("stpimode",gStPiMode);live.invalidate();break;
   case I::VehicleMake:brandPage=gStrataBrand/BRAND_PAGE_SIZE;menuPage=11;break;
@@ -1106,7 +1138,7 @@ static int mutePending=-1;
 static uint32_t mutePendingMs=0;
 #if CROWPANEL_NATIVE_RADAR
 static uint32_t classicDisarmMs=0;
-#if CROWPANEL_UNIDEN
+#if HAS_UNIDEN
 static crowuniden::LockMemory unidenLocks;
 static crowuniden::StableSlots unidenSlots;
 static esc::SpeedSeen unidenSpeedSeen;
@@ -1146,6 +1178,7 @@ static void alertTap(const View& v,int x,int y){
  const bool laser=r8::bandGroup(a.band)==r8::BG_LASER;
  bool jam=false;
 #if CROWPANEL_NATIVE_RADAR
+ if(IS_NATIVE){
  jam=laser&&a.hasRcv;
  if(laser){
   if(x>=160||y<32)return;
@@ -1153,29 +1186,30 @@ static void alertTap(const View& v,int x,int y){
    queueDetectorCommand("BTreqMUTE:4");classicDisarmMs=millis();return;
   }
  }
+ }else if(laser)return;
 #else
  if(laser)return;
 #endif
- const bool locked=a.muteVal==3||a.muteVal==4||(CROWPANEL_UNIDEN&&escAlertLocked(a));
-#if CROWPANEL_UNIDEN
- if(y>=203&&x>=160&&gEscActive){
+ const bool locked=a.muteVal==3||a.muteVal==4||(IS_UNIDEN&&escAlertLocked(a));
+#if HAS_UNIDEN
+ if(IS_UNIDEN&&y>=203&&x>=160&&gEscActive){
   if(!laser&&escLockButton(a)){char cmd[32];snprintf(cmd,sizeof cmd,"ESCreqLOCK:%d",locked?0:1);queueDetectorCommand(cmd);}
   return;
  }
 #endif
- const std::string code=(!laser&&!gV1Active&&!(CROWPANEL_UNIDEN&&gEscActive)&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
+ const std::string code=(!laser&&!gV1Active&&!(IS_UNIDEN&&gEscActive)&&(locked||r8::canLockOut(s.det,a.band)))?r8::lockoutCode(a.band,a.freqStr):std::string();
  if(y>=203&&x>=160&&!code.empty()){
   char cmd[80];snprintf(cmd,sizeof cmd,"BTreqMMEM:%d,%s",locked?0:1,code.c_str());
   queueDetectorCommand(cmd);
-#if CROWPANEL_UNIDEN
-  if(locked&&a.hasFreq)unidenLocks.forget(r8::bandGroup(a.band),(int)lroundf(a.freqGhz*1000000));
+#if HAS_UNIDEN
+  if(IS_UNIDEN&&locked&&a.hasFreq)unidenLocks.forget(r8::bandGroup(a.band),(int)lroundf(a.freqGhz*1000000));
 #endif
   return;
  }
- if(y<32||(CROWPANEL_UNIDEN&&x>=160))return;
+ if(y<32||(IS_UNIDEN&&x>=160))return;
  bool muted=muteObserve(a,jam);
  if(mutePending>=0&&millis()-mutePendingMs<8000)muted=mutePending==1;
- if(CROWPANEL_UNIDEN&&gEscActive&&!gEscToggle&&muted)return;
+ if(IS_UNIDEN&&gEscActive&&!gEscToggle&&muted)return;
  queueDetectorCommand(muted?"BTreqMUTE:0":"BTreqMUTE:1");
  mutePending=muted?0:1;mutePendingMs=millis();muteUser(!muted);
 }
@@ -1184,7 +1218,7 @@ static std::string alertBandLabel(const r8::Alert& a){
  if(r8::bandGroup(a.band)==r8::BG_GATSO)return "GATSO "+a.band;
  return r8::prettyBand(a.band);
 }
-#if CROWPANEL_HORIZON
+#if HAS_HORIZON
 #include "horizon_data.h"
 #endif
 #if CROWPANEL_NATIVE_RADAR
@@ -1193,9 +1227,9 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
  Data d;d.accent=classicAccent(s.det);d.bandColor=d.accent;
  const bool fresh=v.connected&&v.mode!=M_NODATA&&v.mode!=M_SEARCH;
  const auto& t=s.tel;const bool kmh=s.det.kmh;
- int left=classicInfoMatch?(CROWPANEL_UNIDEN&&gV1Active?r8::LD_VOLTAGE:s.det.leftDisplay):gInfo==IB_VOLT?r8::LD_VOLTAGE:gInfo==IB_COMPASS?r8::LD_COMPASS:r8::LD_SPEED;
-#if CROWPANEL_UNIDEN
- if(!classicInfoMatch&&!classicClockPanel){
+ int left=classicInfoMatch?(IS_UNIDEN&&gV1Active?r8::LD_VOLTAGE:s.det.leftDisplay):gInfo==IB_VOLT?r8::LD_VOLTAGE:gInfo==IB_COMPASS?r8::LD_COMPASS:r8::LD_SPEED;
+#if HAS_UNIDEN
+ if(IS_UNIDEN&&!classicInfoMatch&&!classicClockPanel){
   if(unidenInfoExtra==1)left=r8::LD_SPEED_COMPASS;
   else if(unidenInfoExtra==2)left=r8::LD_ALTITUDE;
  }
@@ -1204,8 +1238,8 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   strata::Data clock;strata::clockText(clock,time(nullptr),gStrataZone,gStrata12h);
   snprintf(d.info,sizeof d.info,"%s",clock.clock);snprintf(d.infoTop,sizeof d.infoTop,"CLOCK");
  }else if(!classicInfoMatch&&gInfo>=IB_LOGO1
-#if CROWPANEL_UNIDEN
-   &&!unidenInfoExtra
+#if HAS_UNIDEN
+   &&!(IS_UNIDEN&&unidenInfoExtra)
 #endif
  ){
   snprintf(d.info,sizeof d.info,"%s",classicInfoName());
@@ -1242,7 +1276,7 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   const bool laser=bg==r8::BG_LASER;
   const bool jam=laser&&a.hasRcv;
   d.jamming=activeJamming(jam,a.alertId,classicDisarmPending());
-  d.locked=a.muteVal==3||a.muteVal==4||(CROWPANEL_UNIDEN&&escAlertLocked(a));d.muted=a.muteVal>=2&&a.muteVal<=6;
+  d.locked=a.muteVal==3||a.muteVal==4||(IS_UNIDEN&&escAlertLocked(a));d.muted=a.muteVal>=2&&a.muteVal<=6;
   d.bandColor=d.locked?grey:d.muted?dim(classicBand(s.det,bg,a.dir,a.strength),55):classicBand(s.det,bg,a.dir,a.strength);
   d.arrowColor=d.locked?grey:d.muted?dim(classicArrow(s.det,bg,a.dir),45):classicArrow(s.det,bg,a.dir);
   d.frequencyColor=d.locked?grey:d.muted?dim(amber,55):amber;
@@ -1282,7 +1316,7 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
    bool muted=muteObserve(a,jam);
    if(mutePending>=0){if((mutePending==1)==muted||millis()-mutePendingMs>8000)mutePending=-1;else muted=mutePending==1;}
    d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",d.jamming?"DISARM":muted?"UNMUTE":"MUTE");
-   if(!laser&&((CROWPANEL_UNIDEN&&escLockButton(a))||(!gV1Active&&!(CROWPANEL_UNIDEN&&gEscActive)&&(d.locked||r8::canLockOut(s.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())))snprintf(d.lock,sizeof d.lock,"%s",d.locked?"UNLOCK":"LOCK OUT");
+   if(!laser&&((IS_UNIDEN&&escLockButton(a))||(!gV1Active&&!(IS_UNIDEN&&gEscActive)&&(d.locked||r8::canLockOut(s.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())))snprintf(d.lock,sizeof d.lock,"%s",d.locked?"UNLOCK":"LOCK OUT");
   }
  }else if(v.mode==M_CAM){
   d.mode=crowclassic::Mode::Camera;d.bandColor=classicArrow(s.det,r8::BG_GATSO,'F');
@@ -1300,7 +1334,8 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   snprintf(d.band,sizeof d.band,"%s",!v.linkOn?"LINK OFF":!v.connected?"SEARCHING":!fresh?"NO DATA":"CLEAR");
   if(fresh&&classicOwnColors){if(gArrowCol[AB_CLEAR]>=AC_N)d.band[0]=0;else d.bandColor=r8::ARROW_PALETTE[gArrowCol[AB_CLEAR]];}
   d.scanning=fresh&&v.linkOn;
-#if CROWPANEL_UNIDEN
+#if HAS_UNIDEN
+  if(IS_UNIDEN){
   d.scanning=d.scanning&&unidenScanBar;
   d.bandColor=d.accent;
   if(fresh){
@@ -1308,9 +1343,9 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
    snprintf(d.band,sizeof d.band,"%s",sens?sens:"LINKED");
    d.state[0]=0;
   }
-#else
-  if(d.scanning)snprintf(d.state,sizeof d.state,"%s",s.det.displayMode==r8::DM_MODE?r8::CITY_NAMES[s.det.cityMode&3]:"SCANNING");
+  }else
 #endif
+  if(d.scanning)snprintf(d.state,sizeof d.state,"%s",s.det.displayMode==r8::DM_MODE?r8::CITY_NAMES[s.det.cityMode&3]:"SCANNING");
  }
  return d;
 }
@@ -1405,7 +1440,7 @@ static void lookFeed(const View& v,const LiveSnapshot& s,const PiView& pv,int pr
 }
 #endif
 
-#if CROWPANEL_UNIDEN
+#if HAS_UNIDEN
 static crowuniden::Data makeUnidenData(const View& v,const LiveSnapshot& s,const PiView& pv,int primary,bool multi){
  using namespace crowuniden;
  Data d;
@@ -1586,15 +1621,15 @@ static void loop(const View& v){
   if(presentation!=Presentation::Detector)mutePending=-1;
   previous=presentation;
  }
- if(alert&&menuOpen&&!(CROWPANEL_UNIDEN&&DEMO_MODE)){if(wifiScanning)releaseWifiScan(true);wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
+ if(alert&&menuOpen&&!(IS_UNIDEN&&DEMO_MODE)){if(wifiScanning)releaseWifiScan(true);wifiEditor.reset();wifiNotice="";menuOpen=false;live.invalidate();}
  const auto upd=piUpdateView();
  const bool updShown=upd.state&&!alert&&!menuOpen&&pv.link==1;
  static crowtouch::Tap tap;
  if(pollWifiScan()&&tap.tracking)tap.canceled=true;
  const bool piConnected=pv.link==1;
-#if CROWPANEL_HORIZON
+#if HAS_HORIZON
  static unsigned lastPiDown=0;
- if(lastPiDown!=pv.down){lastPiDown=pv.down;if(menuOpen&&menuPage==crowmenu::Display)menuDirty=true;}
+ if(IS_HORIZON&&lastPiDown!=pv.down){lastPiDown=pv.down;if(menuOpen&&menuPage==crowmenu::Display)menuDirty=true;}
 #endif
  if(menuPiConnected!=piConnected){
   menuPiConnected=piConnected;
@@ -1616,7 +1651,7 @@ static void loop(const View& v){
   touchPiProto=presentation==Presentation::Pi?pv.proto:0;
   touchPiKind=presentation==Presentation::Pi?pv.kind:0;
  }
- #if CROWPANEL_NATIVE_RADAR
+#if CROWPANEL_NATIVE_RADAR
  static char previousAlert[96]="";
  char currentAlert[96]="";
  if(presentation==Presentation::Detector&&primary>=0){
@@ -1624,33 +1659,40 @@ static void loop(const View& v){
   snprintf(currentAlert,sizeof currentAlert,"%s|%s|%c",a.band.c_str(),a.freqStr.c_str(),a.dir);
  }
  if(strcmp(previousAlert,currentAlert)){if(tap.tracking)tap.canceled=true;classicDisarmMs=0;strlcpy(previousAlert,currentAlert,sizeof previousAlert);}
- #if CROWPANEL_UNIDEN
- const auto classicData=makeUnidenData(v,snapshot,pv,primary,multi);
- static bool previousPiButton=false;
- const bool currentPiButton=crowuniden::showPi(classicData);
- if(previousPiButton!=currentPiButton){
-  if(tap.tracking)tap.canceled=true;
-  previousPiButton=currentPiButton;
+ crowclassic::Data classicData;
+#if HAS_UNIDEN
+ crowuniden::Data unidenData;
+ if(IS_UNIDEN){
+  unidenData=makeUnidenData(v,snapshot,pv,primary,multi);
+  classicData=unidenData;
+  static bool previousPiButton=false;
+  const bool currentPiButton=crowuniden::showPi(unidenData);
+  if(previousPiButton!=currentPiButton){
+   if(tap.tracking)tap.canceled=true;
+   previousPiButton=currentPiButton;
+  }
  }
-#else
- const auto classicData=makeClassicData(v,snapshot,pv,primary,multi);
 #endif
+ if(IS_NATIVE&&!IS_UNIDEN)classicData=makeClassicData(v,snapshot,pv,primary,multi);
  static bool previousJamming=false;
  if(previousJamming!=classicData.jamming){if(tap.tracking)tap.canceled=true;previousJamming=classicData.jamming;}
 #endif
-#if CROWPANEL_HORIZON
- const auto horizonData=makeHorizonData(v,snapshot,pv,primary,multi);
- static bool horizonPiButton=false;
- static char horizonAlert[96]="";
- char horizonAlertNow[96]="";
- if(presentation==Presentation::Detector&&primary>=0){
-  const auto& a=snapshot.alerts.alerts[primary];
-  snprintf(horizonAlertNow,sizeof horizonAlertNow,"%s|%s|%c",a.band.c_str(),a.freqStr.c_str(),a.dir);
- }
- if(strcmp(horizonAlert,horizonAlertNow)||horizonPiButton!=crowhorizon::showPi(horizonData)){
-  if(tap.tracking)tap.canceled=true;
-  strlcpy(horizonAlert,horizonAlertNow,sizeof horizonAlert);
-  horizonPiButton=crowhorizon::showPi(horizonData);
+#if HAS_HORIZON
+ crowhorizon::Data horizonData;
+ if(IS_HORIZON){
+  horizonData=makeHorizonData(v,snapshot,pv,primary,multi);
+  static bool horizonPiButton=false;
+  static char horizonAlert[96]="";
+  char horizonAlertNow[96]="";
+  if(presentation==Presentation::Detector&&primary>=0){
+   const auto& a=snapshot.alerts.alerts[primary];
+   snprintf(horizonAlertNow,sizeof horizonAlertNow,"%s|%s|%c",a.band.c_str(),a.freqStr.c_str(),a.dir);
+  }
+  if(strcmp(horizonAlert,horizonAlertNow)||horizonPiButton!=crowhorizon::showPi(horizonData)){
+   if(tap.tracking)tap.canceled=true;
+   strlcpy(horizonAlert,horizonAlertNow,sizeof horizonAlert);
+   horizonPiButton=crowhorizon::showPi(horizonData);
+  }
  }
 #endif
  static uint32_t lastTouch=0;
@@ -1662,7 +1704,7 @@ static void loop(const View& v){
   const auto orientation=croworientation::forLayout(gLayout,menuOpen);
   if(sample)orientation.point(x,y);
   touchRotation=1+int(orientation.x)+2*int(orientation.y);
-#if CROWPANEL_UNIDEN
+#if HAS_UNIDEN
   static uint32_t unidenTouchStarted=0;
   if(sample&&!tap.tracking)unidenTouchStarted=millis();
 #endif
@@ -1674,7 +1716,8 @@ static void loop(const View& v){
     else if(answer==crowupdate::Action::Later)piUpdateLater();
     else if(answer==crowupdate::Action::Close)piUpdateClose(upd.state);
    }else{
-#if CROWPANEL_HORIZON
+#if HAS_HORIZON
+   if(IS_HORIZON){
    if(menuOpen)menuTap(ux,uy);
    else{
     const auto action=crowhorizon::hit(horizonData,tap.x,tap.y);
@@ -1692,20 +1735,29 @@ static void loop(const View& v){
      if(action==A::Lock)piLockOut(currentPi);else if(action==A::Mute)piManualMark(currentPi);else if(gAlertBtns)piMute(currentPi);
     }
    }
-#elif CROWPANEL_NATIVE_RADAR
+   }else
+#endif
+#if CROWPANEL_NATIVE_RADAR
+   if(IS_NATIVE){
    if(menuOpen)menuTap(ux,uy);
    else{
-#if CROWPANEL_UNIDEN
-    const bool hold=!alert&&crowuniden::sensitivityHold(classicData,tap.x,tap.y,unidenTouchStarted,millis());
-    if(hold)unidenSensitivity(v,snapshot);
-    const auto action=hold?crowclassic::Action::None:crowuniden::hit(classicData,tap.x,tap.y);
-#elif CROWPANEL_OWNLOOK
-    const auto action=classicLive.tap(classicData,tap.x,tap.y);
+    crowclassic::Action action=crowclassic::Action::None;
+#if HAS_UNIDEN
+    if(IS_UNIDEN){
+     const bool hold=!alert&&crowuniden::sensitivityHold(unidenData,tap.x,tap.y,unidenTouchStarted,millis());
+     if(hold)unidenSensitivity(v,snapshot);
+     else action=crowuniden::hit(unidenData,tap.x,tap.y);
+    }else
+#endif
+#if CROWPANEL_OWNLOOK
+    action=classicLive.tap(classicData,tap.x,tap.y);
+#elif !CROWPANEL_UNIDEN
+    action=crowclassic::hit(classicData,tap.x,tap.y);
 #else
-    const auto action=crowclassic::hit(classicData,tap.x,tap.y);
+    {}
 #endif
     if(action==crowclassic::Action::Menu){menuOpen=true;menuPage=crowmenu::Root;menuDirty=true;}
-#if CROWPANEL_UNIDEN || CROWPANEL_OWNLOOK
+#if HAS_UNIDEN || CROWPANEL_OWNLOOK
     else if(action==crowclassic::Action::ManualPi){
      const auto currentPi=piView();
      if(currentPi.link==1&&!currentPi.down&&
@@ -1725,7 +1777,10 @@ static void loop(const View& v){
      }
     }
    }
-#else
+   }else
+#endif
+   {
+#if HAS_STRATA
    if(alert){
     if(presentation==Presentation::Detector){if(!multi)alertTap(v,ux,uy);}
     else if(presentation==Presentation::Pi&&gAlertBtns&&ux>=0&&ux<320&&uy>=0&&uy<240&&!(ux>=272&&uy<32)){
@@ -1748,16 +1803,12 @@ static void loop(const View& v){
    }
 #endif
    }
+   }
   }
  }
  runtime.orient(croworientation::forLayout(gLayout,menuOpen));
  if(menuOpen){
-#if CROWPANEL_HORIZON
-  horizonLive.invalidate();
-#endif
-#if CROWPANEL_NATIVE_RADAR
-  classicLive.invalidate();
-#endif
+  requestRebuild();
   if(menuPage==8)drawDiagnostics(v);else drawMenu();runtime.service();return;
  }
  static char updDrawn[48]="";
@@ -1770,22 +1821,26 @@ static void loop(const View& v){
   runtime.service();return;
  }
  if(updDrawn[0]){                       // closed: the look redraws everything
-  updDrawn[0]=0;live.invalidate();
-#if CROWPANEL_HORIZON
-  horizonLive.invalidate();
+  updDrawn[0]=0;requestRebuild();
+ }
+#if HAS_HORIZON
+ if(IS_HORIZON){horizonLive.render(*renderer,horizonData);runtime.service();return;}
 #endif
 #if CROWPANEL_NATIVE_RADAR
-  classicLive.invalidate();
+ if(IS_NATIVE){
+#if HAS_UNIDEN
+  if(IS_UNIDEN){unidenLive.render(*renderer,unidenData,millis());runtime.service();return;}
 #endif
- }
-#if CROWPANEL_HORIZON
- horizonLive.render(*renderer,horizonData);runtime.service();return;
-#elif CROWPANEL_NATIVE_RADAR
+#if !CROWPANEL_UNIDEN
 #if CROWPANEL_OWNLOOK
- lookFeed(v,snapshot,pv,primary,classicData);
+  lookFeed(v,snapshot,pv,primary,classicData);
 #endif
- classicLive.render(*renderer,classicData,millis());runtime.service();return;
-#else
+  classicLive.render(*renderer,classicData,millis());runtime.service();
+#endif
+  return;
+ }
+#endif
+#if HAS_STRATA
  const auto data=strataData(v,snapshot,pv);
  // Camera layout has its own dirty keys and resets on mode transitions.
  static bool cameraActive=false;
@@ -1858,49 +1913,54 @@ static void loop(const View& v){
 }
 // The flashed look's own menu settings for the web installer (theme_opts.h): same values and saved keys as the menus.
 static void optList(){
+#if CROWPANEL_ALL
+ opts::pick("theme","Theme",classicLive.look(),crowswitch::lookNames,crowswitch::COUNT);
+#endif
+#if HAS_HORIZON
+ if(IS_HORIZON){
+ static const char* const scenes[]={"Twilight","Desert","Forest","Midnight"};
+ opts::pick("scene","Landscape scene",horizonScene&3,scenes,4);
+ opts::onOff("btns","Alert buttons",gAlertBtns);
+  return;
+ }
+#endif
 #if CROWPANEL_NATIVE_RADAR
- static const char* info[classicChoiceCount];
+ if(IS_NATIVE){
+ static const char* info[classicChoiceMax];
  int cur=-1;
- for(int i=0;i<classicChoiceCount;i++){
+ for(int i=0;i<classicChoiceCount();i++){
   const int v=classicChoice(i);info[i]=classicChoiceName(i);
   bool sel=(v==-2&&classicClockPanel)||(v==-1&&!classicClockPanel&&classicInfoMatch);
   if(!classicClockPanel&&!classicInfoMatch){
-#if CROWPANEL_UNIDEN
-   sel=sel||(unidenInfoExtra==1?v==-3:unidenInfoExtra==2?v==-4:v>=0&&gInfo==v);
-#else
-   sel=sel||(v>=0&&gInfo==v);
-#endif
+   sel=sel||classicPicked(v);
   }
   if(sel)cur=i;
  }
  static const char* const src[]={"Match detector","Display only"};
- opts::pick("info","Information panel",cur,info,classicChoiceCount);
-#if CROWPANEL_ALL
- opts::pick("theme","Theme",classicLive.look(),crowswitch::lookNames,crowswitch::COUNT);
-#endif
+ opts::pick("info","Information panel",cur,info,classicChoiceCount());
 #if CROWPANEL_OWNLOOK
  // The phone app gets an own look's settings in place of the Classic ones (which return for the Classic theme).
  for(int i=0;i<classicLive.count();i++){char k[4]={'c',(char)('0'+i),0};const char* const* names=nullptr;const int n=classicLive.choices(i,names);opts::pick(k,classicLive.name(i),classicLive.get(i),names,n);}
- opts::onOff("btns","Alert buttons",gAlertBtns);
+ if(!IS_UNIDEN)opts::onOff("btns","Alert buttons",gAlertBtns);
  if(!LOOK_IS_CLASSIC)return;
 #endif
  opts::pick("colsrc","Colors from",classicOwnColors?1:0,src,2);
  opts::pick("frame","Frame color (Display only)",classicFrameColor&7,r8::BG_NAMES,8);
  const char* bandColors[AC_N+1];for(int i=0;i<AC_N;i++)bandColors[i]=AC_NAME[i];bandColors[AC_N]="Off (hidden)";
- for(int i=0;i<AB_N-CROWPANEL_UNIDEN;i++){
+ for(int i=0;i<AB_N-int(IS_UNIDEN);i++){
   char k[4]={'a',(char)('0'+i),0};
   opts::pick(k,AB_NAME[i],gArrowCol[i],bandColors,i==AB_CLEAR?AC_N+1:AC_N);
  }
-#if CROWPANEL_UNIDEN
- opts::onOff("scanbar","Scanning bar",unidenScanBar);
-#elif !CROWPANEL_OWNLOOK
- opts::onOff("btns","Alert buttons",gAlertBtns);
+#if HAS_UNIDEN
+ if(IS_UNIDEN){opts::onOff("scanbar","Scanning bar",unidenScanBar);return;}
 #endif
-#elif CROWPANEL_HORIZON
- static const char* const scenes[]={"Twilight","Desert","Forest","Midnight"};
- opts::pick("scene","Landscape scene",horizonScene&3,scenes,4);
- opts::onOff("btns","Alert buttons",gAlertBtns);
-#else
+#if !CROWPANEL_OWNLOOK
+ if(!IS_UNIDEN)opts::onOff("btns","Alert buttons",gAlertBtns);
+#endif
+  return;
+ }
+#endif
+#if HAS_STRATA
  static const char* const fmt[]={"24-hour","12-hour"};
  const char* zn[strata::ZONE_COUNT];for(int i=0;i<strata::ZONE_COUNT;i++)zn[i]=strata::zones[i].name;
  opts::pick("panel","Home panel",gStrataPanel,strata::panels,strata::PANEL_COUNT);
@@ -1916,36 +1976,47 @@ static void optList(){
 }
 static bool optSet(const char* k,const char* v){
  int n=0;
+#if CROWPANEL_ALL
+ if(!strcmp(k,"theme")){
+  if(!opts::num(v,crowswitch::COUNT,n))return false;
+  pickLook(n);
+ }else
+#endif
+#if HAS_HORIZON
+ if(IS_HORIZON){
+ if(!strcmp(k,"scene")&&opts::num(v,4,n)){horizonScene=n;prefs.putUChar("hzscene",n);}
+ else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
+ else return false;
+ }else
+#endif
 #if CROWPANEL_NATIVE_RADAR
- if(!strcmp(k,"info")&&opts::num(v,classicChoiceCount,n)){
+ if(IS_NATIVE){
+ if(!strcmp(k,"info")&&opts::num(v,classicChoiceCount(),n)){
   const int c=classicChoice(n);classicClockPanel=c==-2;classicInfoMatch=c==-1;
-#if CROWPANEL_UNIDEN
-  unidenInfoExtra=c==-3?1:c==-4?2:0;prefs.putUChar("uiboxextra",unidenInfoExtra);
+#if HAS_UNIDEN
+  unidenInfoExtra=!IS_UNIDEN?0:c==-3?1:c==-4?2:0;prefs.putUChar("uiboxextra",unidenInfoExtra);
 #endif
   if(c>=0){gInfo=c;prefs.putUChar("ibox",gInfo);}
   prefs.putBool("clclock",classicClockPanel);prefs.putBool("ibmatch",classicInfoMatch);
  }
 #if CROWPANEL_OWNLOOK
- else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
-#if CROWPANEL_ALL
- else if(!strcmp(k,"theme")&&opts::num(v,crowswitch::COUNT,n)){classicLive.pick(prefs,n);lookColors();}
-#endif
+ else if(!IS_UNIDEN&&!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
  else if(k[0]=='c'&&k[1]>='0'&&k[1]<'0'+classicLive.count()&&!k[2]&&opts::num(v,lookChoices(k[1]-'0'),n))lookSet(k[1]-'0',n);
 #endif
  else if(!strcmp(k,"colsrc")&&opts::num(v,2,n)){classicOwnColors=n;prefs.putUChar("colsrc",n);}
  else if(!strcmp(k,"frame")&&opts::num(v,8,n)){classicFrameColor=n;prefs.putUChar("frame",n);}
- else if(k[0]=='a'&&k[1]>='0'&&k[1]<'0'+AB_N-CROWPANEL_UNIDEN&&!k[2]&&opts::num(v,k[1]-'0'==AB_CLEAR?AC_N+1:AC_N,n)){gArrowCol[k[1]-'0']=n;prefs.putBytes("acol",gArrowCol,AB_N);}
-#if CROWPANEL_UNIDEN
- else if(!strcmp(k,"scanbar")&&opts::num(v,2,n)){unidenScanBar=n;prefs.putBool("uscan",unidenScanBar);}
-#else
- else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
+ else if(k[0]=='a'&&k[1]>='0'&&k[1]<'0'+AB_N-int(IS_UNIDEN)&&!k[2]&&opts::num(v,k[1]-'0'==AB_CLEAR?AC_N+1:AC_N,n)){gArrowCol[k[1]-'0']=n;prefs.putBytes("acol",gArrowCol,AB_N);}
+#if !CROWPANEL_OWNLOOK
+ else if(!IS_UNIDEN&&!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
+#endif
+#if HAS_UNIDEN
+ else if(IS_UNIDEN&&!strcmp(k,"scanbar")&&opts::num(v,2,n)){unidenScanBar=n;prefs.putBool("uscan",unidenScanBar);}
 #endif
  else return false;
-#elif CROWPANEL_HORIZON
- if(!strcmp(k,"scene")&&opts::num(v,4,n)){horizonScene=n;prefs.putUChar("hzscene",n);}
- else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
- else return false;
-#else
+ }else
+#endif
+#if HAS_STRATA
+ {
  if(!strcmp(k,"panel")&&opts::num(v,strata::PANEL_COUNT,n)){gStrataPanel=n;prefs.putUChar("stpanel",n);}
  else if(!strcmp(k,"make")&&opts::num(v,strata::MAKE_COUNT,n)){gStrataBrand=n;prefs.putUChar("stbrand",n);}
  else if(!strcmp(k,"model")&&strlen(v)<sizeof gStrataModel){strlcpy(gStrataModel,v,sizeof gStrataModel);prefs.putString("stmodel",gStrataModel);}
@@ -1956,6 +2027,9 @@ static bool optSet(const char* k,const char* v){
  else if(!strcmp(k,"clock")&&opts::num(v,2,n)){gStrata12h=n;prefs.putUChar("st12h",n);}
  else if(!strcmp(k,"btns")&&opts::num(v,2,n)){gAlertBtns=n;prefs.putBool("btns",gAlertBtns);}
  else return false;
+ }
+#else
+ return false;
 #endif
  requestRebuild();menuDirty=true;
  return true;

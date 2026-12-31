@@ -9,15 +9,22 @@ static bool has(Rows m,Item item){
 }
 int main(){
  using I=Item;
- // All-in-one build: Theme is the fifth Display row and opens one row per look.
- for(bool noInfo:{false,true}){
-  auto d=rows(Display,false,false,true,false,false,noInfo,true);
-  assert(has(d,I::Theme)&&d.count==(noInfo?4:5));
-  assert(d.hit(160,rowY(d.count-1)+4)==I::Theme);
+ // All-in-one build: Theme is on every Display page; the row it displaces moves to System.
+ for(int look=0;look<4;look++){   // strata, uniden, classic, horizon
+  const bool classic=look!=0,uniden=look==1,horizon=look==3;
+  for(bool pi:{false,true}){
+   auto d=rows(Display,pi,false,classic,uniden,horizon,false,true);
+   assert(has(d,I::Theme)&&d.count<=capacity);
+   auto sys=rows(System,pi,false,classic,uniden,horizon,false,true);
+   assert(has(sys,I::ScanBar)==uniden&&has(sys,I::OpenVehicle)==(look==0));
+  }
  }
  auto t=rows(Themes,false,false,true,false,false,false,true);
- assert(t.count==5&&t.items[0]==I::LookClassic&&t.items[4]==I::LookNexus&&parent(Themes)==Display);
+ assert(t.count==5&&t.items[0]==I::LookStrata&&t.items[4]==I::MoreThemes&&parent(Themes)==Display);
+ auto more=rows(Themes2,false,false,true,false,false,false,true);
+ assert(more.count==4&&more.items[0]==I::LookRedline&&more.items[3]==I::LookNexus&&parent(Themes2)==Themes);
  for(int i=0;i<t.count;i++)assert(t.hit(160,rowY(i)+4)==t.items[i]&&std::strlen(label(t.items[i]))>0);
+ assert((int)I::LookNexus-(int)I::LookStrata==7);
  assert(!has(rows(Display,false,false,true),I::Theme));
  for(bool demo:{false,true})for(bool pi:{false,true}){
   for(int page:{Root,Display,Vehicle,Clock,Connections,System,Layouts}){

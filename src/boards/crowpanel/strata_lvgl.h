@@ -2,10 +2,10 @@
 #include <lvgl.h>
 #include <string>
 #include <cstring>
-#if defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN
+#if (defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN) || (defined(CROWPANEL_ALL) && CROWPANEL_ALL)
 extern "C" const lv_font_t uniden_b64;
 #endif
-#if defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
+#if (defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON) || (defined(CROWPANEL_ALL) && CROWPANEL_ALL)
 #include <esp_heap_caps.h>
 #include "horizon_native.h"
 #endif
@@ -15,7 +15,7 @@ extern "C" const lv_font_t uniden_b64;
 // Persistent canvas; LVGL owns display invalidation and partial flushing.
 class StrataLvgl {
  lv_obj_t* canvas_;
-#if defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
+#if (defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON) || (defined(CROWPANEL_ALL) && CROWPANEL_ALL)
  lv_color_t* horizonCache_=nullptr;
  int horizonCacheKey_=-1;
 #endif
@@ -158,7 +158,7 @@ public:
   char safe[160];snprintf(safe,sizeof safe,"%s",s);
   lv_point_t measured{};
   bool fitted=false;
-#if defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN
+#if (defined(CROWPANEL_UNIDEN) && CROWPANEL_UNIDEN) || (defined(CROWPANEL_ALL) && CROWPANEL_ALL)
   if(size>=3&&safe[0]&&std::strspn(safe," 0123456789.-:NESWV")==std::strlen(safe)){
    d.font=&uniden_b64;lv_txt_get_size(&measured,safe,d.font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
    fitted=measured.x<=w&&measured.y<=h;
@@ -174,7 +174,7 @@ public:
   const int yy=y+(h-lv_font_get_line_height(d.font))/2;
   lv_canvas_draw_text(canvas_,x,yy,w,&d,safe);mark(x,y,w,h);
  }
-#if defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON
+#if (defined(CROWPANEL_HORIZON) && CROWPANEL_HORIZON) || (defined(CROWPANEL_ALL) && CROWPANEL_ALL)
  // Restore scene areas from a single PSRAM cache; never repaint the whole
  // screen just because the speed or connection status changed.
  void horizonScene(int x,int y,int w,int h,unsigned scene,bool road){

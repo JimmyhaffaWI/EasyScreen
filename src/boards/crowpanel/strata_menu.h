@@ -2,7 +2,7 @@
 // Strata uses its existing 320x240 design grid mapped to the native
 // 480x320 panel. Use the same visible row table for drawing and tapping.
 namespace crowmenu {
-enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=17, Layouts=23, Themes=24 };
+enum Page : int { Root=0, Clock=1, Vehicle=4, Connections=5, System=9, Display=17, Layouts=23, Themes=24, Themes2=25 };
 enum class Item {
  None, OpenDisplay, OpenClock, OpenConnections, OpenSystem, AlertButtons,
  Brightness, Layout, InfoPanel, Accent, OpenVehicle, PiIndicator,
@@ -10,17 +10,19 @@ enum class Item {
  RadarLink, SelectDetector, PairPhone, PairedPhones, WifiSetup,
  SoftwareUpdate, Diagnostics, ScanBar, HorizonScene, PiStatus,
  LayoutNormal, LayoutFlip, LayoutHud, LayoutHudFlip, // keep together, in LY_ order
- Theme, LookClassic, LookRedline, LookScope, LookValentine, LookNexus // the Look_ order of look_switch.h
+ Theme, LookStrata, LookUniden, LookClassic, LookHorizon, LookRedline, LookScope, LookValentine, LookNexus, // look_switch.h order
+ MoreThemes
 };
 constexpr int rowLeft=8,rowWidth=304,rowTop=36,rowStep=40,rowHeight=36,capacity=5;
 constexpr int rowY(int i){return rowTop+i*rowStep;}
-inline int parent(int page){return page==Vehicle||page==Layouts||page==Themes?Display:Root;}
+inline int parent(int page){return page==Themes2?Themes:page==Vehicle||page==Layouts||page==Themes?Display:Root;}
 inline const char* title(int page){
  switch(page){
   case Display:return "DISPLAY";
   case Vehicle:return "VEHICLE BRANDING";
   case Layouts:return "SCREEN LAYOUT";
   case Themes:return "THEME";
+  case Themes2:return "MORE THEMES";
   case Clock:return "CLOCK";
   case Connections:return "CONNECTIONS";
   case System:return "SYSTEM";
@@ -46,17 +48,20 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
    if(!uniden)r.add(I::AlertButtons);
    r.add(I::OpenSystem);break;
   case Display:
-   if(horizon){r.add(I::Brightness);r.add(I::HorizonScene);r.add(I::Layout);if(piConnected)r.add(I::PiStatus);break;}
+   if(horizon){r.add(I::Brightness);r.add(I::HorizonScene);r.add(I::Layout);if(piConnected)r.add(I::PiStatus);if(themes)r.add(I::Theme);break;}
    r.add(I::Brightness);if(!scope)r.add(I::InfoPanel);r.add(I::Accent);
    r.add(I::Layout);
-   if(uniden)r.add(I::ScanBar);
-   else if(!classic)r.add(I::OpenVehicle);
+   // With a theme switcher the page is full, so the look's own extra row moves to System.
    if(themes)r.add(I::Theme);
+   else if(uniden)r.add(I::ScanBar);
+   else if(!classic)r.add(I::OpenVehicle);
    break;
   case Layouts:
    r.add(I::LayoutNormal);r.add(I::LayoutFlip);r.add(I::LayoutHud);r.add(I::LayoutHudFlip);break;
   case Themes:
-   r.add(I::LookClassic);r.add(I::LookRedline);r.add(I::LookScope);r.add(I::LookValentine);r.add(I::LookNexus);break;
+   r.add(I::LookStrata);r.add(I::LookUniden);r.add(I::LookClassic);r.add(I::LookHorizon);r.add(I::MoreThemes);break;
+  case Themes2:
+   r.add(I::LookRedline);r.add(I::LookScope);r.add(I::LookValentine);r.add(I::LookNexus);break;
   case Vehicle:
    r.add(I::VehicleMake);r.add(I::VehicleModel);r.add(I::LogoStyle);break;
   case Clock:
@@ -69,6 +74,8 @@ inline Rows rows(int page,bool piConnected,bool demo,bool classic=false,bool uni
    r.add(I::SoftwareUpdate);r.add(I::Diagnostics);
    // Strata's Display page is full, so its Pi indicator setting lives here.
    if(piConnected&&!classic&&!uniden&&!horizon)r.add(I::PiIndicator);
+   if(themes&&uniden)r.add(I::ScanBar);
+   if(themes&&!classic&&!uniden&&!horizon)r.add(I::OpenVehicle);
    break;
  }
  return r;
@@ -91,7 +98,11 @@ inline const char* label(Item i){
   case I::LayoutHud:return "HUD";
   case I::LayoutHudFlip:return "HUD flip";
   case I::Theme:return "Theme";
+  case I::LookStrata:return "Strata";
+  case I::LookUniden:return "Uniden";
   case I::LookClassic:return "Classic";
+  case I::LookHorizon:return "Horizon";
+  case I::MoreThemes:return "More themes";
   case I::LookRedline:return "Redline";
   case I::LookScope:return "Scope";
   case I::LookValentine:return "Valentine One";
