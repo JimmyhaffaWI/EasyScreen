@@ -1328,7 +1328,7 @@ static crowclassic::Data makeClassicData(const View& v,const LiveSnapshot& s,con
   d.mode=crowclassic::Mode::Pi;d.bandColor=pv.kind=='C'?0xA855F7:0x448AFF;d.strength=pv.str;d.meter=true;
   snprintf(d.band,sizeof d.band,"%s",piKindWord(pv.kind));
   snprintf(d.state,sizeof d.state,"%s%s",pv.tag,pv.appr?" - APPROACHING":"");
-  if(gAlertBtns){d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",piPoliceLabel());snprintf(d.lock,sizeof d.lock,"NOT POLICE");}
+  d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",piPoliceLabel());snprintf(d.lock,sizeof d.lock,"NOT POLICE");   // as Strata: always offered
  }else{
   d.mode=crowclassic::Mode::Idle;
   snprintf(d.band,sizeof d.band,"%s",!v.linkOn?"LINK OFF":!v.connected?"SEARCHING":!fresh?"NO DATA":"CLEAR");

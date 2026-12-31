@@ -38,7 +38,7 @@ inline bool showMenu(const Data& d){return d.mode==Mode::Idle||d.demoMenu;}
 // Manual logging is independent of a detector command but not offered in the
 // read-only combined-alert layout. A degraded or stale Pi never gets a target.
 inline bool piUsable(unsigned link,unsigned down){return link==1&&down==0;}
-inline bool showPi(const Data& d){return d.piAvailable&&d.rows==0;}
+inline bool showPi(const Data& d){return d.piAvailable&&d.rows==0&&(d.mode==Mode::Idle||d.mode==Mode::Pi);}
 inline Rect mute(const Data& d){
  return !showPi(d)?mute(lockable(d)):lockable(d)?Rect{12,260,148,48}:Rect{12,260,308,48};
 }

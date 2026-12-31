@@ -28,7 +28,7 @@ constexpr Rect police(){return {316,244,160,36};}        // Pi alerts have two
 constexpr Rect notPolice(){return {316,282,160,36};}
 
 inline Action tapAt(const Data& d,int x,int y,bool pi){
- if(pi&&piButton().contains(x,y))return Action::ManualPi;
+ if(pi&&d.mode==Mode::Idle&&piButton().contains(x,y))return Action::ManualPi;
  if(menu().contains(x,y))return d.mode==Mode::Idle?Action::Menu:Action::None;
  if(d.mode==Mode::Idle||!d.actions||!d.mute[0])return Action::None;
  if(d.mode==Mode::Pi){
@@ -182,7 +182,7 @@ public:
   }
   snprintf(key,sizeof key,"%d|%s|%d",(int)piAvailable,piLabel,phosphor_);
   if(g.changed(3,key)){
-   if(piAvailable)framed(g,piButton(),piLabel,0x448AFF,piBlue);
+   if(piAvailable&&d.mode==Mode::Idle)framed(g,piButton(),piLabel,0x448AFF,piBlue);
    else g.nativeRect(piButton().x,piButton().y,piButton().w,piButton().h,p.bg);
   }
   const char* corner=d.locked?"LOCKED":d.muted?"MUTED":"";

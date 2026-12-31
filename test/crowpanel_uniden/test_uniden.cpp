@@ -101,6 +101,7 @@ int main(){
  assert(hit(pi,80,284)==Action::Mute&&hit(pi,245,284)==Action::Lock&&hit(pi,410,284)==Action::ManualPi);
  pi.mode=Mode::Detector;pi.rows=1;pi.actions=false;live2.render(p2,pi,0);
  assert(!showPi(pi)&&hit(pi,410,284)==Action::None);
+ pi.rows=0;assert(!showPi(pi));   // single radar alert: the Pi tags it, no button
  pi.mode=Mode::Idle;pi.rows=0;pi.bogeyVisible=true;pi.v1=true;pi.hideInfo=true;live2.render(p2,pi,0);
  assert(hit(pi,410,284)==Action::ManualPi);
  using I=crowmenu::Item;

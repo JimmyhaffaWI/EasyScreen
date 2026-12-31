@@ -63,6 +63,7 @@ int main(){
  std::strcpy(d.piStatus,"Logging");live.render(p,d);assert(p.ops>0);
  live.render(p,d);assert(p.ops==0);
  d.mode=Mode::Radar;d.multi=true;live.render(p,d);assert(hit(d,400,285)==Action::None&&hit(d,80,285)==Action::None);
+ for(auto mode:{Mode::Radar,Mode::Laser,Mode::Camera}){d.mode=mode;d.multi=false;assert(!showPi(d));}
  d.piAvailable=false;d.multi=false;d.actions=false;
  for(auto mode:{Mode::Laser,Mode::Camera,Mode::Pi,Mode::Idle}){
   d.mode=mode;int old=p.full;live.render(p,d);assert(p.full==old+1&&p.ops>0);

@@ -36,7 +36,7 @@ inline bool hasMute(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[
 inline bool hasLock(const Data& d){return hasMute(d)&&d.lock[0];}
 constexpr Rect piButton(){return {282,2,116,42};}   // log a police sighting to the Pi by hand
 inline Action tapAt(const Data& d,int x,int y,bool pi=false){
- if(pi&&piButton().contains(x,y))return Action::ManualPi;
+ if(pi&&d.mode==Mode::Idle&&piButton().contains(x,y))return Action::ManualPi;
  if(d.mode==Mode::Idle)return menu().contains(x,y)?Action::Menu:Action::None;
  if(hasLock(d)&&lock().contains(x,y))return Action::Lock;
  if(!hasMute(d))return Action::None;
@@ -179,7 +179,7 @@ public:
   snprintf(key,sizeof key,"%d|%s",(int)piAvailable,piLabel);
   if(g.changed(10,key)){
    box(g,piButton(),black);
-   if(piAvailable){
+   if(piAvailable&&d.mode==Mode::Idle){
     const Rect b=piButton();
     g.nativeFrame(b.x,b.y,b.w,b.h,0x448AFF);
     text(g,{b.x+6,b.y+6,b.w-12,b.h-12},piLabel,white,0);

@@ -52,17 +52,17 @@ inline Rect idleScan(const Data& d){return panelRow(d,{0,128,0,42});}
 inline Rect idleCaption(const Data& d){return panelRow(d,{0,188,0,48});}
 inline bool twoButtons(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0]&&d.lock[0];}
 inline bool oneButton(const Data& d){return d.mode==Mode::Idle||(d.actions&&d.mute[0]);}
-// The PI LOG button takes a free button slot; with both alert buttons up it shares the status strip.
-inline Rect piButton(const Data& d){
- return twoButtons(d)?Rect{148,260,84,48}:oneButton(d)?geo::mute():geo::lockout();
-}
+// PI LOG sits on the home screen only, in the slot left of MENU. Alerts are tagged by the Pi itself.
+inline Rect piButton(){return geo::mute();}
 inline Rect statusBox(const Data& d,bool pi=false){
- if(pi)return twoButtons(d)?Rect{12,260,132,48}:oneButton(d)?geo::status():Rect{12,260,336,48};
+ if(pi&&d.mode==Mode::Idle)return geo::status();
  return twoButtons(d)?geo::status():oneButton(d)?Rect{12,260,336,48}:Rect{12,260,456,48};
 }
 inline Action hit(const Data& d,int x,int y,bool pi=false){
- if(pi&&piButton(d).contains(x,y))return Action::ManualPi;
- if(d.mode==Mode::Idle)return geo::lockout().contains(x,y)?Action::Menu:Action::None;
+ if(d.mode==Mode::Idle){
+  if(pi&&piButton().contains(x,y))return Action::ManualPi;
+  return geo::lockout().contains(x,y)?Action::Menu:Action::None;
+ }
  if(!d.actions)return Action::None;
  if(twoButtons(d)&&geo::lockout().contains(x,y))return Action::Lock;
  if(d.mute[0]&&(twoButtons(d)?geo::mute():geo::lockout()).contains(x,y))return Action::Mute;
@@ -205,7 +205,7 @@ public:
    const auto status=statusBox(d,piAvailable);
    text(g,{status.x,status.y,status.w,24},d.status,white,0);
    text(g,{status.x,status.y+24,status.w,24},d.detail,d.detailColor,0);
-   if(piAvailable)text(g,piButton(d),piLabel,white,0,0x303030);
+   if(piAvailable&&d.mode==Mode::Idle)text(g,piButton(),piLabel,white,0,0x303030);
    if(d.mode==Mode::Idle)text(g,geo::lockout(),"MENU",white,0,dim(d.accent,45));
    else if(one){
     text(g,two?geo::mute():geo::lockout(),d.mute,d.jamming?white:black,0,d.jamming?0xD02020:amber);

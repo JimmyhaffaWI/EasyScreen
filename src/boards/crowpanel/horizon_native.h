@@ -52,7 +52,7 @@ constexpr Rect lock(){return {246,262,222,48};}
 inline bool actionable(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0]&&!d.multi;}
 inline bool lockable(const Data& d){return actionable(d)&&d.lock[0];}
 inline bool piUsable(unsigned link,unsigned down){return link==1&&down==0;}
-inline bool showPi(const Data& d){return d.piAvailable&&!d.multi;}
+inline bool showPi(const Data& d){return d.piAvailable&&!d.multi&&(d.mode==Mode::Idle||d.mode==Mode::Pi);}
 inline Rect piButton(const Data& d){return d.mode==Mode::Idle?idlePi():alertPi();}
 inline Rect mute(const Data& d){return !showPi(d)?mute(lockable(d)):lockable(d)?Rect{12,262,148,48}:Rect{12,262,308,48};}
 inline Rect lock(const Data& d){return showPi(d)?Rect{172,262,148,48}:lock();}

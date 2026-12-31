@@ -34,7 +34,7 @@ int main(int argc,char** argv){
  snprintf(a.band,sizeof a.band,"Ka");snprintf(a.frequency,sizeof a.frequency,"34.712");
  snprintf(a.mute,sizeof a.mute,"MUTE");snprintf(a.lock,sizeof a.lock,"LOCK OUT");
  assert(tapAt(a,390,280,false)==Action::Lock);assert(tapAt(a,156,160,false)==Action::Mute);
- assert(tapAt(a,20,290,false)==Action::None);assert(tapAt(a,430,20,true)==Action::ManualPi);
+ assert(tapAt(a,20,290,false)==Action::None);assert(tapAt(a,430,20,true)!=Action::ManualPi);
  Data nolock=a;nolock.lock[0]=0;assert(tapAt(nolock,390,280,false)==Action::Mute);
  Data multi=a;multi.actions=false;assert(tapAt(multi,390,280,false)==Action::None&&tapAt(multi,156,160,false)==Action::None);
  Data pi=a;pi.mode=Mode::Pi;snprintf(pi.band,sizeof pi.band,"POLICE");snprintf(pi.mute,sizeof pi.mute,"POLICE");

@@ -37,7 +37,7 @@ int main(int argc,char** argv){
  assert(tapAt(a,100,280)==Action::Mute);assert(tapAt(a,370,280)==Action::Lock);
  assert(tapAt(a,240,150)==Action::Mute);
  Data one=a;one.lock[0]=0;assert(tapAt(one,370,280)==Action::Mute);
- assert(tapAt(a,430,20,true)==Action::ManualPi);
+ assert(tapAt(a,430,20,true)!=Action::ManualPi);
  Data multi=a;multi.actions=false;assert(tapAt(multi,100,280)==Action::None&&tapAt(multi,240,150)==Action::None);
  Data pi=a;pi.mode=Mode::Pi;assert(tapAt(pi,240,150)==Action::None&&tapAt(pi,100,280)==Action::Mute);
  Data cam=a;cam.mode=Mode::Camera;snprintf(cam.band,sizeof cam.band,"RED LIGHT");snprintf(cam.frequency,sizeof cam.frequency,"850");

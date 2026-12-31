@@ -32,7 +32,6 @@ constexpr Rect line(){return {8,200,464,34};}
 constexpr Rect mute(){return {4,240,196,78};}
 constexpr Rect muteWide(){return {4,240,472,78};}
 constexpr Rect lock(){return {280,240,196,78};}
-constexpr Rect piAlert(){return {374,2,102,36};}
 
 inline bool hasMute(const Data& d){return d.mode!=Mode::Idle&&d.actions&&d.mute[0];}
 inline bool hasLock(const Data& d){return hasMute(d)&&d.lock[0];}
@@ -41,7 +40,6 @@ inline Action tapAt(const Data& d,int x,int y,bool pi=false){
   if(pi&&piButton().contains(x,y))return Action::ManualPi;
   return from(design().settings).contains(x,y)?Action::Menu:Action::None;
  }
- if(pi&&piAlert().contains(x,y))return Action::ManualPi;
  if(hasLock(d)&&lock().contains(x,y))return Action::Lock;
  if(!hasMute(d))return Action::None;
  if((hasLock(d)?mute():muteWide()).contains(x,y))return Action::Mute;
@@ -177,7 +175,6 @@ private:
     if(hasLock(d)){tile(g,lock(),acc);text(g,{lock().x+8,lock().y+8,lock().w-16,lock().h-16},d.lock,white,1);}
    }
   }
-  piDraw(g,17,piAlert());
  }
 };
 }
