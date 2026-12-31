@@ -959,7 +959,7 @@ static void buildMenu(lv_obj_t* scr, const r8::DetSettings& d) {
   c = at(2); mColors = tile(scr, c.x, c.y, c.w, c.h, "Colors", acc); onTap(mColors.btn, "Colors", goPage, PG_COLORS);
   c = at(3); mLink = tile(scr, c.x, c.y, c.w, c.h, "Radar Link", acc); onTap(mLink.btn, "Radar Link", toggleLink);
   c = at(4); mPair = tile(scr, c.x, c.y, c.w, c.h, "Pair phone", acc); onTap(mPair.btn, "Pair phone", startPairing);
-  c = at(5); mForget = tile(scr, c.x, c.y, c.w, c.h, "Forget phones", acc); onTap(mForget.btn, "Forget phones", goPage, PG_FORGET);
+  c = at(5); mForget = tile(scr, c.x, c.y, c.w, c.h, "Forget", acc); onTap(mForget.btn, "Forget phones", goPage, PG_FORGET);
   c = at(6); mDet = tile(scr, c.x, c.y, c.w, c.h, "Detector", acc); onTap(mDet.btn, "Detector", goPage, PG_FINDDET);
   c = at(7); mDiag = tile(scr, c.x, c.y, c.w, c.h, "Diagnostics", acc); onTap(mDiag.btn, "Diagnostics", goPage, PG_DIAG);
   Tile* const ts[] = {&mBright, &mLayout, &mColors, &mLink, &mPair, &mForget, &mDet, &mDiag};
@@ -1010,7 +1010,7 @@ static void updateMenu(const View& v) {
   if (gPhoneBonds >= 0) snprintf(b, sizeof b, "%d paired", (int)gPhoneBonds); else strcpy(b, "");
   tileValue(mForget, b);
   tileValue(mDet, v.connected && gModelTxt[0] ? gModelTxt : "Find new");
-  if (v.connected && v.hasVolt) snprintf(b, sizeof b, "%.1fV", v.volt); else strcpy(b, "log, counters");
+  if (v.connected && v.hasVolt) snprintf(b, sizeof b, "%.1fV", v.volt); else strcpy(b, "log");
   tileValue(mDiag, b);
 }
 

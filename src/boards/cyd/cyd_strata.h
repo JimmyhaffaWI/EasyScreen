@@ -36,6 +36,24 @@ struct StrataTft {
   void rowText(int x,int y,int w,int h,const char* s,unsigned c,int size){textBox(X(x),Y(y),X(x+w)-X(x),Y(y+h)-Y(y),s,u565(c),size?L_BIG:L_SM,size?4:3,ML_DATUM,u565(strata::bg));}
   void text(int x,int y,int w,int h,const char* s,unsigned c,int size){textBg(x,y,w,h,s,c,size,strata::bg);}
 };
+// One settings row. The CrowPanel uses the shared row; the 320 px CYD gets one title size and one value size on every
+// row (the shared one fits each text to its box, so sizes jumped from row to row), and the value takes the room left.
+static void strataRow(StrataTft& g,int i,const char* title,const char* value,unsigned acc){
+#if CROWPANEL_STRATA
+  strata::menuRow(g,i,title,value,acc);
+#else
+  namespace st=strata::style;
+  static const Fnt* const titleF[]={&FB12,&FB9};
+  static const Fnt* const valueF[]={&FB9,&F2};
+  const int y=st::menuY(i),right=st::menuArrowX-8;
+  setF(FB12);const int tw=tft.textWidth(title)+4,vx=st::menuTitleX+tw+8;
+  g.rect(0,y,st::menuWidth,st::menuHeight,strata::bg);
+  textBox(st::menuTitleX,y+st::menuTextY,tw,st::menuTextH,title,u565(strata::white),titleF,2,ML_DATUM,u565(strata::bg));
+  if(value[0]&&right>vx)textBox(vx,y+st::menuTextY,right-vx,st::menuTextH,value,u565(acc),valueF,2,MR_DATUM,u565(strata::bg));
+  g.triangle(st::menuArrowX,y+st::menuArrowTop,st::menuArrowTipX,y+st::menuArrowMid,st::menuArrowX,y+st::menuArrowBottom,strata::white);
+  g.rect(st::menuDividerX,y+st::menuHeight-1,st::menuDividerW,1,strata::grey);
+#endif
+}
 static void strataIdle(const View& v,const Snap& s){
   auto d=strataData(v,s,gPv);
   StrataTft g;strata::draw(g,d,accentRGB(s.det),true

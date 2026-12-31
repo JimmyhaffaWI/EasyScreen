@@ -1144,7 +1144,7 @@ static void pageTitle(const char* t, uint16_t acc) {
 #endif
 #if CYD_STRATA
   tft.fillRect(0,0,320,28,K_BLACK);
-  textBox(8,0,304,26,t,acc,L_MID,3,ML_DATUM,K_BLACK);
+  static const Fnt* const titleF[]={&FB12,&FB9};textBox(8,0,304,26,t,acc,titleF,2,ML_DATUM,K_BLACK);
   tft.fillRect(5,27,310,1,u565(strata::grey));
 #else
   tft.fillRect(0, 0, 320, 28, K_BLACK); drawT(t, 8, 14, ML_DATUM, acc, FB12);
@@ -1214,6 +1214,18 @@ static int menuSlot(int i) {
   if ((CYD_SCOPE || CYD_HORIZON) && i == I_INFO) return -1;              // no Info Box on these looks
   return ((CYD_SCOPE || CYD_HORIZON) && i > I_INFO) ? i - 1 : i;
 }
+// A main menu tile: one font on every tile (drawTile fits each text on its own, so sizes jumped from tile to tile).
+static void mainTile(int x, int y, int w, int h, const char* title, const char* value, uint16_t acc) {
+#if CROWPANEL_STRATA
+  drawTile(x, y, w, h, title, value, acc);
+#else
+  tile(x, y, w, h, acc, false);
+  const bool two = value && value[0];
+  char t[32]; strlcpy(t, title, sizeof t); cut(t, F2, w - 6);
+  drawT(t, x + w / 2, y + (two ? 11 : h / 2), MC_DATUM, K_WHITE, F2);
+  if (two) { char s[32]; strlcpy(s, value, sizeof s); cut(s, F2, w - 6); drawT(s, x + w / 2, y + 27, MC_DATUM, acc, F2); }
+#endif
+}
 static void menuScreen(const View& v, const r8::DetSettings& d) {
   // The accent colour is taken once, when the menu opens. It follows the detector's own setting, which is re-read every
   // couple of seconds; if that value ever changed while the menu was open, the whole menu would repaint.
@@ -1221,7 +1233,8 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
   if (!ck[14][0]) accM = u565(accentRGB(d));
   const uint16_t acc = accM;
   char val[I_N][28];
-  if (gBrightAuto) snprintf(val[I_BRIGHT], 28, "Auto %d%% (%d)", gAutoPct, gLightRaw);
+  // No raw light-sensor number here: it changes on every read and made the Brightness row flicker.
+  if (gBrightAuto) snprintf(val[I_BRIGHT], 28, "Auto %d%%", gAutoPct);
   else snprintf(val[I_BRIGHT], 28, "%d%%", BR_PCT[gBright]);
   snprintf(val[I_LAYOUT], 28, "%s", LY_NAME[gLayout]);
   snprintf(val[I_COLORS], 28, "%s", v1Look() ? "Valentine One" : CYD_REDLINE ? "Redline" : CYD_SCOPE ? SC_PH_NAMES[gScPh & 3] : CYD_HORIZON ? HZ_SCENE_NAMES[gHzScene & 3] : gColSrc ? "Display only" : "Match detector");
@@ -1240,30 +1253,38 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
 #if CYD_STRATA
   {
     StrataTft g;
+    // Each page lists only the rows this build has, with a single Back row.
+    struct Row{const char* label;const char* value;int item;}rows[6];int n=0;
+    auto add=[&](const char* label,const char* value,int item){rows[n++]={label,value,item};};
+    if(stMenuPage==0){
+      add("Home panel",val[I_INFO],I_INFO);add("Vehicle brand",strata::brands[gStrataBrand],21);add("Model name",gStrataModel,22);
+      add("Accent color",strata::colorNames[gStAccent],I_COLORS);add("Brightness",val[I_BRIGHT],I_BRIGHT);add("Connections / More","",20);
+    }else if(stMenuPage==1){
+      add("Radar Link",val[I_LINK],I_LINK);add("Pair phone",val[I_PAIR],I_PAIR);add("Forget phones",val[I_FORGET],I_FORGET);
+      add("Detector",val[I_DET],I_DET);add("Diagnostics",val[I_DIAG],I_DIAG);add("More settings","",20);
+    }else if(stMenuPage==2){
+      add("Screen layout",val[I_LAYOUT],I_LAYOUT);add("Alert buttons",val[I_BTNS],I_BTNS);add("Clock settings","",23);
+      add("Software update",wifiSsid[0]?val[I_UPDATE]:"Set up",I_UPDATE);
+      if(BOARD_TOUCH_CAL)add("Calibrate touch","",I_CALIB);
+      if(CYD_PANEL_COMPAT)add("Display / More","",20);
+      else{if(gPv.link)add("Pi display",strata::piModes[gStPiMode],25);add("Back","",24);}
+    }else{
+      add("Display setup","LCD colors",I_PANEL);
+      if(gPv.link)add("Pi display",strata::piModes[gStPiMode],25);
+      add("Back","",24);
+    }
     if(chg(14,gPv.link?"strata menu pi":"strata menu")){tft.fillScreen(K_BLACK);hitClear();
-      for(int r=0;r<(stMenuPage==3?3:6);r++)hitAdd(0,strata::style::menuY(r),strata::style::menuWidth,strata::style::menuHeight,A_ITEM,
-        stMenuPage==0?(r==0?I_INFO:r==1?21:r==2?22:r==3?I_COLORS:r==4?I_BRIGHT:20):
-        stMenuPage==1?(r==0?I_LINK:r==1?I_PAIR:r==2?I_FORGET:r==3?I_DET:r==4?I_DIAG:20):
-        stMenuPage==2?(r==0?I_LAYOUT:r==1?I_BTNS:r==2?23:r==3?I_UPDATE:r==4?(BOARD_TOUCH_CAL?I_CALIB:24):CYD_PANEL_COMPAT?20:gPv.link?25:24):
-        (r==0?I_PANEL:r==1&&gPv.link?25:24));
+      for(int r=0;r<n;r++)hitAdd(0,strata::style::menuY(r),strata::style::menuWidth,strata::style::menuHeight,A_ITEM,rows[r].item);
       hitAdd(272,0,48,32,A_EXIT);
     }
     strata::Data st;st.radar=v.connected;st.fresh=v.connected&&v.mode!=M_NODATA;st.phone=gPhone>0||::gShot;st.bt=v.linkOn;
     strata::header(g,st,accentRGB(d));
-    const char* labels[4][6]={{"Home panel","Vehicle brand","Model name","Accent color","Brightness","Connections / More"},
-      {"Radar Link","Pair phone","Forget phones","Detector","Diagnostics","More settings"},
-      {"Screen layout","Alert buttons","Clock settings","Software update",BOARD_TOUCH_CAL?"Calibrate touch":"Back",CYD_PANEL_COMPAT?"Display / More":gPv.link?"Pi display":"Back"},
-      {"Display setup",gPv.link?"Pi display":"Back","Back","","",""}};
-    const char* values[4][6]={{val[I_INFO],strata::brands[gStrataBrand],gStrataModel,strata::colorNames[gStAccent],val[I_BRIGHT],""},
-      {val[I_LINK],val[I_PAIR],val[I_FORGET],val[I_DET],val[I_DIAG],""},
-      {val[I_LAYOUT],val[I_BTNS],"",val[I_UPDATE],"",!CYD_PANEL_COMPAT&&gPv.link?strata::piModes[gStPiMode]:""},
-      {"LCD colors",gPv.link?strata::piModes[gStPiMode]:"","","","",""}};
-    for(int r=0;r<(stMenuPage==3?3:6);r++){char k[64];snprintf(k,sizeof k,"%s|%s|%d",labels[stMenuPage][r],values[stMenuPage][r],gStAccent);if(chg(15+r,k))strata::menuRow(g,r,labels[stMenuPage][r],values[stMenuPage][r],accentRGB(d));}
+    for(int r=0;r<n;r++){char k[64];snprintf(k,sizeof k,"%s|%s|%d",rows[r].label,rows[r].value,gStAccent);if(chg(15+r,k))strataRow(g,r,rows[r].label,rows[r].value,accentRGB(d));}
     return;
   }
 #endif
-  static const char* const T[I_N] = {"Brightness", "Screen Layout", CYD_SCOPE ? "Scope Settings" : CYD_HORIZON ? "Horizon Settings" : "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
-                                      "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Software Update", "Calibrate Touch", "EXIT", "Display Setup"};
+  static const char* const T[I_N] = {"Brightness", "Screen Layout", CYD_SCOPE ? "Scope Setup" : CYD_HORIZON ? "Horizon Setup" : "Color Settings", "Info Box", "Radar Link", "Alert Buttons",
+                                      "Pair Phone", "Forget Phones", "Diagnostics", "Detector", "Update", "Calibrate", "EXIT", "Display Setup"};
   // Only a tile whose text changed is redrawn (the pairing countdown, voltage and link state change often): repainting the
   // whole menu every time made the screen flicker.
   const bool frame = chg(14, "menu");
@@ -1279,7 +1300,7 @@ static void menuScreen(const View& v, const r8::DetSettings& d) {
     if (k < 0) continue;
     char tk[48]; snprintf(tk, sizeof tk, "%s|%u", val[i], (unsigned)acc);
     if (!chg(i, tk)) continue;
-    drawTile(4 + (k % 3) * (TILE_W + TILE_GX), 30 + (k / 3) * 41, TILE_W, 37, T[i], val[i], acc);   // 5 rows of 37 px
+    mainTile(4 + (k % 3) * (TILE_W + TILE_GX), 30 + (k / 3) * 41, TILE_W, 37, T[i], val[i], acc);   // 5 rows of 37 px
   }
 }
 
@@ -1550,7 +1571,7 @@ static void colorsScreen(const r8::DetSettings& d) {
     StrataTft g;
     const char* titles[]={"Accent color","Radar colors","Back"};
     const char* vals[]={strata::colorNames[gStAccent],gStBandMatch?(gColSrc?"Saved band":"Detector"):"Accent",""};
-    for(int i=0;i<3;i++){strata::menuRow(g,i,titles[i],vals[i],accentRGB(d));hitAdd(0,strata::style::menuY(i),strata::style::menuWidth,strata::style::menuHeight,i==2?A_BACK:A_OPT,i);}
+    for(int i=0;i<3;i++){strataRow(g,i,titles[i],vals[i],accentRGB(d));hitAdd(0,strata::style::menuY(i),strata::style::menuWidth,strata::style::menuHeight,i==2?A_BACK:A_OPT,i);}
     return;
   }
 #endif
@@ -1642,7 +1663,7 @@ static void diagScreen(const View& v, const r8::DetSettings& d) {
   dMs = millis(); dSeq = dg::seq; strcpy(ck[1], "x");
   tft.fillScreen(K_BLACK); hitClear();
   drawT("DIAGNOSTICS", 8, 14, ML_DATUM, acc, FB12);
-  drawTile(172, 2, 70, 26, "Wi-Fi log", "", acc, dg::wifiOn); hitAdd(172, 2, 70, 26, A_WIFI);
+  drawTile(180, 2, 64, 26, "Wi-Fi log", "", acc, dg::wifiOn); hitAdd(180, 2, 64, 26, A_WIFI);
   drawTile(246, 2, 70, 26, "BACK", "", acc); hitAdd(246, 2, 70, 26, A_BACK);
   char b[96]; int y = 34;
   snprintf(b, sizeof b, "Detector %s   Phones %d   %s", v.connected ? "linked" : (v.linkOn ? "searching" : "link off"), (int)gPhone, v.hasVolt ? "" : "");
