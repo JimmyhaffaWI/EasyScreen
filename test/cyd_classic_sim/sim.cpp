@@ -46,6 +46,46 @@ static void dump(const char* name) {
   printf("%-16s overlaps (text over shape, shape over text, text over text): %d\n", name, simOverlaps); simOverlaps = 0;
 }
 
+// Every menu page as a PPM (menu-<name>), and its touch areas checked: on screen, not overlapping, one way back.
+static int menuProblems = 0;
+static void menuCheck(const char* n) {
+  int backs = 0;
+  for (int i = 0; i < ui::nHits; i++) {
+    const auto& a = ui::hits[i];
+    if (a.id == ui::A_BACK || (a.id == ui::A_ITEM && a.arg == 24)) backs++;
+    if (a.x < 0 || a.y < 0 || a.x + a.w > 320 || a.y + a.h > 240) { printf("MENU FAIL %s: touch area %d off screen\n", n, i); menuProblems++; }
+    for (int j = i + 1; j < ui::nHits; j++) {
+      const auto& b = ui::hits[j];
+      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) { printf("MENU FAIL %s: touch areas %d and %d overlap\n", n, i, j); menuProblems++; }
+    }
+  }
+  if (backs > 1) { printf("MENU FAIL %s: %d back controls\n", n, backs); menuProblems++; }
+  if (!ui::nHits) { printf("MENU FAIL %s: nothing to touch\n", n); menuProblems++; }
+}
+static void menuPage(int p, const char* n) {
+  ui::page = (ui::Page)p; ui::resetKeys(); settle();
+  char name[32]; snprintf(name, sizeof name, "menu-%s", n); dump(name); menuCheck(name);
+}
+static void menuPages() {
+  menuPage(ui::PG_LAYOUT, "layout"); menuPage(ui::PG_COLORS, "colors"); menuPage(ui::PG_DIAG, "diag"); menuPage(ui::PG_FORGET, "forget");
+  menuPage(ui::PG_FINDDET, "detector"); menuPage(ui::PG_UPDATE, "update"); menuPage(ui::PG_WIFI, "wifi"); menuPage(ui::PG_KEYS, "keyboard");
+#if CYD_PANEL_COMPAT
+  menuPage(ui::PG_PANEL, "panel");
+#endif
+#if !CYD_SCOPE && !CYD_HORIZON
+  menuPage(ui::PG_INFO, "info");
+#endif
+#if CYD_STRATA
+  menuPage(ui::PG_STVEH, "vehicle"); menuPage(ui::PG_STCLOCK, "clock"); menuPage(ui::PG_BRAND, "brand");
+  for (int i = 0; i < 4; i++) { if (i == 3 && !CYD_PANEL_COMPAT) break; ui::stMenuPage = i; char n[8]; snprintf(n, sizeof n, "main%d", i); menuPage(ui::PG_MENU, n); }
+  ui::stMenuPage = 0;
+#else
+  menuPage(ui::PG_MENU, "main");
+#endif
+  ui::page = ui::PG_MAIN; ui::resetKeys(); settle();
+  printf("menu pages: %d problems\n", menuProblems);
+}
+
 int main() {
   ui::begin();
   gShot = true;                                     // "!set shot 1": the detector model and a connected phone in the status bar, a steady speed
@@ -146,5 +186,6 @@ int main() {
   g.alerts = r8::AlertSnapshot(); setTel("12.1&SPEEDCAM,820,55&NE,62,193,C&0&12&D&D"); settle(); dump("13_camera");
   g.tel.camActive = false; settle();
   ui::page = ui::PG_MENU; settle(); dump("20_menu");
-  return 0;
+  menuPages();
+  return menuProblems ? 1 : 0;
 }

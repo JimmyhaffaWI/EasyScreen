@@ -38,7 +38,9 @@ extern int simBoot;
 static inline int digitalRead(int pin) { return pin == 0 ? (simBoot ? LOW : HIGH) : HIGH; }
 static inline void digitalWrite(int, int) {}
 static inline void pinMode(int, int) {}
+#define ADC_0db 0
 struct SerialStub {
+  template<class T> void print(const T&){}
   int printf(const char* f, ...) __attribute__((format(printf, 2, 3))) { va_list ap; va_start(ap, f); int n = vprintf(f, ap); va_end(ap); return n; }
   void println(const char* s = "") { puts(s); }
 };
@@ -56,6 +58,7 @@ static inline void ledcAttachPin(int, int) {}
 static inline void ledcWrite(int, int) {}
 static inline void delayMicroseconds(unsigned) {}
 static inline int analogRead(int) { return 0; }
+static inline void analogSetPinAttenuation(int,int){}
 // Arduino String: just what the UI uses
 class String {
  public:

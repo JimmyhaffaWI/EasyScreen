@@ -11,6 +11,7 @@
 #define BOARD_BOOT_PIN 0
 #define BOARD_SCREEN_W 320
 #define BOARD_SCREEN_H 240
+#define BOARD_WIFI_AP_SSID "EasyScreen"
 #include "Arduino.h"
 #include <lvgl.h>
 #include "r8_protocol.h"
@@ -41,6 +42,12 @@ static const uint32_t PAIR_MENU_MS = 120000;
 static void setLinkEnabled(bool on) { gLinkEnabled = on; }
 static Preferences prefs;
 static int gBright = 5, gBrightPct = 100;
+// state core.h and ble_task.h own, which this sim does not include
+static bool gBrightAuto = false; static int gAutoPct = 100, gLightRaw = -1;
+static volatile bool gEscActive = false;
+static inline uint32_t alertHoldMs(const r8::AlertSnapshot&) { return 0; }
+static bool pickRequest() { return true; }
+static bool ds1Now() { return false; }
 static const uint8_t BR_PCT[] = {5, 15, 30, 50, 75, 100};
 static const int BR_N = 6;
 static void applyBrightness() {}
@@ -74,7 +81,7 @@ struct NimBLEDevice { static int getNumBonds() { return 1; } static NimBLEAddrSt
 #include "mute_service.h"       // the real core mute service (needs dlog, queueDetectorCommand, gPhoneUnmuteMs from above)
 static void cfgReply() {}
 namespace dg {
-  static bool wifiOn = false; static char staIp[20] = ""; static uint32_t seq = 0; static uint16_t rBoot = 3;
+  static bool wifiOn = false; static char staIp[20] = ""; static char apPass[16] = "simpass1"; static uint32_t seq = 0; static uint16_t rBoot = 3;
   struct Counters { uint32_t detConnects = 4, detDrops = 1; } C;
   static void wifiStart(Preferences&) {} static void wifiStop() {}
   static int lineCount() { return 3; }
@@ -103,7 +110,8 @@ void setRotation(int r) { curRot = r; }
 int rotation() { return curRot; }
 void setBrightness(uint8_t) {}
 static void simInit();
-bool begin(int) { simInit(); return true; }
+bool begin(int, bool, bool) { simInit(); return true; }
+void setPanelColors(bool, bool) {}
 }
 static lv_disp_draw_buf_t drawBuf; static lv_color_t buf1[320 * 28]; static lv_disp_drv_t dd; static lv_indev_drv_t id;
 static int touchX = 0, touchY = 0; static bool touchDown = false;
@@ -180,6 +188,7 @@ int main() {
   ui::page = ui::PG_COLORS; settle(); dump("31_colors");
   ui::page = ui::PG_FORGET; settle(); dump("32_forget");
   ui::page = ui::PG_DIAG; settle(); dump("33_diag");
+  ui::page = ui::PG_PANEL; settle(); dump("34_panel");
   { lv_mem_monitor_t m; lv_mem_monitor(&m); printf("LVGL pool: %u bytes total, peak used %u (host, 64 bit pointers)\n", (unsigned)m.total_size, (unsigned)m.max_used); }
   // ---- touch rules: buttons, tap anywhere, swipes
   auto swipe = [&](int x0, int y0, int x1, int y1) {
@@ -199,8 +208,8 @@ int main() {
   sentCmds.clear(); tap(250, 205); settle(); expect("tap LOCK OUT while muted", 1);
   setAlerts("1,02,LASER,8,33,1,F,1,0&0&0&0"); settle(); sentCmds.clear(); tap(200, 100); settle(); expect("tap anywhere on jamming laser = DISARM", 1);
   g.alerts = r8::AlertSnapshot(); ui::lastWarnMs = 0; simMs += 5000; ui::page = ui::PG_MENU; settle(); simMs += 400;
-  { int b0 = gBright; tap(50, 40); settle(); printf("menu Brightness tile: %d -> %d\n", b0, gBright); }
+  { tap(50, 40); settle(); printf("menu Brightness tile: from 100%% to Auto %s\n", gBrightAuto ? "ok" : "FAIL"); gBrightAuto = false; }
   { int l0 = gLayout; tap(160, 40); settle(); printf("menu Layout tile: %d -> %d\n", l0, gLayout); gLayout = 0; ui::applyLayout(); }
-  tap(160, 200); settle(); printf("menu Diagnostics tile: page %d (expect %d)\n", (int)ui::page, (int)ui::PG_DIAG);
+  tap(160, 145); settle(); printf("menu Diagnostics tile: page %d (expect %d) %s\n", (int)ui::page, (int)ui::PG_DIAG, ui::page == ui::PG_DIAG ? "ok" : "FAIL");
   return 0;
 }

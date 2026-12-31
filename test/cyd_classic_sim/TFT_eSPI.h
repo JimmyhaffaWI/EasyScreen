@@ -58,6 +58,8 @@ class TFT_eSPI {
   int16_t textWidth(const char* s);
   int16_t fontHeight();
   int16_t drawString(const char* s, int32_t x, int32_t y);
+  void drawRect(int x,int y,int w,int h,uint16_t c){fillRect(x,y,w,1,c);fillRect(x,y+h-1,w,1,c);fillRect(x,y,1,h,c);fillRect(x+w-1,y,1,h,c);}
+  void invertDisplay(bool){}
   void fillScreen(uint16_t c) { fillRect(0, 0, 320, 240, c); }
   void drawPixel(int32_t x, int32_t y, uint16_t c);
   void fillRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c);

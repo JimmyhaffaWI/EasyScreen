@@ -6,7 +6,7 @@
 #define portEXIT_CRITICAL(m) (void)(m)
 #endif
 namespace dg {
-static bool wifiOn = false; static char staIp[20] = ""; static uint32_t seq = 0; static uint16_t rBoot = 3;
+static bool wifiOn = false; static char staIp[20] = ""; static char apPass[16] = "simpass1"; static uint32_t seq = 0; static uint16_t rBoot = 3;
 struct Counters { uint32_t detConnects = 4, detDrops = 1; } C;
 static void (*updDraw)(int) = nullptr;
 static void log(const char* fmt, ...) { (void)fmt; }

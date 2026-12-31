@@ -35,6 +35,9 @@ extern int simBoot;
 static inline int digitalRead(int pin) { return pin == 0 ? (simBoot ? LOW : HIGH) : HIGH; }
 static inline void digitalWrite(int, int) {}
 static inline void pinMode(int, int) {}
+#define ADC_0db 0
+static inline int analogRead(int){return 0;}
+static inline void analogSetPinAttenuation(int,int){}
 struct SerialStub {
   int printf(const char* f, ...) __attribute__((format(printf, 2, 3))) { va_list ap; va_start(ap, f); int n = vprintf(f, ap); va_end(ap); return n; }
   void println(const char* s = "") { puts(s); }
@@ -49,6 +52,7 @@ class Preferences {
   std::map<std::string, std::string> m;
   uint8_t getUChar(const char* k, uint8_t d) { auto i = m.find(k); return i == m.end() ? d : (uint8_t)i->second[0]; }
   void putUChar(const char* k, uint8_t v) { m[k] = std::string(1, (char)v); }
+  void putBool(const char* k, bool v) { putUChar(k, v); }
   bool getBool(const char* k, bool d) { return getUChar(k, d) != 0; }
   size_t getBytes(const char* k, void* b, size_t n) { auto i = m.find(k); if (i == m.end()) return 0; n = std::min(n, i->second.size()); memcpy(b, i->second.data(), n); return n; }
   size_t putBytes(const char* k, const void* b, size_t n) { m[k] = std::string((const char*)b, n); return n; }

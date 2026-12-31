@@ -3,7 +3,7 @@
 #   build.sh classic [dest]   the Classic theme (-DCYD_CLASSIC=1, src/boards/cyd/cyd_classic.h)  -> docs/images/classic-theme
 #   build.sh vortex  [dest]   the Vortex-look TFT screens of the cyd env (cyd_ui.h)               -> docs/images/cyd-vortex-theme
 #   build.sh                  both
-# SIM_ALL=1 also renders a few more screens into $TMPDIR/cyd_<theme>_sim. Every run also checks the gaps between text and
+# SIM_ALL=1 also renders a few more screens, and every menu page with a touch-area check, into $TMPDIR/cyd_<theme>_sim. Every run also checks the gaps between text and
 # shapes on the rendered pixels (gapcheck.py) and fails if a text touches or is covered by a bar, arrow, frame or button.
 # Needs a C++ compiler and Python 3; the font data comes from the TFT_eSPI package in the PlatformIO libdeps
 # (run `pio run -e cyd_demo` once to fetch it).
@@ -13,7 +13,7 @@ TFT="$ROOT/.pio/libdeps/cyd_demo/TFT_eSPI"
 [ -d "$TFT" ] || { echo "run: pio run -e cyd_demo (to fetch TFT_eSPI)"; exit 1; }
 one() {
   local theme="$1" dest="$2" def="" out="${TMPDIR:-/tmp}/cyd_${1}_sim"
-  def="-DNO_TEXT_SPRITE=1"
+  def="-DNO_TEXT_SPRITE=1 -DILI9341_2_DRIVER"
   [ "$theme" = classic ] && def="$def -DCYD_CLASSIC=1"
   [ "$theme" = valentine ] && def="$def -DCYD_VALENTINE=1"
   [ "$theme" = redline ] && def="$def -DCYD_REDLINE=1"
