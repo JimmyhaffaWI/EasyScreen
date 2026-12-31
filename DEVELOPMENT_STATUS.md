@@ -6,7 +6,7 @@ Updated 2026-12-27 (release 1.5.22 triggered). Keep this file under about 60 lin
 Read AGENTS.md, this file and PROJECT_MAP.md (search the map; no need to read it all). Open docs/ARCHITECTURE.md only if dependencies matter. Update this checkpoint in the same batch as meaningful work.
 
 ## Current state
-- Detector list (2026-12-30, branch detector-list, not released): all Escort/Cobra models except Redline EX selectable; RAD 480i and DualPro 360 code added. Host and installer tests, CYD, T4-S3 and CrowPanel Strata builds passed. New models untried on hardware.
+- Display 1.5.24 (release requested 2026-12-30, result not checked): all Escort/Cobra models except Redline EX selectable; RAD 480i and DualPro 360 code added. Host and installer tests, CYD, T4-S3 and CrowPanel Strata builds passed. New models untried on hardware.
 - Display 1.5.23 + Pi 0.3.45 (release requested 2026-12-30, result not checked): Pi checks for updates at power-up, CrowPanel asks NOW / LATER, NOW installs all pending. Host tests and CrowPanel/CYD builds passed; T4-S3 not built locally (SensorLib download failed). Not tried on hardware. No NOW / LATER screen on CYD or T4-S3 yet.
 - Pi 0.3.44 (pushed 2026-12-27): page and login header now read "EasyScreen Pi Control Center" beside the detector drawing, like the Windows app. Checked in a desktop browser render; not on a phone or the Pi.
 - Pi 0.3.43 (pushed 2026-12-27): Software updates has one button per item plus Install all; a failed Spotter flash no longer stops the Pi program update. Host tests only.
