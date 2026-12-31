@@ -30,15 +30,19 @@ int main(int argc,char** argv){
  snprintf(idle.band,sizeof idle.band,"CLEAR");snprintf(idle.state,sizeof idle.state,"SCANNING");
  snprintf(idle.status,sizeof idle.status,"R8W");snprintf(idle.detail,sizeof idle.detail,"+PHONE");
  assert(tapAt(idle,440,20)==Action::Menu);assert(tapAt(idle,100,280)==Action::None);
- Data a=idle;a.mode=Mode::Detector;a.actions=true;a.meter=true;a.strength=5;a.direction='F';a.arrowColor=a.bandColor=red;
+ Data a=idle;a.mode=Mode::Detector;a.actions=true;a.meter=true;a.strength=5;a.direction='F';
  snprintf(a.band,sizeof a.band,"Ka");snprintf(a.frequency,sizeof a.frequency,"34.712");snprintf(a.units,sizeof a.units,"GHz");
  a.state[0]=0;snprintf(a.mute,sizeof a.mute,"MUTE");snprintf(a.lock,sizeof a.lock,"LOCK OUT");
  assert(tapAt(a,100,280)==Action::Mute);assert(tapAt(a,370,280)==Action::Lock);
  assert(tapAt(a,240,150)==Action::Mute);assert(tapAt(a,440,20)==Action::None);
  Data multi=a;multi.actions=false;assert(tapAt(multi,100,280)==Action::None&&tapAt(multi,240,150)==Action::None);
  Data pi=a;pi.mode=Mode::Pi;assert(tapAt(pi,240,150)==Action::None&&tapAt(pi,100,280)==Action::Mute);
- const Data* shots[]={&idle,&a};const char* names[]={"idle","alert"};
- for(int i=0;i<2;i++){
+ Data cam=a;cam.mode=Mode::Camera;snprintf(cam.band,sizeof cam.band,"RED LIGHT");snprintf(cam.frequency,sizeof cam.frequency,"850");
+ snprintf(cam.units,sizeof cam.units,"FT");snprintf(cam.state,sizeof cam.state,"LIMIT 45");cam.lock[0]=0;cam.meter=false;cam.direction='N';
+ pi.direction='N';pi.frequency[0]=pi.units[0]=0;snprintf(pi.band,sizeof pi.band,"POLICE");snprintf(pi.state,sizeof pi.state,"APPROACHING");
+ snprintf(pi.mute,sizeof pi.mute,"POLICE");snprintf(pi.lock,sizeof pi.lock,"NOT POLICE");
+ const Data* shots[]={&idle,&a,&cam,&pi};const char* names[]={"idle","alert","camera","pi"};
+ for(int i=0;i<4;i++){
   Svg g;Live live;live.render(g,*shots[i],0);
   if(argc>1){
    FILE* f=fopen((std::string(argv[1])+"/redline-"+names[i]+".svg").c_str(),"w");assert(f);

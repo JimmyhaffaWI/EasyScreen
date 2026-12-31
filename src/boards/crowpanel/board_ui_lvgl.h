@@ -38,6 +38,12 @@
 #endif
 
 namespace ui {
+// Menu rows and page buttons: dark red for Redline, blue-grey for the other looks.
+#if CROWPANEL_REDLINE
+static constexpr unsigned kMenuTile=redlineStyle::menuTile,kMenuButton=0x3A0E0E;
+#else
+static constexpr unsigned kMenuTile=0x18232D,kMenuButton=0x26303A;
+#endif
 static CrowDisplay lcd;
 static CrowLvglRuntime runtime(lcd);
 static StrataLvgl* renderer=nullptr;
@@ -169,7 +175,50 @@ static void classicLoad(){
 #endif
  classicOwnColors=prefs.getUChar("colsrc",0)!=0;
  classicFrameColor=prefs.getUChar("frame",5)&7;
+#if CROWPANEL_REDLINE
+ // The same preference and part order as the T4-S3 and CYD Redline colors.
+ uint8_t t[crowredline::PARTS];
+ if(prefs.getBytes("rlcol",t,sizeof t)==sizeof t)for(int i=0;i<crowredline::PARTS;i++)classicLive.col[i]=t[i]&7;
+#endif
 }
+#if CROWPANEL_REDLINE
+static void redlineSetColor(int part,int color){
+ classicLive.col[part]=color&7;
+ prefs.putBytes("rlcol",classicLive.col,crowredline::PARTS);classicLive.invalidate();
+}
+static void redlineResetColors(){
+ memcpy(classicLive.col,crowredline::defaults,crowredline::PARTS);
+ prefs.putBytes("rlcol",classicLive.col,crowredline::PARTS);classicLive.invalidate();
+}
+// Menu > Colors: one color per part, then Reset.
+static void drawRedlineColors(){
+ auto& g=*renderer;const unsigned a=crowredline::red;
+ g.beginFrame();g.rect(0,0,320,240,0);
+ g.text(8,0,244,32,"REDLINE COLORS",strata::white,1);
+ g.textBg(260,0,60,32,"BACK",strata::white,0,kMenuButton);
+ for(int row=0;row<4;row++){
+  const int i=classicColorsPage*4+row;if(i>crowredline::PARTS)break;
+  const int y=36+row*40;const bool reset=i==crowredline::PARTS;
+  g.textBg(8,y,176,36,reset?"Reset":crowredline::partNames[i],strata::white,0,kMenuTile,true);
+  g.textBg(184,y,128,36,reset?"Default colors":crowredline::palNames[classicLive.col[i]&7],reset?a:crowredline::pal[classicLive.col[i]&7],0,kMenuTile);
+ }
+ g.textBg(8,202,144,36,"PREVIOUS",classicColorsPage>0?strata::white:strata::grey,0,kMenuButton);
+ g.textBg(168,202,144,36,"NEXT",(classicColorsPage+1)*4<=crowredline::PARTS?strata::white:strata::grey,0,kMenuButton);
+ g.endFrame();
+}
+static void redlineColorsTap(int x,int y){
+ if(y<32&&x>=260){menuPage=crowmenu::Display;menuDirty=true;return;}
+ if(y>=202&&y<238){
+  if(x>=8&&x<152&&classicColorsPage>0)--classicColorsPage;
+  else if(x>=168&&x<312&&(classicColorsPage+1)*4<=crowredline::PARTS)++classicColorsPage;
+  menuDirty=true;return;
+ }
+ if(x<8||x>=312||y<36||y>=196||(y-36)%40>=36)return;
+ const int i=classicColorsPage*4+(y-36)/40;if(i>crowredline::PARTS)return;
+ if(i==crowredline::PARTS)redlineResetColors();else redlineSetColor(i,classicLive.col[i]+1);
+ menuDirty=true;
+}
+#endif
 static int classicChoice(int i){
 #if CROWPANEL_UNIDEN
  // Common numeric choices first, then the same logo/brand IDs as Classic.
@@ -196,7 +245,12 @@ static const char* classicChoiceName(int i){
 }
 static constexpr int classicChoiceCount=CROWPANEL_UNIDEN?7+IB_N-IB_LOGO1+NBRANDS:2+IB_N+NBRANDS;
 static void drawClassicPicker(){
+#if CROWPANEL_REDLINE
+ if(menuPage==CLASSIC_COLORS){drawRedlineColors();return;}
+ auto& g=*renderer;const unsigned a=crowredline::red;
+#else
  auto& g=*renderer;const unsigned a=classicAccent(snap().det);
+#endif
  const bool info=menuPage==CLASSIC_INFO;
  g.beginFrame();g.rect(0,0,320,240,0);
  g.text(8,0,244,32,info?"INFORMATION BOX":CROWPANEL_UNIDEN?"UNIDEN COLORS":"CLASSIC COLORS",strata::white,1);
@@ -224,14 +278,17 @@ static void drawClassicPicker(){
   else if(!classicOwnColors)val="Detector";
   else if(i==1)val=r8::BG_NAMES[classicFrameColor];
   else val=gArrowCol[i-2]>=AC_N?"Off":AC_NAME[gArrowCol[i-2]];
-  g.textBg(8,y,176,36,name,strata::white,0,0x18232D,true);
-  g.textBg(184,y,128,36,val,a,0,0x18232D);
+  g.textBg(8,y,176,36,name,strata::white,0,kMenuTile,true);
+  g.textBg(184,y,128,36,val,a,0,kMenuTile);
  }
- g.textBg(8,202,144,36,"PREVIOUS",page>0?strata::white:strata::grey,0,0x26303A);
- g.textBg(168,202,144,36,"NEXT",(page+1)*4<total?strata::white:strata::grey,0,0x26303A);
+ g.textBg(8,202,144,36,"PREVIOUS",page>0?strata::white:strata::grey,0,kMenuButton);
+ g.textBg(168,202,144,36,"NEXT",(page+1)*4<total?strata::white:strata::grey,0,kMenuButton);
  g.endFrame();
 }
 static void classicPickerTap(int x,int y){
+#if CROWPANEL_REDLINE
+ if(menuPage==CLASSIC_COLORS){redlineColorsTap(x,y);return;}
+#endif
  if(y<32&&x>=260){menuPage=crowmenu::Display;menuDirty=true;return;}
  const bool info=menuPage==CLASSIC_INFO;
  int& page=info?classicPickerPage:classicColorsPage;
@@ -257,6 +314,8 @@ static void classicPickerTap(int x,int y){
 static unsigned menuAccent(){
 #if CROWPANEL_HORIZON
  return HZ_ENV[horizonScene][3];
+#elif CROWPANEL_REDLINE
+ return crowredline::red;
 #elif CROWPANEL_NATIVE_RADAR
  return classicAccent(snap().det);
 #else
@@ -326,7 +385,7 @@ static void drawWifiScan(){
   if(i>=wifiNetworks.count)break;
   const auto& n=wifiNetworks.data[i];
   const int y=crowwifi::scanRowTop+r*crowwifi::scanRowStep;
-  const unsigned bg=saved==n.ssid?0x29404A:0x18232D;
+  const unsigned bg=saved==n.ssid?0x29404A:kMenuTile;
   char strength[32];snprintf(strength,sizeof strength,"%ld dBm %s",(long)n.rssi,n.open?"Open":"Locked");
   g.textBg(8,y,195,crowwifi::scanRowHeight,n.ssid,strata::white,0,bg,true);
   g.textBg(203,y,109,crowwifi::scanRowHeight,strength,a,0,bg);
@@ -334,7 +393,7 @@ static void drawWifiScan(){
  const char* buttons[]={"RESCAN","OTHER","PREV","NEXT"};
  for(int i=0;i<4;i++){
   const bool enabled=(i<=1)?!wifiScanning:i==2?wifiScanPage>0:wifiScanPage+1<wifiNetworks.pages();
-  g.textBg(i*80+2,202,76,36,buttons[i],enabled?strata::white:strata::grey,0,0x26303A);
+  g.textBg(i*80+2,202,76,36,buttons[i],enabled?strata::white:strata::grey,0,kMenuButton);
  }
  g.endFrame();
 }
@@ -360,7 +419,7 @@ static void drawWifiSetup(){
  g.rowText(8,118,304,26,"Diagnostic Wi-Fi log",strata::white,0);
  char ap[40]="Log access point: OFF";
  if(dg::wifiOn)snprintf(ap,sizeof ap,"Log Wi-Fi ON, password %s",dg::apPass);
- g.textBg(8,146,304,40,ap,strata::white,0,0x26303A);
+ g.textBg(8,146,304,40,ap,strata::white,0,kMenuButton);
  g.text(8,192,304,40,wifiNotice[0]?wifiNotice:dg::wifiOn?"Join " BOARD_WIFI_AP_SSID ", open 192.168.4.1":"Tap network above to scan",wifiNotice[0]?a:strata::grey,0);
  g.endFrame();
 }
@@ -376,18 +435,18 @@ static void drawWifiEditor(){
   else snprintf(field,sizeof field,"%s",n?wifiEditor.value():"Enter network name");
  }else if(n)snprintf(field,sizeof field,"Password hidden (%u chars)",(unsigned)n);
  else snprintf(field,sizeof field,"Blank = open network");
- g.textBg(2,26,315,28,field,a,0,0x26303A);
+ g.textBg(2,26,315,28,field,a,0,kMenuButton);
  const char* keys=crowwifi::keys(wifiEditor.mode);
  for(int i=0;keys[i];i++){
   char key[]={keys[i],0};
   g.textBg(crowwifi::keyLeft+(i%crowwifi::cols)*crowwifi::keyW,
    crowwifi::keyTop+(i/crowwifi::cols)*crowwifi::keyH,crowwifi::keyW-2,crowwifi::keyH-2,
-   keys[i]==' '?"SPACE":key,strata::white,0,0x26303A);
+   keys[i]==' '?"SPACE":key,strata::white,0,kMenuButton);
  }
  const char* mode=wifiEditor.mode==crowwifi::Mode::Lower?"ABC":wifiEditor.mode==crowwifi::Mode::Upper?"SYM":"abc";
  const char* actions[]={"CANCEL",mode,"CLEAR","DEL",network?"NEXT":"SAVE"};
  for(int i=0;i<5;i++)g.textBg(i*crowwifi::footerW,crowwifi::footerTop,crowwifi::footerW-2,38,
-  actions[i],i==4?strata::contrast(a):strata::white,0,i==4?a:0x26303A);
+  actions[i],i==4?strata::contrast(a):strata::white,0,i==4?a:kMenuButton);
  g.endFrame();
 }
 static void wifiEditorTap(int x,int y){
@@ -529,7 +588,7 @@ static void drawUpdateInfo(){
  g.rowText(8,112,304,26,last.length()?last.c_str():"No previous update recorded",strata::grey,0);
 #if CROWPANEL_LVGL_OTA_READY
  g.text(8,138,304,32,"Bluetooth pauses during update",a,0);
- g.textBg(8,176,304,42,ssid.length()?"INSTALL UPDATE":"SET UP WI-FI FIRST",ssid.length()?strata::contrast(a):strata::grey,0,ssid.length()?a:0x26303A);
+ g.textBg(8,176,304,42,ssid.length()?"INSTALL UPDATE":"SET UP WI-FI FIRST",ssid.length()?strata::contrast(a):strata::grey,0,ssid.length()?a:kMenuButton);
 #else
  g.text(8,138,304,32,"Experimental firmware: USB updates only",a,0);
  g.text(8,176,304,42,"OTA disabled until matching release is validated",strata::white,0);
@@ -562,7 +621,7 @@ static void drawPhoneConfirm(){
  g.text(0,0,320,40,"FORGET PAIRED PHONES?",strata::white,1);
  g.text(8,52,304,32,"All phone pairings will be removed.",strata::white,0);
  g.text(8,88,304,32,"Detector pairing stays saved.",strata::white,0);
- g.textBg(8,180,148,48,"CANCEL",strata::white,0,0x26303A);
+ g.textBg(8,180,148,48,"CANCEL",strata::white,0,kMenuButton);
  g.textBg(164,180,148,48,"FORGET",strata::white,0,0xB3261E);
  g.endFrame();
 }
@@ -624,11 +683,11 @@ static void drawEditor(){
  const int n=strlen(keys);
  for(int i=0;i<n;i++){
   char k[]={keys[i],0};
-  g.textBg((i%10)*32+1,64+(i/10)*32,30,30,k,strata::white,0,0x26303A);
+  g.textBg((i%10)*32+1,64+(i/10)*32,30,30,k,strata::white,0,kMenuButton);
  }
  g.text(0,194,320,14,editError?"INVALID DATE / TIME":"",0xFF3B30,0);
- g.textBg(0,210,105,30,"CANCEL",strata::white,0,0x26303A);
- g.textBg(107,210,105,30,"DELETE",strata::white,0,0x26303A);
+ g.textBg(0,210,105,30,"CANCEL",strata::white,0,kMenuButton);
+ g.textBg(107,210,105,30,"DELETE",strata::white,0,kMenuButton);
  g.textBg(214,210,106,30,"SAVE",strata::contrast(a),0,a);
  g.endFrame();
 }
@@ -664,12 +723,12 @@ static void drawBrandPicker(){
   if(i>=strata::MAKE_COUNT)break;
   const bool selected=i==gStrataBrand;
   g.textBg(4+(slot%2)*160,36+(slot/2)*33,152,30,
-   strata::brands[i],selected?strata::contrast(a):strata::white,0,selected?a:0x26303A);
+   strata::brands[i],selected?strata::contrast(a):strata::white,0,selected?a:kMenuButton);
  }
  char page[20];snprintf(page,sizeof page,"%d / %d",brandPage+1,BRAND_PAGE_COUNT);
- g.textBg(4,205,100,31,"PREVIOUS",brandPage>0?strata::white:strata::grey,0,0x26303A);
+ g.textBg(4,205,100,31,"PREVIOUS",brandPage>0?strata::white:strata::grey,0,kMenuButton);
  g.text(108,205,104,31,page,a,0);
- g.textBg(216,205,100,31,"NEXT",brandPage+1<BRAND_PAGE_COUNT?strata::white:strata::grey,0,0x26303A);
+ g.textBg(216,205,100,31,"NEXT",brandPage+1<BRAND_PAGE_COUNT?strata::white:strata::grey,0,kMenuButton);
  g.endFrame();
 }
 static void brandPickerTap(int x,int y){
@@ -720,7 +779,7 @@ static void drawPanelPicker(){
  for(int i=0;i<strata::PANEL_COUNT;i++){
   const bool selected=i==gStrataPanel;
   g.textBg(4+(i%2)*160,36+(i/2)*48,152,44,
-   strata::panels[i],selected?strata::contrast(a):strata::white,0,selected?a:0x26303A);
+   strata::panels[i],selected?strata::contrast(a):strata::white,0,selected?a:kMenuButton);
  }
  g.endFrame();
 }
@@ -747,12 +806,12 @@ static void drawZonePicker(){
   if(i>=strata::ZONE_COUNT)break;
   const bool selected=i==gStrataZone;
   g.textBg(4+(slot%2)*160,36+(slot/2)*33,152,30,
-   strata::zones[i].name,selected?strata::contrast(a):strata::white,0,selected?a:0x26303A);
+   strata::zones[i].name,selected?strata::contrast(a):strata::white,0,selected?a:kMenuButton);
  }
  char page[20];snprintf(page,sizeof page,"%d / %d",zonePage+1,ZONE_PAGE_COUNT);
- g.textBg(4,205,100,31,"PREVIOUS",zonePage>0?strata::white:strata::grey,0,0x26303A);
+ g.textBg(4,205,100,31,"PREVIOUS",zonePage>0?strata::white:strata::grey,0,kMenuButton);
  g.text(108,205,104,31,page,a,0);
- g.textBg(216,205,100,31,"NEXT",zonePage+1<ZONE_PAGE_COUNT?strata::white:strata::grey,0,0x26303A);
+ g.textBg(216,205,100,31,"NEXT",zonePage+1<ZONE_PAGE_COUNT?strata::white:strata::grey,0,kMenuButton);
  g.endFrame();
 }
 static void zonePickerTap(int x,int y){
@@ -785,7 +844,7 @@ static void drawStylePicker(){
   if(brightness)snprintf(label,sizeof label,"%u%%",(unsigned)BR_PCT[i]);
   else snprintf(label,sizeof label,"%s",strata::logoStyles[i]);
   g.textBg(4+(i%2)*160,36+(i/2)*step,152,step-4,label,
-   i==selected?strata::contrast(a):strata::white,0,i==selected?a:0x26303A);
+   i==selected?strata::contrast(a):strata::white,0,i==selected?a:kMenuButton);
  }
  g.endFrame();
 }
@@ -863,7 +922,9 @@ static void drawMenu(){
 #endif
  break;
    case I::Accent:
-#if CROWPANEL_NATIVE_RADAR
+#if CROWPANEL_REDLINE
+ value="Redline";
+#elif CROWPANEL_NATIVE_RADAR
  value=classicOwnColors?"Display only":"Match detector";
 #else
  value=strata::colorNames[gStAccent];
@@ -884,7 +945,7 @@ static void drawMenu(){
    default:break;
   }
   const int y=crowmenu::rowY(i);
-  constexpr unsigned panel=0x18232D;
+  constexpr unsigned panel=kMenuTile;
   g.rect(crowmenu::rowLeft,y,crowmenu::rowWidth,crowmenu::rowHeight,panel);
   g.textBg(16,y,148,crowmenu::rowHeight,CROWPANEL_NATIVE_RADAR&&item==I::InfoPanel?"Information box":CROWPANEL_NATIVE_RADAR&&item==I::Accent?"Colors":crowmenu::label(item),strata::white,0,panel,true);
   g.textBg(166,y,138,crowmenu::rowHeight,value,accent,0,panel);
@@ -1681,6 +1742,11 @@ static void optList(){
  }
  static const char* const src[]={"Match detector","Display only"};
  opts::pick("info","Information panel",cur,info,classicChoiceCount);
+#if CROWPANEL_REDLINE
+ // The phone app gets the Redline part colors in place of the Classic ones.
+ for(int i=0;i<crowredline::PARTS;i++){char k[4]={'c',(char)('0'+i),0};opts::pick(k,crowredline::partNames[i],classicLive.col[i]&7,crowredline::palNames,8);}
+ opts::onOff("btns","Alert buttons",gAlertBtns);
+#else
  opts::pick("colsrc","Colors from",classicOwnColors?1:0,src,2);
  opts::pick("frame","Frame color (Display only)",classicFrameColor&7,r8::BG_NAMES,8);
  const char* bandColors[AC_N+1];for(int i=0;i<AC_N;i++)bandColors[i]=AC_NAME[i];bandColors[AC_N]="Off (hidden)";
@@ -1692,6 +1758,7 @@ static void optList(){
  opts::onOff("scanbar","Scanning bar",unidenScanBar);
 #else
  opts::onOff("btns","Alert buttons",gAlertBtns);
+#endif
 #endif
 #elif CROWPANEL_HORIZON
  static const char* const scenes[]={"Twilight","Desert","Forest","Midnight"};
@@ -1722,6 +1789,9 @@ static bool optSet(const char* k,const char* v){
   if(c>=0){gInfo=c;prefs.putUChar("ibox",gInfo);}
   prefs.putBool("clclock",classicClockPanel);prefs.putBool("ibmatch",classicInfoMatch);
  }
+#if CROWPANEL_REDLINE
+ else if(k[0]=='c'&&k[1]>='0'&&k[1]<'0'+crowredline::PARTS&&!k[2]&&opts::num(v,8,n))redlineSetColor(k[1]-'0',n);
+#endif
  else if(!strcmp(k,"colsrc")&&opts::num(v,2,n)){classicOwnColors=n;prefs.putUChar("colsrc",n);}
  else if(!strcmp(k,"frame")&&opts::num(v,8,n)){classicFrameColor=n;prefs.putUChar("frame",n);}
  else if(k[0]=='a'&&k[1]>='0'&&k[1]<'0'+AB_N-CROWPANEL_UNIDEN&&!k[2]&&opts::num(v,k[1]-'0'==AB_CLEAR?AC_N+1:AC_N,n)){gArrowCol[k[1]-'0']=n;prefs.putBytes("acol",gArrowCol,AB_N);}
