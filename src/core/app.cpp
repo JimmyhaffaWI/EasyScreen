@@ -76,6 +76,11 @@ void setup() {
 #endif
 }
 
+#if CROWPANEL_ALL
+// Every look in one build needs more stack than Arduino's 8 KB: the all-in-one crashed at startup without this.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+#endif
+
 void loop() {
 #if DEMO_MODE
   demoFeed();
