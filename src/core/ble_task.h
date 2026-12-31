@@ -730,7 +730,8 @@ static bool escSession(NimBLEClient* cl) {
   // Redline / MaxCam / Max 4 (Escort service) and the Cobra RAD 490i: Drive Smarter's login order, esc::LoginSeq (A3
   // first, 94 after the login). The app reads nothing between subscribing and A3, so neither do we. Cobra RAD 700i: 94
   // first as before (it answers that, bench tested). The RAD 490i is known by its name only (it sends maker 00).
-  const bool seqMode = !cobra || esc::nameIsRad490(gDetName);
+  const bool rad = cobra && !esc::nameIsDualPro(gDetName);   // Cobra behaviour: the DualPro 360 behaves as an Escort
+  const bool seqMode = !rad || esc::nameIsRad490(gDetName);
   if (!seqMode) { std::vector<NimBLERemoteCharacteristic*>* all = svc->getCharacteristics(false);   // what the readable ones hold (docs)
     if (all) for (auto* c : *all) if (c->canRead()) {
       if (c->getUUID() == NimBLEUUID("b5e22df1-31ee-42ab-be6a-9be0837aa344")) continue;   // not part of the protocol a client needs
@@ -776,7 +777,7 @@ static bool escSession(NimBLEClient* cl) {
   lk::Episode ep;
   esc::Resend resend;                               // the last command, until the detector answers it
   esc::MuteTrack mt;                                // the detector's mute state (status 99 bit 2, 9E 01 echo, 80 01 button)
-  mt.toggle = cobra || esc::muteToggles(-1, gDetName);   // Cobra: its mute button toggles (the model reply confirms it)
+  mt.toggle = rad || esc::muteToggles(-1, gDetName);     // Cobra: its mute button toggles (the model reply confirms it)
   gEscToggle = mt.toggle;
   gEscCobra = mt.toggle;                            // the same test: Cobra service, or the name RAD 700i (model info confirms it)
   int col = -1, arrows = -1;                        // display colour (setting 16) and arrow mode (1B) as read

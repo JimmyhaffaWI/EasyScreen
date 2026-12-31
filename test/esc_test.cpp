@@ -261,6 +261,10 @@ int main() {
       CHECK(!advIsCamera("REDLINE 360c", true, false) && !advIsCamera("RAD 700i", false, false) && advIsCamera("", false, true)); }
     // picker label "initial support": Max 4 and RAD 490i only
     CHECK(initialSupport("MAX 4") && initialSupport("Max 4") && initialSupport("RAD 490i") && !initialSupport("REDLINE 360c") && !initialSupport("RAD 700i") && !initialSupport("MAXcam360")); }
+  CHECK(nameIsEscort("RAD 480i") && nameIsCobra("RAD 480i") && nameIsRad490("RAD 480i") && displayName("RAD 480i") == "RAD 480i");
+  CHECK(nameIsEscort("DualPro 360") && !nameIsCobra("DualPro 360") && nameIsDualPro("DualPro 360") && displayName("DualPro 360") == "DualPro 360");
+  CHECK(!muteToggles(2, "DualPro 360") && arrowsForModel("DualPro 360") == HAS_ARROWS_YES && arrowsForModel("RAD 480i") == HAS_ARROWS_NO);
+  CHECK(nameIsEscort("MAX 360 MKII") && nameIsEscort("MAX 3") && nameIsEscort("REDLINE Ci 360c"));
   CHECK(nameLooksEscort("MAX 360c") && nameLooksEscort("Redline 360c") && nameLooksEscort("ESCORT Live") && !nameLooksEscort("R8W") && !nameLooksEscort("DS1"));
   // GATT ids: well-formed 128-bit UUID strings, the Escort characteristics share the service base, TX and RX differ by one nibble
   { auto wellFormed = [](const char* u) { if (strlen(u) != 36) return false; for (int i = 0; i < 36; i++) { char c = u[i];

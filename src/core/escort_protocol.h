@@ -419,9 +419,17 @@ inline std::string lowerStr(const std::string& n) { std::string l; for (char c :
 inline bool nameIsCobra(const std::string& n) {
   const std::string l = lowerStr(n);
   return l.find("rad 700") != std::string::npos || l.find("rad700") != std::string::npos || l.find("rad 490") != std::string::npos ||
-         l.find("rad490") != std::string::npos || l.find("cobra") != std::string::npos;
+         l.find("rad490") != std::string::npos || l.find("rad 480") != std::string::npos || l.find("rad480") != std::string::npos ||
+         l.find("cobra") != std::string::npos;
 }
-inline bool nameIsRad490(const std::string& n) { const std::string l = lowerStr(n); return l.find("rad 490") != std::string::npos || l.find("rad490") != std::string::npos; }
+// The RAD 490i and RAD 480i: same login order, no GPS, no display color (the 480i from the protocol pages, not tried here).
+inline bool nameIsRad490(const std::string& n) {
+  const std::string l = lowerStr(n);
+  return l.find("rad 490") != std::string::npos || l.find("rad490") != std::string::npos || l.find("rad 480") != std::string::npos ||
+         l.find("rad480") != std::string::npos;
+}
+// Cobra DualPro 360: the Cobra service, but an Escort 360 on the wire (A9 alerts, Escort settings, mute doesn't toggle).
+inline bool nameIsDualPro(const std::string& n) { return lowerStr(n).find("dualpro") != std::string::npos; }
 // Escort M2 dash cam (S22 snoop 2026-12-13 18:10): advertises the short name "M2", the Cobra service id (not a GATT
 // service on it) and c46b558b, and has no F5 protocol. Never a detector. "Escort M2" / "Cobra M2" are the picker's
 // names for it.
@@ -437,7 +445,8 @@ inline bool nameLooksEscort(const std::string& n) {
   return l.find("escort") != std::string::npos || l.find("max 3") != std::string::npos || l.find("max360") != std::string::npos ||
          l.find("redline") != std::string::npos || l.find("beltronics") != std::string::npos || l.find("maxcam") != std::string::npos ||
          l.find("rad 700") != std::string::npos || l.find("rad700") != std::string::npos || l.compare(0, 6, "cobra ") == 0 ||
-         l.find("rad 490") != std::string::npos || l.find("rad490") != std::string::npos ||
+         l.find("rad 490") != std::string::npos || l.find("rad490") != std::string::npos || l.find("rad 480") != std::string::npos ||
+         l.find("rad480") != std::string::npos || l.find("dualpro") != std::string::npos ||
          l.find("max 4") != std::string::npos || l.find("max4") != std::string::npos || l.find("passport") != std::string::npos;
 }
 // An advert to leave out of the picker and auto-connect: an Escort camera, by name ("M2") or by the camera service

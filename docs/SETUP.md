@@ -3,7 +3,7 @@
 ## What you need
 
 - A **radar detector** from the supported list: a Uniden that works with the R/Tach app (R4, R4W, R8, R8W, R9, or R9W), a **Radenso DS1** (T4-S3
-  and CYD, early support), a **Valentine 1 Gen2**, an **Escort** Redline 360c, MaxCam 360c, or Max 4, or a **Cobra RAD 700i** or **RAD 490i** (tested on the T4-S3). More brands are on the way. All the Unidens but the R9 have been tested on a T4-S3. The DS1 on the CYD has not been tested yet.
+  and CYD, early support), a **Valentine 1 Gen2**, an **Escort** Redline 360c, MaxCam 360c, or Max 4, or a **Cobra RAD 700i** or **RAD 490i**. Also available but not yet tried on a display: Escort Redline Ci 360c, Max 360c, Max 360c MKII, Max 360 MKII, and Max 3, and Cobra RAD 480i and DualPro 360. All the Unidens but the R9 have been tested on a T4-S3. The DS1 on the CYD has not been tested yet.
 - **One display board**, any of these:
   - **"Cheap Yellow Display" (CYD)**, model **ESP32-2432S028R** (2.8" touch screen, lowest cost).
   - **LilyGO T4-S3** (2.41" AMOLED, sharper and brighter).

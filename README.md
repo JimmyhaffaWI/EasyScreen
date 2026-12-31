@@ -28,8 +28,10 @@ All three display families share the same detector protocol code and support the
 - **Uniden:** R4, R4W, R8, R8W, R9 and R9W
 - **Radenso:** DS1
 - **Valentine One:** Gen2
+- **Escort:** MaxCam 360c, Max 4, Redline 360c, Redline Ci 360c, Max 360c, Max 360c MKII, Max 360 MKII and Max 3
+- **Cobra:** RAD 700i, RAD 490i, RAD 480i and DualPro 360
 
-Some combinations still need physical testing. R9 (non-W) has not been tested separately but should work the same as the R9W; DS1 support is early, and DS1 and V1 Gen2 have been physically tested on the T4-S3 but not yet on the CYD. Shared code does not mean every combination has been hardware-validated. Check the installer for current support details.
+Some combinations still need physical testing. R9 (non-W) has not been tested separately but should work the same as the R9W; DS1 support is early, and DS1 and V1 Gen2 have been physically tested on the T4-S3 but not yet on the CYD. Redline Ci 360c, the Max 360 models, Max 3, RAD 480i and DualPro 360 are new and have not been tried on a display yet; please report what you see. Shared code does not mean every combination has been hardware-validated. Check the installer for current support details.
 
 ### What you need for the display
 
