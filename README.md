@@ -105,7 +105,7 @@ Demo mode shows simulated alerts without a detector. For compatible phone apps s
 
 After the initial USB installation, use **Menu > Software Update** (or **Update**) to connect to Wi-Fi, check for updates and install the latest version. Your installed look is retained.
 
-**CrowPanel owners with a single-look install:** flash once over USB to move to the all-in-one. Wi-Fi updates alone keep your current single look. Saved settings may reset.
+**CrowPanel owners with a single-look install:** flash once over USB with the web installer to move to the all-in-one. Wi-Fi updates no longer reach single-look installs.
 
  The [setup guide](docs/SETUP.md) explains pairing and recovery; the CYD also supports a local Wi-Fi update upload. On CrowPanel, use Settings > Connections > Wi-Fi setup and Settings > System > Software update.
 
