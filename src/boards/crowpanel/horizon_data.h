@@ -40,7 +40,7 @@ static crowhorizon::Data makeHorizonData(const View& v,const LiveSnapshot& s,con
   snprintf(d.band,sizeof d.band,"%s",r8::alertLabel(a).c_str());
   if(a.hasFreq)snprintf(d.detail,sizeof d.detail,"%.3f GHz",a.freqGhz);
   else if(laser)snprintf(d.detail,sizeof d.detail,"%s",r8::laserRateText(a).c_str());
-  d.locked=a.muteVal==3||a.muteVal==4;d.muted=muteObserve(a,false);
+  d.locked=a.muteVal==3||a.muteVal==4||escAlertLocked(a);d.muted=muteObserve(a,false);
   if(mutePending>=0){if((mutePending==1)==d.muted||millis()-mutePendingMs>8000)mutePending=-1;else d.muted=mutePending==1;}
   if(multi){
    snprintf(d.secondary,sizeof d.secondary,"%u RADAR%s",(unsigned)s.alerts.alerts.size(),pv.link==1&&pv.on?" + PI":" ALERTS");
@@ -52,7 +52,7 @@ static crowhorizon::Data makeHorizonData(const View& v,const LiveSnapshot& s,con
    }
   }else if(gAlertBtns&&!laser){
    d.actions=true;snprintf(d.mute,sizeof d.mute,"%s",d.muted?"UNMUTE":"MUTE");
-   if(!gV1Active&&(d.locked||r8::canLockOut(s.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty())
+   if(escLockButton(a)||(!gV1Active&&!gEscActive&&(d.locked||r8::canLockOut(s.det,a.band))&&!r8::lockoutCode(a.band,a.freqStr).empty()))
     snprintf(d.lock,sizeof d.lock,"%s",d.locked?"UNLOCK":"LOCK OUT");
   }
  }else if(v.mode==M_CAM){

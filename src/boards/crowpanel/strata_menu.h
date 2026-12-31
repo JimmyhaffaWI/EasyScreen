@@ -108,7 +108,7 @@ inline const char* label(Item i){
   case I::LookValentine:return "Valentine One";
   case I::LookNexus:return "Nexus";
   case I::InfoPanel:return "Information panel";
-  case I::Accent:return "Accent color";
+  case I::Accent:return "Color settings";
   case I::OpenVehicle:return "Vehicle branding";
   case I::PiIndicator:return "Pi indicator";
   case I::VehicleMake:return "Vehicle make";
