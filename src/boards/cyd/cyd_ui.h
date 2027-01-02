@@ -894,7 +894,8 @@ static void alertScreen(const View& v, const Snap& s) {
   // (text is drawn off-screen and pushed in one go), so a new strength colour or frequency no longer wipes the whole block.
   snprintf(key, sizeof key, "%d|%d|%d|%d|%d|%d", (int)arrow, rowsN > 0 ? 1 : 0, (int)hasSt, ML.bottom, ML.bandY, ML.freqY);
   const bool mainRepainted = chg(15, key);
-  if (mainRepainted) { tft.fillRect(0, TOP_H, 320, ML.bottom - TOP_H, K_BLACK); for (int i = 16; i < 20; i++) ck[i][0] = 0; }
+  // With rows below, clear down to 138, where the rows' own clearing starts: anything left between is never wiped.
+  if (mainRepainted) { tft.fillRect(0, TOP_H, 320, (rowsN > 0 ? 138 : ML.bottom) - TOP_H, K_BLACK); for (int i = 16; i < 20; i++) ck[i][0] = 0; }
   snprintf(key, sizeof key, "%c|%u|%d|%d", a.dir, (unsigned)arrow565, ML.arrowY, ML.arrowH);
   if (chg(16, key) && arrow) { tft.fillRect(0, TOP_H, colX-2, ML.bottom - TOP_H, K_BLACK); arrowShape(8, ML.arrowY, alertArrowWidth, ML.arrowH, a.dir, arrow565); }
   // Stacked boxes with clear space between them, so band, status and frequency never touch (ink is fitted to each
