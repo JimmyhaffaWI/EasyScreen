@@ -1,14 +1,14 @@
 {
- "build_real": "Dec 31 2026 20:16:34",
+ "build_real": "Jan  2 2027 12:35:17",
  "board_real": "t4s3_nexus",
  "file_real": "t4s3_nexus-update.bin",
  "size_real": 2301232,
- "md5_real": "e1dd066e7789b657f09b3710ee207d0c",
- "sha256_real": "09fddfef4336054f5dfb422364c769b98756f1e84f5854ef69273b8e039bf50b",
- "build_demo": "Dec 31 2026 20:17:30",
+ "md5_real": "b1c17d0b684f76edbd351b46682de558",
+ "sha256_real": "dad652d71c6315c4d8424d994f27978154027f90e9431a55c08da3ee018a68c7",
+ "build_demo": "Jan  2 2027 12:36:22",
  "board_demo": "t4s3_nexus",
  "file_demo": "t4s3_nexus_demo-update.bin",
  "size_demo": 2005968,
- "md5_demo": "4077a413f0b9b6c01ffcb03a103057b8",
- "sha256_demo": "a91ed6d48b476ecf14de9384b3f418a0cda2aeb76dbdd29cd732f98aa672bfa5"
+ "md5_demo": "501d63344ea5937f5716aeb1ca7c5d50",
+ "sha256_demo": "2ad0cec7b6159bc691723a19a066224e5e0b6b346fddcf7f2ee5ea77ff2facea"
 }
